@@ -1,0 +1,24 @@
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+.vite/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# 密钥与本地环境配置（严禁入 Git）
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# 系统与编辑器杂项
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
