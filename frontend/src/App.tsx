@@ -12,7 +12,6 @@ import {
   getSavedWorkbenchUrl,
   probeLocalUKey,
 } from './api/ukey';
-import { BuyConsultModal } from './components/BuyConsultModal';
 import { DownloadBucketDrawer } from './components/DownloadBucketDrawer';
 import { FilePreviewModal, type PreviewTarget } from './components/FilePreviewModal';
 import { HandoffModal } from './components/HandoffModal';
@@ -75,10 +74,14 @@ export const App: React.FC = () => {
   const [enterprise, setEnterprise] = useState<Enterprise | null>(null);
 
   const [ukeyDaemonUrl, setUKeyDaemonUrl] = useState<string>(() =>
-    getSavedUKeyDaemonUrl(import.meta.env.VITE_UKEY_DAEMON_URL || 'http://127.0.0.1:58902/UTCDaemon/'),
+    getSavedUKeyDaemonUrl(
+      import.meta.env.VITE_UKEY_DAEMON_URL || 'http://127.0.0.1:58902/UTCDaemon/',
+    ),
   );
   const [workbenchUrl, setWorkbenchUrl] = useState<string>(() =>
-    getSavedWorkbenchUrl(import.meta.env.VITE_DEFAULT_WORKBENCH_URL || 'http://127.0.0.1:8000'),
+    getSavedWorkbenchUrl(
+      import.meta.env.VITE_DEFAULT_WORKBENCH_URL || 'http://127.0.0.1:8000',
+    ),
   );
   const [ukeyProbe, setUKeyProbe] = useState<UKeyProbeResult | null>(null);
   const [probingUKey, setProbingUKey] = useState(false);
@@ -95,17 +98,16 @@ export const App: React.FC = () => {
   const [downloadTarget, setDownloadTarget] = useState<UKeyDownloadTarget | null>(null);
   const [handoffPayload, setHandoffPayload] = useState<WorkbenchHandoffRequest | null>(null);
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
-  const [buyModal, setBuyModal] = useState<{ open: boolean; model: 'both' | 'mini' | 'pro' }>({
-    open: false,
-    model: 'both',
-  });
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'info' | 'error' } | null>(
     null,
   );
 
-  const showToast = useCallback((msg: string, type: 'success' | 'info' | 'error' = 'info') => {
-    setToast({ msg, type });
-  }, []);
+  const showToast = useCallback(
+    (msg: string, type: 'success' | 'info' | 'error' = 'info') => {
+      setToast({ msg, type });
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!toast) return;
@@ -204,6 +206,25 @@ export const App: React.FC = () => {
     }
   }, [user, refreshTasks]);
 
+  const handleOpenBuy = useCallback(
+    (model: 'both' | 'mini' | 'pro' = 'both') => {
+      if (window.BVBuyModal?.open) {
+        window.BVBuyModal.open(model);
+      } else {
+        showToast('服务热线：15312065105（工作日 09:00–18:30）', 'info');
+      }
+    },
+    [showToast],
+  );
+
+  const handleOpenVideo = useCallback(() => {
+    if (window.BVVideoModal?.open) {
+      window.BVVideoModal.open(0);
+    } else {
+      showToast('产品演示视频模块未就绪', 'info');
+    }
+  }, [showToast]);
+
   const handleLoginSuccess = (loggedUser: PortalUser, loggedEnterprise: Enterprise | null) => {
     setUser(loggedUser);
     setEnterprise(loggedEnterprise);
@@ -251,7 +272,7 @@ export const App: React.FC = () => {
   const bucketCount = bidTasks.length + unzipTasks.length;
 
   return (
-    <div className="bvp-app">
+    <div className="copilot-portal-shell" data-active-route={route}>
       <Navbar
         currentRoute={route}
         user={user}
@@ -273,91 +294,94 @@ export const App: React.FC = () => {
         onLogout={() => void handleLogout()}
       />
 
-      <main className="bvp-main">
-        {route === 'home' && (
-          <HomePage
-            onNavigate={navigate}
-            onOpenBuy={(model) => setBuyModal({ open: true, model })}
-            onTriggerDownload={openDownloadFromSummary}
-            onTriggerBid={openHandoffFromSummary}
-          />
-        )}
+      <main>
+        <div className="container" id="copilot-main-container">
+          {route === 'home' && (
+            <HomePage
+              onNavigate={navigate}
+              onOpenBuy={handleOpenBuy}
+              onOpenVideo={handleOpenVideo}
+              onTriggerDownload={openDownloadFromSummary}
+              onTriggerBid={openHandoffFromSummary}
+            />
+          )}
 
-        {route === 'product' && (
-          <ProductPage onOpenBuy={(model) => setBuyModal({ open: true, model })} />
-        )}
+          {route === 'product' && (
+            <ProductPage onOpenBuy={handleOpenBuy} onOpenVideo={handleOpenVideo} />
+          )}
 
-        {route === 'notices' && (
-          <NoticesPage
-            initialKeyword={noticeKeyword}
-            onNavigate={navigate}
-            onTriggerDownload={openDownloadFromSummary}
-            onTriggerBid={openHandoffFromSummary}
-          />
-        )}
+          {route === 'notices' && (
+            <NoticesPage
+              initialKeyword={noticeKeyword}
+              onNavigate={navigate}
+              onTriggerDownload={openDownloadFromSummary}
+              onTriggerBid={openHandoffFromSummary}
+            />
+          )}
 
-        {route === 'notice_detail' && noticeId && (
-          <NoticeDetailPage
-            noticeId={noticeId}
-            user={user}
-            config={config}
-            onNavigate={(r) => navigate(r)}
-            onOpenDownloadModal={(target) => setDownloadTarget(target)}
-            onOpenHandoffModal={(payload) => setHandoffPayload(payload)}
-            onOpenPreview={(target) => setPreviewTarget(target)}
-          />
-        )}
+          {route === 'notice_detail' && noticeId && (
+            <NoticeDetailPage
+              noticeId={noticeId}
+              user={user}
+              config={config}
+              onNavigate={(r) => navigate(r)}
+              onOpenDownloadModal={(target) => setDownloadTarget(target)}
+              onOpenHandoffModal={(payload) => setHandoffPayload(payload)}
+              onOpenPreview={(target) => setPreviewTarget(target)}
+            />
+          )}
 
-        {route === 'download_extract' && (
-          <DownloadExtractPage
-            user={user}
-            config={config}
-            ukeyProbe={ukeyProbe}
-            probing={probingUKey}
-            bidTasks={bidTasks}
-            unzipTasks={unzipTasks}
-            loading={loadingTasks}
-            onRecheckUKey={() => void runUKeyProbe()}
-            onRefreshTasks={() => void refreshTasks()}
-            onOpenLogin={() => {
-              setLoginHint('');
-              setLoginOpen(true);
-            }}
-            onOpenUKeySettings={() => setUKeySettingsOpen(true)}
-            onOpenHandoff={(payload) => setHandoffPayload(payload)}
-            onOpenPreview={(target) => setPreviewTarget(target)}
-            onNotify={showToast}
-          />
-        )}
+          {route === 'download_extract' && (
+            <DownloadExtractPage
+              user={user}
+              config={config}
+              ukeyProbe={ukeyProbe}
+              probing={probingUKey}
+              bidTasks={bidTasks}
+              unzipTasks={unzipTasks}
+              loading={loadingTasks}
+              onRecheckUKey={() => void runUKeyProbe()}
+              onRefreshTasks={() => void refreshTasks()}
+              onOpenLogin={() => {
+                setLoginHint('');
+                setLoginOpen(true);
+              }}
+              onOpenUKeySettings={() => setUKeySettingsOpen(true)}
+              onOpenHandoff={(payload) => setHandoffPayload(payload)}
+              onOpenPreview={(target) => setPreviewTarget(target)}
+              onNotify={showToast}
+            />
+          )}
 
-        {route === 'support' && (
-          <SupportPage
-            config={config}
-            ukeyProbe={ukeyProbe}
-            probing={probingUKey}
-            onRecheckUKey={() => void runUKeyProbe()}
-            onOpenUKeySettings={() => setUKeySettingsOpen(true)}
-            onOpenBuy={(model) => setBuyModal({ open: true, model })}
-            onNavigate={(r) => navigate(r)}
-            onNotify={showToast}
-          />
-        )}
+          {route === 'support' && (
+            <SupportPage
+              config={config}
+              ukeyProbe={ukeyProbe}
+              probing={probingUKey}
+              onRecheckUKey={() => void runUKeyProbe()}
+              onOpenUKeySettings={() => setUKeySettingsOpen(true)}
+              onOpenBuy={handleOpenBuy}
+              onNavigate={(r) => navigate(r)}
+              onNotify={showToast}
+            />
+          )}
 
-        {route === 'workbench' && (
-          <WorkbenchPage
-            user={user}
-            enterprise={enterprise}
-            config={config}
-            workbenchUrl={workbenchUrl}
-            stats={stats}
-            bidTaskCount={bidTasks.length}
-            onChangeWorkbenchUrl={setWorkbenchUrl}
-            onLoginSuccess={handleLoginSuccess}
-            onLogout={() => void handleLogout()}
-            onNavigate={(r) => navigate(r)}
-            onNotify={showToast}
-          />
-        )}
+          {route === 'workbench' && (
+            <WorkbenchPage
+              user={user}
+              enterprise={enterprise}
+              config={config}
+              workbenchUrl={workbenchUrl}
+              stats={stats}
+              bidTaskCount={bidTasks.length}
+              onChangeWorkbenchUrl={setWorkbenchUrl}
+              onLoginSuccess={handleLoginSuccess}
+              onLogout={() => void handleLogout()}
+              onNavigate={(r) => navigate(r)}
+              onNotify={showToast}
+            />
+          )}
+        </div>
       </main>
 
       <LoginModal
@@ -452,19 +476,13 @@ export const App: React.FC = () => {
 
       <FilePreviewModal target={previewTarget} onClose={() => setPreviewTarget(null)} />
 
-      <BuyConsultModal
-        open={buyModal.open}
-        model={buyModal.model}
-        onClose={() => setBuyModal((prev) => ({ ...prev, open: false }))}
-        onNotify={showToast}
-      />
-
       {toast && (
-        <div className={`bvp-toast is-${toast.type}`} role="status">
+        <div className={`bvp-portal-toast is-${toast.type}`} role="status">
           {toast.msg}
         </div>
       )}
     </div>
   );
 };
+
 export default App;

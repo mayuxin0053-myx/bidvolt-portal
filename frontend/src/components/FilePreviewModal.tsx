@@ -4,7 +4,7 @@ export interface PreviewTarget {
   title: string;
   rawUrl: string;
   downloadUrl: string;
-  onlyOfficeUrl?: string;
+  fileSize?: string;
 }
 
 interface FilePreviewModalProps {
@@ -12,100 +12,112 @@ interface FilePreviewModalProps {
   onClose: () => void;
 }
 
-const TEXT_EXTS = new Set(['txt', 'md', 'json', 'xml', 'csv', 'log', 'ini', 'cfg', 'yml', 'yaml']);
-const IMG_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg']);
-
 export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({ target, onClose }) => {
-  const [textContent, setTextContent] = useState<string>('');
+  const [textContent, setTextContent] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [err, setErr] = useState('');
 
-  const ext = (target?.title.split('.').pop() || '').toLowerCase();
-  const isText = TEXT_EXTS.has(ext);
+  const ext = target?.title.split('.').pop()?.toLowerCase() || '';
   const isPdf = ext === 'pdf';
-  const isImage = IMG_EXTS.has(ext);
+  const isImage = ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext);
+  const isText = ['txt', 'md', 'json', 'csv', 'xml', 'log', 'toml', 'html'].includes(ext);
 
   useEffect(() => {
     if (!target || !isText) {
-      setTextContent('');
-      setErr('');
+      setTextContent(null);
       return;
     }
-    let cancelled = false;
+    let active = true;
     setLoading(true);
-    setErr('');
     fetch(target.rawUrl, { credentials: 'include' })
-      .then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r.text();
+      .then((res) => (res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((txt) => {
+        if (active) setTextContent(txt);
       })
-      .then((t) => {
-        if (!cancelled) setTextContent(t);
-      })
-      .catch((e) => {
-        if (!cancelled) setErr(e instanceof Error ? e.message : '加载预览失败');
+      .catch(() => {
+        if (active) setTextContent('暂无法在线读取该文件内容，请点击右上角「下载原件」查看。');
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (active) setLoading(false);
       });
     return () => {
-      cancelled = true;
+      active = false;
     };
   }, [target, isText]);
 
   if (!target) return null;
 
   return (
-    <div className="bvp-modal-overlay" role="dialog" aria-modal="true" aria-label={target.title}>
-      <div className="bvp-modal bvp-modal--lg">
-        <div className="bvp-modal-head">
-          <div className="bvp-modal-title-group">
-            <div>
-              <h3>{target.title}</h3>
-              <p>在线文件预览（数据来自后端真实文件接口）</p>
-            </div>
+    <div
+      id="copilot-doc-preview-modal"
+      className="copilot-preview-overlay"
+      style={{ display: 'flex' }}
+      onClick={onClose}
+    >
+      <div
+        style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%' }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="copilot-preview-topbar">
+          <div className="copilot-preview-topbar-left">
+            <span className="copilot-preview-badge">{(ext || 'DOC').toUpperCase()}</span>
+            <span className="copilot-preview-title">
+              {target.title}
+              {target.fileSize ? `（${target.fileSize}）` : ''}
+            </span>
           </div>
-          <div className="bvp-preview-head-acts">
-            {target.onlyOfficeUrl && (
-              <a
-                href={target.onlyOfficeUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="bvp-btn bvp-btn--secondary bvp-btn--xs"
-              >
-                OnlyOffice 预览
-              </a>
-            )}
-            <a href={target.downloadUrl} className="bvp-btn bvp-btn--primary bvp-btn--xs">
+          <div className="copilot-preview-actions">
+            <a
+              href={target.downloadUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-primary btn-sm"
+            >
               下载原件
             </a>
-            <button type="button" className="bvp-modal-close" onClick={onClose} aria-label="关闭">
-              &times;
+            <button type="button" className="btn btn-danger btn-sm" onClick={onClose}>
+              关闭 &times;
             </button>
           </div>
         </div>
 
-        <div className="bvp-preview-body">
-          {isText ? (
-            loading ? (
-              <div className="bvp-loading-line">正在读取文本内容…</div>
-            ) : err ? (
-              <div className="bvp-banner bvp-banner--error">读取失败：{err}</div>
-            ) : (
-              <pre className="bvp-preview-pre">{textContent}</pre>
-            )
-          ) : isPdf ? (
-            <iframe title={target.title} src={target.rawUrl} className="bvp-preview-frame" />
+        <div className="copilot-preview-body">
+          {isPdf ? (
+            <iframe
+              title={target.title}
+              src={target.rawUrl}
+              style={{ width: '100%', height: '100%', border: 0, background: '#fff' }}
+            />
           ) : isImage ? (
-            <div className="bvp-preview-img-wrap">
-              <img src={target.rawUrl} alt={target.title} />
+            <div style={{ textAlign: 'center', padding: 24 }}>
+              <img
+                src={target.rawUrl}
+                alt={target.title}
+                style={{ maxWidth: '100%', maxHeight: '80vh', borderRadius: 6 }}
+              />
+            </div>
+          ) : isText ? (
+            <div className="copilot-preview-paper">
+              {loading ? (
+                <p>正在加载文本内容…</p>
+              ) : (
+                <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 13 }}>
+                  {textContent}
+                </pre>
+              )}
             </div>
           ) : (
-            <div className="bvp-empty-box">
-              <h4>该文件类型（.{ext || '未知'}）需使用 OnlyOffice 或下载到本地查看</h4>
-              <p>后端已完整保留 OnlyOffice 预览路由；若尚未部署 OnlyOffice 服务，可直接下载原文件到本地查阅。</p>
-              <a href={target.downloadUrl} className="bvp-btn bvp-btn--primary">
-                直接下载原件
+            <div className="copilot-preview-paper" style={{ textAlign: 'center', padding: 48 }}>
+              <h3>{target.title}</h3>
+              <p style={{ color: '#4e605e', margin: '12px 0 20px' }}>
+                当前格式（.{(ext || 'file').toUpperCase()}）需配置 OnlyOffice 或下载到本地使用 Office 打开预览。
+              </p>
+              <a
+                href={target.downloadUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-primary btn-sm"
+              >
+                下载原件
               </a>
             </div>
           )}

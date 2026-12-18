@@ -1,9 +1,16 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
-import './styles/portal.css';
+import './styles/prototype-base.css';
+import './styles/prototype-pages.css';
+import './styles/prototype-dynamic.css';
+import './styles/prototype-overrides.css';
+// 必须在加载原稿 viewer 引擎前先执行静态资源映射模块
+import './lib/prototypeAssets';
+import './lib/prototypeViewer.js';
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
+import App from './App';
+
+ReactDOM.createRoot(document.getElementById('copilot-app')!).render(
   <React.StrictMode>
     <App />
   </React.StrictMode>,

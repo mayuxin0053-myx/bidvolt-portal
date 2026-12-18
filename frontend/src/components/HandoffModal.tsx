@@ -31,202 +31,154 @@ export const HandoffModal: React.FC<HandoffModalProps> = ({
 }) => {
   const [urlInput, setUrlInput] = useState(workbenchUrl);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
   const [result, setResult] = useState<WorkbenchHandoffResponse | null>(null);
+  const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
     setUrlInput(workbenchUrl);
   }, [workbenchUrl]);
 
-  const loadHandoff = async (targetUrl: string) => {
-    if (!requestPayload) return;
-    setLoading(true);
-    setError('');
-    try {
-      const resp = await requestWorkbenchHandoff({
-        ...requestPayload,
-        workbench_url: targetUrl,
-      });
-      setResult(resp);
-    } catch (err) {
-      setResult(null);
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError('获取投标工作台交接信息失败');
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (open && requestPayload) {
-      void loadHandoff(workbenchUrl);
+    if (!open || !requestPayload) {
+      setResult(null);
+      setErrorMsg('');
+      return;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, requestPayload]);
+    let active = true;
+    setLoading(true);
+    setErrorMsg('');
+    requestWorkbenchHandoff({ ...requestPayload, workbench_url: workbenchUrl })
+      .then((res) => {
+        if (active) setResult(res);
+      })
+      .catch((err) => {
+        if (active) {
+          setErrorMsg(err instanceof ApiError ? err.message : '生成一键投标交接参数失败');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, requestPayload, workbenchUrl]);
 
   if (!open || !requestPayload) return null;
 
   const h = result?.handoff;
+  const infoRows: Array<[string, string]> = [];
+  if (h?.project_name) infoRows.push(['项目', h.project_name]);
+  if (h?.project_code) infoRows.push(['编号', h.project_code]);
+  if (h?.lot_name || h?.lot_code) {
+    infoRows.push(['分标', [h.lot_code, h.lot_name].filter(Boolean).join(' ')]);
+  }
+  if (h?.package_name) infoRows.push(['标包', h.package_name]);
+  if (h) {
+    infoRows.push([
+      '文件',
+      h.download_ready
+        ? `已就绪（解压 ${h.extracted_file_count} 份文件）`
+        : '尚未完成下载解压（可先前往下载或直接打开工作台）',
+    ]);
+  }
+  if (ukeyProbe) {
+    infoRows.push([
+      'UKey',
+      ukeyProbe.ukeyDetected
+        ? `已检测到证书（${ukeyProbe.certSubject.split(',')[0]}）`
+        : '未检测到本机 UKey（不影响跳转工作台）',
+    ]);
+  }
 
-  const handleSaveAndRefresh = () => {
-    const cleaned = urlInput.trim();
-    saveWorkbenchUrl(cleaned);
-    onChangeWorkbenchUrl(cleaned);
-    void loadHandoff(cleaned);
-  };
-
-  const handleOpenExternal = () => {
-    if (!h?.handoff_url) return;
-    window.open(h.handoff_url, '_blank', 'noopener,noreferrer');
+  const handleConfirmOpen = () => {
+    const cleanUrl = urlInput.trim();
+    if (cleanUrl && cleanUrl !== workbenchUrl) {
+      saveWorkbenchUrl(cleanUrl);
+      onChangeWorkbenchUrl(cleanUrl);
+    }
+    if (h?.handoff_url) {
+      window.open(h.handoff_url, '_blank', 'noopener,noreferrer');
+    } else {
+      onGoWorkbenchPage();
+    }
+    onClose();
   };
 
   return (
-    <div className="bvp-modal-overlay" role="dialog" aria-modal="true" aria-label="一键投标工作台交接">
-      <div className="bvp-modal">
-        <div className="bvp-modal-head">
-          <div className="bvp-modal-title-group">
-            <img src="/assets/brand-logo.png" alt="" className="bvp-modal-logo" />
-            <div>
-              <h3>一键投标 · 弈举投标工作台交接</h3>
-              <p>核对招标项目、UKey 标书就绪状态及目标企业工作站地址后跳转开始编制标书</p>
-            </div>
-          </div>
-          <button type="button" className="bvp-modal-close" onClick={onClose} aria-label="关闭">
-            &times;
-          </button>
-        </div>
+    <div className="bvp-react-dialog-backdrop" onClick={onClose}>
+      <dialog
+        open
+        className="bv-308h-confirm bvp-wbl-dialog"
+        aria-label="弈举投标工作台"
+        style={{ maxWidth: 480, width: 'calc(100vw - 32px)' }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <strong>弈举投标工作台 · 一键投标交接</strong>
+        <p>
+          确认工作站内网地址后，将携带当前招标公告与分标分包参数跳转至 BidVolt 投标工作台开始编写标书。
+        </p>
 
-        <div className="bvp-modal-body">
-          {loading ? (
-            <div className="bvp-loading-line">正在校验项目与标书下载状态…</div>
-          ) : error ? (
-            <div className="bvp-banner bvp-banner--error">{error}</div>
-          ) : h ? (
-            <>
-              <div className="bvp-handoff-grid">
-                <div className="bvp-kv">
-                  <span>项目名称</span>
-                  <strong>{h.project_name || '-'}</strong>
-                </div>
-                <div className="bvp-kv">
-                  <span>项目编号</span>
-                  <code>{h.project_code || '-'}</code>
-                </div>
-                {h.lot_name && (
-                  <div className="bvp-kv">
-                    <span>分标信息</span>
-                    <span>
-                      {h.lot_code ? `${h.lot_code} · ` : ''}
-                      {h.lot_name}
-                    </span>
-                  </div>
-                )}
-                {h.package_name && (
-                  <div className="bvp-kv">
-                    <span>目标分包</span>
-                    <span>{h.package_name}</span>
-                  </div>
-                )}
-                <div className="bvp-kv">
-                  <span>本机 UKey 状态</span>
-                  <span className={ukeyProbe?.ukeyDetected ? 'text-ok' : 'text-warn'}>
-                    {ukeyProbe?.ukeyDetected ? `已就绪 (${ukeyProbe.certSubject || '已读证书'})` : '未检测到本机 UKey'}
-                  </span>
-                </div>
-                <div className="bvp-kv">
-                  <span>标书下载与解压状态</span>
-                  {h.download_ready ? (
-                    <span className="text-ok">
-                      已解压就绪（解压任务 #{h.unzip_task_id} · {h.extracted_file_count} 份文件）
-                    </span>
-                  ) : h.bid_download_task_id ? (
-                    <span className="text-warn">
-                      下载任务 #{h.bid_download_task_id} 当前状态：{h.download_status}
-                    </span>
-                  ) : (
-                    <span className="text-muted">尚未在当前企业队列中检测到已解压标书包</span>
-                  )}
-                </div>
-              </div>
+        {loading && <p>正在核验公告分标与下载解压状态…</p>}
+        {errorMsg && <p style={{ color: '#b91c1c' }}>{errorMsg}</p>}
 
-              {!h.download_ready && h.notice_id && (
-                <div className="bvp-banner bvp-banner--warn">
-                  <div>
-                    当前公告尚未完成 UKey 标书下载与解压。建议先通过下载助手拉取招标文件包，或直接前往工作台手动导入。
-                  </div>
-                  <button
-                    type="button"
-                    className="bvp-btn bvp-btn--secondary bvp-btn--xs"
-                    onClick={() => {
-                      onClose();
-                      onGoDownloadFirst(h.notice_id!);
-                    }}
-                  >
-                    先去 UKey 下载并解压
-                  </button>
-                </div>
-              )}
+        {!loading && infoRows.length > 0 && (
+          <section style={{ margin: '10px 0', fontSize: 13 }}>
+            {infoRows.map(([label, value]) => (
+              <p key={label} style={{ margin: '4px 0', color: '#142120' }}>
+                {label}　{value}
+              </p>
+            ))}
+          </section>
+        )}
 
-              <div className="bvp-field">
-                <label htmlFor="handoff-workbench-url">目标投标工作台 / 企业内网盒子地址</label>
-                <div className="bvp-inline-input">
-                  <input
-                    id="handoff-workbench-url"
-                    type="url"
-                    value={urlInput}
-                    onChange={(e) => setUrlInput(e.target.value)}
-                    placeholder="http://192.168.x.x:8000 或线上工作台地址"
-                  />
-                  <button
-                    type="button"
-                    className="bvp-btn bvp-btn--secondary bvp-btn--sm"
-                    onClick={handleSaveAndRefresh}
-                  >
-                    应用地址
-                  </button>
-                </div>
-                <div className="bvp-url-preview">
-                  跳转链接：<code>{h.handoff_url}</code>
-                </div>
-              </div>
-
-              <div className="bvp-banner bvp-banner--info">
-                <strong>跨系统联调说明：</strong>
-                {result.integration_status.notice}
-              </div>
-            </>
-          ) : null}
-        </div>
-
-        <div className="bvp-modal-foot">
-          <button
-            type="button"
-            className="bvp-btn bvp-btn--secondary"
-            onClick={() => {
-              onClose();
-              onGoWorkbenchPage();
-            }}
+        <div style={{ margin: '12px 0' }}>
+          <label
+            htmlFor="handoff-workbench-url"
+            style={{ display: 'block', fontSize: 12, color: '#4e605e', marginBottom: 4 }}
           >
-            前往工作台配置页
+            企业内网工作站地址（可按企业盒子 LAN IP 修改）
+          </label>
+          <input
+            id="handoff-workbench-url"
+            type="text"
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            style={{
+              width: '100%',
+              height: 36,
+              padding: '0 10px',
+              borderRadius: 6,
+              border: '1px solid #dce4e3',
+              fontSize: 13,
+            }}
+          />
+        </div>
+
+        <form
+          method="dialog"
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleConfirmOpen();
+          }}
+        >
+          <button type="button" onClick={onClose}>
+            返回门户
           </button>
-          <div className="bvp-modal-foot-right">
-            <button type="button" className="bvp-btn bvp-btn--secondary" onClick={onClose}>
-              返回门户
-            </button>
+          {h && !h.download_ready && h.notice_id && (
             <button
               type="button"
-              className="bvp-btn bvp-btn--primary"
-              disabled={!h?.handoff_url}
-              onClick={handleOpenExternal}
+              onClick={() => {
+                onClose();
+                onGoDownloadFirst(h.notice_id!);
+              }}
             >
-              打开目标投标工作台 &rarr;
+              先下载标书
             </button>
-          </div>
-        </div>
-      </div>
+          )}
+          <button type="submit">前往工作台</button>
+        </form>
+      </dialog>
     </div>
   );
 };
