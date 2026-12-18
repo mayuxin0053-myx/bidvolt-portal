@@ -246,27 +246,37 @@
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  gap: 5px !important;
+  gap: 6px !important;
   width: auto !important;
   min-width: max-content !important;
   max-width: none !important;
   flex: 0 0 auto !important;
-  padding: 5px 12px !important;
+  flex-shrink: 0 !important;
+  padding: 6px 14px !important;
   border-radius: 6px !important;
   background: #0f766e !important;
   color: #ffffff !important;
   border: 1px solid #0f766e !important;
   font-size: 12px !important;
+  font-weight: 500 !important;
   line-height: 1.4 !important;
   white-space: nowrap !important;
   overflow: visible !important;
 }
 
-.bv-308h-panel button.bvp-local-dir-open-btn * {
+.bv-308h-panel button.bvp-local-dir-open-btn span,
+.bv-308h-panel button.bvp-local-dir-open-btn span:first-child,
+.bv-308h-panel button.bvp-local-dir-open-btn span:nth-child(2),
+.bv-308h-panel button.bvp-local-dir-open-btn svg {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
   margin: 0 !important;
   padding: 0 !important;
   color: #ffffff !important;
-  width: auto !important;
+  white-space: nowrap !important;
+  overflow-wrap: normal !important;
 }
 
 .bv-308h-panel button.bvp-local-dir-open-btn:hover {

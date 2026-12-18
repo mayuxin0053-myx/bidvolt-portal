@@ -544,8 +544,8 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
                                   className="bvp-local-dir-open-btn"
                                   onClick={() => void handleOpenTaskFolder(task)}
                                 >
-                                  <ProtoIcon name="folder" size={12} />
-                                  打开此文件夹
+                                  <ProtoIcon name="folder" size={13} />
+                                  <span>在资源管理器中打开</span>
                                 </button>
                               </div>
                             )}
