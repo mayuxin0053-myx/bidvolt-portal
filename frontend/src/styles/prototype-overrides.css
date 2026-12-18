@@ -129,3 +129,187 @@
   line-height: 1.4;
 }
 
+/* 本机直推下载页：保存路径条 & 已解压本地文件展示行（沿用官网墨绿浅色系） */
+.bvp-local-path-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #f4f9f7;
+  border: 1px solid #d6e6e1;
+  color: #142120;
+  font-size: 13px;
+}
+
+.bvp-local-path-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 360px;
+}
+
+.bvp-local-path-lbl {
+  color: #4e605e;
+  white-space: nowrap;
+}
+
+.bvp-local-path-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: #0b5d4b;
+  background: #ffffff;
+  border: 1px solid #d6e6e1;
+  border-radius: 4px;
+  padding: 2px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.bvp-local-path-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.bvp-local-stage-note {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #0f766e;
+}
+
+.bvp-local-stage-note.is-err {
+  color: #b91c1c;
+}
+
+.bv-308h-status.is-done {
+  background: #e6f4f1;
+  color: #0b5d4b;
+}
+
+.bv-308h-status.is-running,
+.bv-308h-status.is-pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.bv-308h-status.is-failed {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.bvp-open-folder-btn {
+  background: #0f766e !important;
+  color: #ffffff !important;
+  border-color: #0f766e !important;
+  padding: 4px 10px !important;
+  border-radius: 6px !important;
+  line-height: 1.4 !important;
+}
+
+.bvp-open-folder-btn:hover {
+  background: #0b5d4b !important;
+  border-color: #0b5d4b !important;
+}
+
+.bvp-local-dir-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: nowrap;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  border-radius: 6px;
+  background: #f4f9f7;
+  border: 1px solid #dce9e5;
+  font-size: 12px;
+  color: #3f5452;
+}
+
+.bvp-local-dir-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bv-308h-panel button.bvp-local-dir-open-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  width: auto !important;
+  min-width: max-content !important;
+  max-width: none !important;
+  flex: 0 0 auto !important;
+  padding: 5px 12px !important;
+  border-radius: 6px !important;
+  background: #0f766e !important;
+  color: #ffffff !important;
+  border: 1px solid #0f766e !important;
+  font-size: 12px !important;
+  line-height: 1.4 !important;
+  white-space: nowrap !important;
+  overflow: visible !important;
+}
+
+.bv-308h-panel button.bvp-local-dir-open-btn * {
+  margin: 0 !important;
+  padding: 0 !important;
+  color: #ffffff !important;
+  width: auto !important;
+}
+
+.bv-308h-panel button.bvp-local-dir-open-btn:hover {
+  background: #0b5d4b !important;
+  border-color: #0b5d4b !important;
+}
+
+.bvp-local-file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 10px;
+  border-bottom: 1px solid #edf3f1;
+  font-size: 12.5px;
+  color: #142120;
+}
+
+.bvp-local-file-row:last-child {
+  border-bottom: 0;
+}
+
+.bvp-local-file-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bvp-local-file-size {
+  flex: 0 0 auto;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.bvp-local-file-tag {
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #eef6f4;
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 500;
+}
+

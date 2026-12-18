@@ -8,7 +8,24 @@
  * - GET http://127.0.0.1:58910/status 仅接收脱敏状态，POST /open-settings 仅唤起桌面端配置窗。
  */
 
-import type { BidbotBridgeStatus, UKeyProbeResult } from '../types/api';
+import type {
+  BidbotBridgeStatus,
+  CreateLocalTaskPayload,
+  LocalDownloadTask,
+  LocalTasksListResponse,
+  UKeyProbeResult,
+} from '../types/api';
+
+export class LocalBridgeError extends Error {
+  status: number;
+  code: string;
+  constructor(message: string, status = 0, code = '') {
+    super(message);
+    this.name = 'LocalBridgeError';
+    this.status = status;
+    this.code = code;
+  }
+}
 
 const UKEY_ENDPOINT_STORAGE_KEY = 'bidvolt_portal_ukey_daemon_url_v1';
 const WORKBENCH_URL_STORAGE_KEY = 'bidvolt_portal_workbench_url_v1';
@@ -64,10 +81,15 @@ export function createOfflineBidbotStatus(): BidbotBridgeStatus {
     running: false,
     version: '',
     configured: false,
+    local_ready: false,
     enterprise_name: '',
     user_name: '',
     display_name: '',
     credit_code_masked: '',
+    download_dir: '',
+    default_download_dir: '',
+    active_task_count: 0,
+    completed_task_count: 0,
   };
 }
 
@@ -88,18 +110,189 @@ export async function fetchBidbotStatus(timeoutMs = 1800): Promise<BidbotBridgeS
     if (!data || !data.ok) {
       return createOfflineBidbotStatus();
     }
+    const configured = Boolean(data.configured);
     return {
       reachable: true,
       running: Boolean(data.running ?? true),
       version: String(data.version || ''),
-      configured: Boolean(data.configured),
+      configured,
+      local_ready: Boolean(data.local_ready ?? configured),
       enterprise_name: String(data.enterprise_name || ''),
       user_name: String(data.user_name || ''),
       display_name: String(data.display_name || data.enterprise_name || data.user_name || ''),
       credit_code_masked: String(data.credit_code_masked || ''),
+      download_dir: String(data.download_dir || ''),
+      default_download_dir: String(data.default_download_dir || ''),
+      active_task_count: Number(data.active_task_count || 0),
+      completed_task_count: Number(data.completed_task_count || 0),
     };
   } catch {
     return createOfflineBidbotStatus();
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function createLocalDownloadTask(
+  payload: CreateLocalTaskPayload,
+  timeoutMs = 4000,
+): Promise<LocalDownloadTask> {
+  const base = getSavedBidbotBridgeUrl();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(`${base}/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const data = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      task?: LocalDownloadTask;
+      code?: string;
+      error?: string;
+    };
+    if (!resp.ok || !data.ok || !data.task) {
+      throw new LocalBridgeError(
+        data.error || `下发本机下载任务失败 (HTTP ${resp.status})`,
+        resp.status,
+        data.code || '',
+      );
+    }
+    return data.task;
+  } catch (err) {
+    if (err instanceof LocalBridgeError) throw err;
+    throw new LocalBridgeError(
+      '未连接到本机投标助手（127.0.0.1:58910），请确认助手已启动',
+      0,
+      'OFFLINE',
+    );
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function fetchLocalDownloadTasks(timeoutMs = 2500): Promise<LocalTasksListResponse> {
+  const base = getSavedBidbotBridgeUrl();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(`${base}/tasks`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!resp.ok) {
+      return { ok: false, download_dir: '', default_download_dir: '', tasks: [] };
+    }
+    const data = (await resp.json()) as Partial<LocalTasksListResponse>;
+    return {
+      ok: Boolean(data.ok),
+      download_dir: String(data.download_dir || ''),
+      default_download_dir: String(data.default_download_dir || ''),
+      tasks: Array.isArray(data.tasks) ? data.tasks : [],
+    };
+  } catch {
+    return { ok: false, download_dir: '', default_download_dir: '', tasks: [] };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function fetchLocalDownloadTask(
+  taskId: string,
+  timeoutMs = 2500,
+): Promise<LocalDownloadTask | null> {
+  const base = getSavedBidbotBridgeUrl();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(`${base}/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as { ok?: boolean; task?: LocalDownloadTask };
+    return data.ok && data.task ? data.task : null;
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function openLocalFolder(
+  params: { task_id?: string; open_root?: boolean },
+  timeoutMs = 3000,
+): Promise<{ ok: boolean; path: string }> {
+  const base = getSavedBidbotBridgeUrl();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(`${base}/open-folder`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+      signal: controller.signal,
+    });
+    const data = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      path?: string;
+      error?: string;
+    };
+    if (!resp.ok || !data.ok) {
+      throw new LocalBridgeError(
+        data.error || `打开本地文件夹失败 (HTTP ${resp.status})`,
+        resp.status,
+      );
+    }
+    return { ok: true, path: String(data.path || '') };
+  } catch (err) {
+    if (err instanceof LocalBridgeError) throw err;
+    throw new LocalBridgeError('未连接到本机投标助手，无法打开本地文件夹', 0, 'OFFLINE');
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function extractLocalArchiveViaBidbot(
+  file: File,
+  timeoutMs = 120000,
+): Promise<LocalDownloadTask> {
+  const base = getSavedBidbotBridgeUrl();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(`${base}/extract-local`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'X-Filename': encodeURIComponent(file.name || '本地压缩包.zip'),
+      },
+      body: file,
+      signal: controller.signal,
+    });
+    const data = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      task?: LocalDownloadTask;
+      error?: string;
+    };
+    if (!resp.ok || !data.ok || !data.task) {
+      throw new LocalBridgeError(
+        data.error || `本地解压压缩包失败 (HTTP ${resp.status})`,
+        resp.status,
+      );
+    }
+    return data.task;
+  } catch (err) {
+    if (err instanceof LocalBridgeError) throw err;
+    throw new LocalBridgeError(
+      '未连接到本机投标助手（127.0.0.1:58910），请先启动投标助手后再解压本地压缩包',
+      0,
+      'OFFLINE',
+    );
   } finally {
     window.clearTimeout(timer);
   }

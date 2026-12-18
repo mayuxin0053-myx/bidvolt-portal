@@ -1,238 +1,178 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ApiError } from '../api/client';
 import {
-  buildBidTaskExtractedZipUrl,
-  buildBidTaskRawZipUrl,
-  buildUnzipDownloadAllUrl,
-  buildUnzipFileDownloadUrl,
-  buildUnzipFileRawUrl,
-  deleteBidDownloadTask,
-  deleteUnzipTask,
-  fetchUnzipTaskFiles,
-  retryBidDownloadTask,
-  retryBidDownloadUnzip,
-  uploadLocalArchive,
-} from '../api/portal';
-import type { PreviewTarget } from '../components/FilePreviewModal';
+  createLocalDownloadTask,
+  extractLocalArchiveViaBidbot,
+  openLocalFolder,
+} from '../api/ukey';
 import { ProtoIcon } from '../components/ProtoIcons';
 import type {
   BidbotBridgeStatus,
-  BidDownloadTask,
+  LocalDownloadTask,
   PortalConfig,
-  PortalUser,
+  PortalRoute,
   UKeyProbeResult,
-  UnzipFileEntry,
-  UnzipTask,
   WorkbenchHandoffRequest,
 } from '../types/api';
 
 interface DownloadExtractPageProps {
-  user: PortalUser | null;
   config: PortalConfig | null;
   ukeyProbe: UKeyProbeResult | null;
   bidbotStatus: BidbotBridgeStatus;
   probing: boolean;
-  bidTasks: BidDownloadTask[];
-  unzipTasks: UnzipTask[];
+  localTasks: LocalDownloadTask[];
+  downloadDir: string;
   loading: boolean;
   onRecheckUKey: () => void;
   onRefreshTasks: () => void;
-  onOpenLogin: () => void;
   onOpenBidbotSettings: () => void;
   onInstallOrConfigureBidbot: () => void;
   onEnsureBidbotConfigured: (onReady: () => void) => void;
   onOpenHandoff: (payload: WorkbenchHandoffRequest) => void;
-  onOpenPreview: (target: PreviewTarget) => void;
+  onNavigate: (route: PortalRoute) => void;
   onNotify: (msg: string, type?: 'success' | 'info' | 'error') => void;
 }
 
-interface UnifiedRow {
-  rowKey: string;
-  kind: 'bid' | 'unzip';
-  title: string;
-  projectCode: string;
-  lotMeta: string;
-  sizeText: string;
-  timeText: string;
-  statusText: string;
-  statusCode: string;
-  unzipTaskId: number | null;
-  fileCount: number | null;
-  bidTask?: BidDownloadTask;
-  unzipTask?: UnzipTask;
-}
-
-function formatSize(bytes: number): string {
-  if (!bytes || bytes <= 0) return '—';
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+function getStatusBadge(status: string): { text: string; className: string } {
+  if (status === 'completed') {
+    return { text: '已解压到本地', className: 'bv-308h-status is-done' };
+  }
+  if (status === 'running') {
+    return { text: '下载解压中…', className: 'bv-308h-status is-running' };
+  }
+  if (status === 'pending') {
+    return { text: '本机排队中', className: 'bv-308h-status is-pending' };
+  }
+  if (status === 'failed') {
+    return { text: '下载失败', className: 'bv-308h-status is-failed' };
+  }
+  return { text: status || '处理中', className: 'bv-308h-status' };
 }
 
 export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
-  user,
   config,
   ukeyProbe,
   bidbotStatus,
   probing,
-  bidTasks,
-  unzipTasks,
+  localTasks,
+  downloadDir,
   loading,
   onRecheckUKey,
   onRefreshTasks,
-  onOpenLogin,
   onOpenBidbotSettings,
   onInstallOrConfigureBidbot,
   onEnsureBidbotConfigured,
   onOpenHandoff,
-  onOpenPreview,
+  onNavigate,
   onNotify,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [uploading, setUploading] = useState(false);
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
-  const [filesByUnzipId, setFilesByUnzipId] = useState<Record<number, UnzipFileEntry[]>>({});
-  const [loadingFiles, setLoadingFiles] = useState<Record<number, boolean>>({});
-  const [confirmDelete, setConfirmDelete] = useState<UnifiedRow | null>(null);
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [extractingLocal, setExtractingLocal] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const version = bidbotStatus.version || config?.latest_client?.version || '1.0.4';
+  const effectiveSaveDir =
+    downloadDir ||
+    bidbotStatus.download_dir ||
+    bidbotStatus.default_download_dir ||
+    '下载\\弈举招标文件';
 
-  const rows = useMemo<UnifiedRow[]>(() => {
-    const unzipMap = new Map<number, UnzipTask>();
-    unzipTasks.forEach((u) => unzipMap.set(u.id, u));
-    const linkedUnzipIds = new Set<number>();
-
-    const list: UnifiedRow[] = [];
-    bidTasks.forEach((b) => {
-      const linked = b.unzip_task_id ? unzipMap.get(b.unzip_task_id) : undefined;
-      if (linked) linkedUnzipIds.add(linked.id);
-      const lotMeta = [b.lot_code, b.lot_name, b.package_name].filter(Boolean).join(' / ');
-      list.push({
-        rowKey: `bid-${b.id}`,
-        kind: 'bid',
-        title: b.project_name || b.zip_filename || `下载任务 #${b.id}`,
-        projectCode: b.project_code || '—',
-        lotMeta: lotMeta || '整标采购文件包',
-        sizeText: linked?.archive_size || formatSize(b.zip_size),
-        timeText: String(b.complete_time || b.request_time || '—').replace('T', ' ').slice(0, 16),
-        statusText: b.status_text || b.status,
-        statusCode: b.status,
-        unzipTaskId: b.unzip_task_id,
-        fileCount: linked ? linked.file_count : null,
-        bidTask: b,
-        unzipTask: linked,
-      });
-    });
-
-    unzipTasks.forEach((u) => {
-      if (linkedUnzipIds.has(u.id)) return;
-      list.push({
-        rowKey: `unzip-${u.id}`,
-        kind: 'unzip',
-        title: u.original_filename || `解压任务 #${u.id}`,
-        projectCode: 'LOCAL',
-        lotMeta: '本地导入压缩包（递归解压）',
-        sizeText: u.archive_size || '—',
-        timeText: String(u.complete_time || u.upload_time || '—').replace('T', ' ').slice(0, 16),
-        statusText: u.status_text || (u.status === 'completed' ? '已自动解压' : u.status),
-        statusCode: u.status,
-        unzipTaskId: u.id,
-        fileCount: u.file_count,
-        unzipTask: u,
-      });
-    });
-
-    return list;
-  }, [bidTasks, unzipTasks]);
-
-  const filteredRows = useMemo(() => {
+  const filteredTasks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) =>
-      [r.title, r.projectCode, r.lotMeta, r.statusText].join(' ').toLowerCase().includes(q),
-    );
-  }, [rows, searchQuery]);
+    if (!q) return localTasks;
+    return localTasks.filter((t) => {
+      const filesText = (t.files || []).map((f) => f.path || f.rel_path || f.name).join(' ');
+      return [
+        t.notice_title,
+        t.project_code,
+        t.lot_code,
+        t.lot_name,
+        t.package_name,
+        t.stage,
+        t.output_dir,
+        filesText,
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [localTasks, searchQuery]);
 
-  const toggleExpand = async (row: UnifiedRow) => {
-    const next = !expandedKeys[row.rowKey];
-    setExpandedKeys((prev) => ({ ...prev, [row.rowKey]: next }));
-    if (next && row.unzipTaskId && !filesByUnzipId[row.unzipTaskId]) {
-      setLoadingFiles((prev) => ({ ...prev, [row.unzipTaskId!]: true }));
-      try {
-        const res = await fetchUnzipTaskFiles(row.unzipTaskId);
-        setFilesByUnzipId((prev) => ({ ...prev, [row.unzipTaskId!]: res.files || [] }));
-      } catch (err) {
-        onNotify(err instanceof Error ? err.message : '加载解压文件清单失败', 'error');
-      } finally {
-        setLoadingFiles((prev) => ({ ...prev, [row.unzipTaskId!]: false }));
-      }
+  const toggleExpand = (taskId: string) => {
+    setExpandedKeys((prev) => ({ ...prev, [taskId]: !prev[taskId] }));
+  };
+
+  const handleOpenRootFolder = async () => {
+    setOpeningId('__root__');
+    try {
+      const res = await openLocalFolder({ open_root: true });
+      onNotify(`已打开本地标书保存目录：${res.path}`, 'success');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : '打开本地保存目录失败', 'error');
+    } finally {
+      setOpeningId(null);
     }
   };
 
-  const handleUploadArchive = async (file: File) => {
-    if (!user) {
-      onOpenLogin();
-      onNotify('请先登录弈举投标工作台账号后再上传本地压缩包（不影响本机 UKey 配置）', 'info');
+  const handleOpenTaskFolder = async (task: LocalDownloadTask) => {
+    setOpeningId(task.task_id);
+    try {
+      const res = await openLocalFolder({ task_id: task.task_id });
+      onNotify(`已打开项目文件夹：${res.path}`, 'success');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : '打开本地文件夹失败', 'error');
+    } finally {
+      setOpeningId(null);
+    }
+  };
+
+  const handleLocalZipSelected = async (file: File) => {
+    setExtractingLocal(true);
+    try {
+      const task = await extractLocalArchiveViaBidbot(file);
+      onNotify(
+        `已在本机自动解压 ${task.file_count} 份文件至「${task.output_dir}」`,
+        'success',
+      );
+      setSearchQuery('');
+      setExpandedKeys((prev) => ({ ...prev, [task.task_id]: true }));
+      onRefreshTasks();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : '本地解压压缩包失败', 'error');
+    } finally {
+      setExtractingLocal(false);
+    }
+  };
+
+  const handleImportLocalZipClick = () => {
+    if (!bidbotStatus.reachable) {
+      onInstallOrConfigureBidbot();
       return;
     }
-    setUploading(true);
-    try {
-      const res = await uploadLocalArchive(file);
-      onNotify(res.message || `已提交本地解压任务 #${res.task_id}`, 'success');
-      setSearchQuery('');
-      onRefreshTasks();
-      window.setTimeout(onRefreshTasks, 1500);
-    } catch (err) {
-      onNotify(err instanceof ApiError ? err.message : '上传压缩包失败', 'error');
-    } finally {
-      setUploading(false);
-    }
+    fileInputRef.current?.click();
   };
 
-  const handleImportClick = () => {
-    onEnsureBidbotConfigured(() => {
-      fileInputRef.current?.click();
-    });
-  };
-
-  const handleDeleteConfirmed = async () => {
-    if (!confirmDelete) return;
-    const target = confirmDelete;
-    setConfirmDelete(null);
-    try {
-      if (target.kind === 'bid' && target.bidTask) {
-        await deleteBidDownloadTask(target.bidTask.id);
-      } else if (target.unzipTask) {
-        await deleteUnzipTask(target.unzipTask.id);
-      }
-      onNotify('已删除该条下载记录', 'success');
-      onRefreshTasks();
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : '删除失败', 'error');
-    }
-  };
-
-  const handleRetryBid = async (taskId: number) => {
+  const handleRetryLocal = (task: LocalDownloadTask) => {
     onEnsureBidbotConfigured(async () => {
+      setRetryingId(task.task_id);
       try {
-        await retryBidDownloadTask(taskId);
-        onNotify(`任务 #${taskId} 已重新加入下载队列`, 'success');
+        await createLocalDownloadTask({
+          notice_id: task.notice_id,
+          project_code: task.project_code,
+          notice_title: task.notice_title,
+          lot_code: task.lot_code,
+          lot_name: task.lot_name,
+          package_name: task.package_name,
+          packages: task.packages,
+        });
+        onNotify(`已重新推送本机下载任务：${task.project_code}`, 'success');
         onRefreshTasks();
       } catch (err) {
-        onNotify(err instanceof Error ? err.message : '重试失败', 'error');
-      }
-    });
-  };
-
-  const handleRetryUnzip = async (taskId: number) => {
-    onEnsureBidbotConfigured(async () => {
-      try {
-        await retryBidDownloadUnzip(taskId);
-        onNotify(`任务 #${taskId} 已触发重新解压`, 'success');
-        onRefreshTasks();
-      } catch (err) {
-        onNotify(err instanceof Error ? err.message : '重新解压失败', 'error');
+        onNotify(err instanceof Error ? err.message : '重新发起下载失败', 'error');
+      } finally {
+        setRetryingId(null);
       }
     });
   };
@@ -240,8 +180,8 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
   const helperOk = bidbotStatus.reachable && bidbotStatus.configured;
   const helperStatusText = bidbotStatus.reachable
     ? bidbotStatus.configured
-      ? '已配置就绪'
-      : '待配置'
+      ? '本机直连就绪'
+      : '待完成配置'
     : ukeyProbe?.daemonReachable
       ? '中间件已就绪'
       : '未检测到本机助手';
@@ -282,10 +222,28 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
               </button>
             </span>
           </div>
-          <p>请将电子钥匙插接在当前办公电脑 USB 口</p>
+          <p>本机直连下载并自动解压，无需配置 Web 服务</p>
         </div>
 
         <div className="bvp-tools-controls">
+          <button
+            type="button"
+            id="bvp-tools-open-root"
+            disabled={!bidbotStatus.reachable || openingId === '__root__'}
+            onClick={() => void handleOpenRootFolder()}
+          >
+            <ProtoIcon name="folder" size={14} />
+            打开保存目录
+          </button>
+          <button
+            type="button"
+            id="bv260-page-settings-btn"
+            title="打开本机投标助手配置窗口（可修改标书保存路径）"
+            onClick={onOpenBidbotSettings}
+          >
+            <ProtoIcon name="settings" size={14} />
+            修改保存路径 / UKey
+          </button>
           <button
             type="button"
             id="bvp-tools-installer"
@@ -294,14 +252,34 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
             <ProtoIcon name="download" size={14} />
             下载助手安装包
           </button>
+        </div>
+      </div>
+
+      <div className="bvp-local-path-bar" id="bv260-save-path-bar">
+        <div className="bvp-local-path-info">
+          <ProtoIcon name="folder" size={15} />
+          <span className="bvp-local-path-lbl">当前标书保存路径：</span>
+          <code className="bvp-local-path-val" title={effectiveSaveDir}>
+            {effectiveSaveDir}
+          </code>
+        </div>
+        <div className="bvp-local-path-acts">
           <button
             type="button"
-            id="bv260-page-settings-btn"
-            title="打开本机投标助手配置窗口"
+            className="bv261-mini-btn"
             onClick={onOpenBidbotSettings}
           >
-            <ProtoIcon name="settings" size={14} />
-            账号与 PIN 设置
+            <ProtoIcon name="settings" size={12} />
+            <span>修改保存路径</span>
+          </button>
+          <button
+            type="button"
+            className="bv261-mini-btn bv261-mini-btn--accent"
+            disabled={!bidbotStatus.reachable || openingId === '__root__'}
+            onClick={() => void handleOpenRootFolder()}
+          >
+            <ProtoIcon name="external" size={12} />
+            <span>打开本地目录</span>
           </button>
         </div>
       </div>
@@ -313,13 +291,13 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
           </span>
           <div>
             <div className="bv-bucket-head-title-row">
-              <h2 className="bv260-dl-title">已下载招标文件（自动解压）</h2>
+              <h2 className="bv260-dl-title">已下载招标文件（自动解压到本地）</h2>
               <span className="bv-bucket-head-badge" id="bv260-dl-count">
-                {rows.length}
+                {localTasks.length}
               </span>
             </div>
             <p className="bv-aux-meta" style={{ margin: '2px 0 0' }}>
-              经办公电脑端 UKey 认证后，下载助手自动拉取并逐层解压采购文件包。
+              通过本机 UKey 认证拉取后直接递归解压至本地文件夹，无需上传云端或二次下载。
             </p>
           </div>
         </div>
@@ -333,19 +311,19 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
               id="bv260-dl-search-input"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索项目名称 / 编号 / 子文件…"
+              placeholder="搜索项目名称 / 编号 / 已解压文件…"
             />
           </div>
           <input
             ref={fileInputRef}
             type="file"
             id="bv260-local-zip-input"
-            accept=".zip,.rar,.7z"
+            accept=".zip"
             style={{ display: 'none' }}
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) {
-                void handleUploadArchive(f);
+                void handleLocalZipSelected(f);
                 e.target.value = '';
               }
             }}
@@ -355,177 +333,198 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
             className="bv260-btn bv260-btn--dl"
             id="bv260-import-zip-btn"
             style={{ height: 34, padding: '0 12px' }}
-            disabled={uploading}
-            onClick={handleImportClick}
+            disabled={extractingLocal}
+            onClick={handleImportLocalZipClick}
           >
             <ProtoIcon name="upload" size={14} />
-            <span>{uploading ? '上传解压中…' : '导入本地压缩包'}</span>
+            <span>{extractingLocal ? '本机解压中…' : '本地解压压缩包'}</span>
+          </button>
+          <button
+            type="button"
+            className="bv260-btn bv260-btn--detail"
+            id="bv260-refresh-local-btn"
+            style={{ height: 34, padding: '0 12px' }}
+            disabled={loading}
+            onClick={onRefreshTasks}
+          >
+            <ProtoIcon name="refresh" size={14} />
+            <span>{loading ? '刷新中…' : '刷新进度'}</span>
           </button>
         </div>
       </div>
 
       <div className="bv260-dl-grid" id="bv260-dl-grid">
-        {!user ? (
+        {!bidbotStatus.reachable ? (
           <div className="bv-308h-empty">
-            <div>
-              {bidbotStatus.reachable && bidbotStatus.configured
-                ? `本机 UKey 已就绪（${bidbotStatus.enterprise_name || bidbotStatus.user_name}），登录弈举投标工作台账号后即可同步查看与解压本企业下载任务。`
-                : '请登录弈举投标工作台账号以查看本企业已下载及解压的招标文件。'}
+            <div>未检测到运行中的本地投标助手（127.0.0.1:58910），请先启动「弈举标书下载助手」。</div>
+            <div style={{ marginTop: 12, display: 'flex', gap: 10, justifyContent: 'center' }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={onInstallOrConfigureBidbot}
+              >
+                下载 / 启动投标助手
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={onRecheckUKey}
+              >
+                重新检测本机助手
+              </button>
             </div>
+          </div>
+        ) : !bidbotStatus.configured && localTasks.length === 0 ? (
+          <div className="bv-308h-empty">
+            <div>本机投标助手已运行，完成 UKey、企业结算与保存路径配置后即可直接下载并自动解压。</div>
             <div style={{ marginTop: 12 }}>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                onClick={onOpenLogin}
+                onClick={onOpenBidbotSettings}
               >
-                登录弈举投标工作台
+                打开 UKey 与保存路径配置窗口
               </button>
             </div>
           </div>
-        ) : loading && rows.length === 0 ? (
-          <div className="bv-308h-empty">正在同步本企业下载与解压记录…</div>
-        ) : filteredRows.length === 0 ? (
+        ) : loading && localTasks.length === 0 ? (
+          <div className="bv-308h-empty">正在读取本机下载与解压进度…</div>
+        ) : filteredTasks.length === 0 ? (
           <div className="bv-308h-empty">
-            {rows.length > 0
-              ? '未找到匹配的已下载招标文件'
-              : '暂无已下载招标文件，可前往招标公告下载或导入本地压缩包'}
+            <div>
+              {localTasks.length > 0
+                ? '未找到匹配的本机已下载招标文件'
+                : '本机暂无已下载招标文件，可前往「标讯大厅」点击「免费下载并解压」立即拉取到本地。'}
+            </div>
+            {localTasks.length === 0 && (
+              <div style={{ marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => onNavigate('notices')}
+                >
+                  前往标讯大厅查找公告 →
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <table className="bv-308h-table">
             <colgroup>
               <col />
               <col width="140" />
-              <col width="158" />
-              <col width="114" />
+              <col width="156" />
+              <col width="122" />
               <col width="340" />
             </colgroup>
             <thead>
               <tr>
                 <th>项目 / 标包信息</th>
-                <th>解压文件</th>
-                <th>下载时间</th>
+                <th>本地解压文件</th>
+                <th>更新时间</th>
                 <th>状态</th>
                 <th>操作</th>
               </tr>
             </thead>
             <tbody>
-              {filteredRows.map((row) => {
-                const expanded = Boolean(expandedKeys[row.rowKey]);
-                const fileList = row.unzipTaskId ? filesByUnzipId[row.unzipTaskId] || [] : [];
-                const onlyFiles = fileList.filter((f) => f && f.type !== 'dir');
-                const isLoadingSub = row.unzipTaskId ? Boolean(loadingFiles[row.unzipTaskId]) : false;
-
-                const downloadPkgUrl =
-                  row.kind === 'bid' && row.bidTask
-                    ? row.bidTask.unzip_task_id
-                      ? buildBidTaskExtractedZipUrl(row.bidTask.id)
-                      : buildBidTaskRawZipUrl(row.bidTask.id)
-                    : row.unzipTask
-                      ? buildUnzipDownloadAllUrl(row.unzipTask.id)
-                      : '';
+              {filteredTasks.map((task) => {
+                const expanded = Boolean(expandedKeys[task.task_id]);
+                const badge = getStatusBadge(task.status);
+                const lotMeta = [task.lot_code, task.lot_name, task.package_name]
+                  .filter(Boolean)
+                  .join(' / ');
+                const timeText = String(
+                  task.completed_at || task.started_at || task.created_at || '—',
+                ).slice(0, 16);
+                const files = Array.isArray(task.files) ? task.files : [];
+                const isDone = task.status === 'completed';
 
                 return (
-                  <React.Fragment key={row.rowKey}>
-                    <tr data-bucket-pkg-id={row.rowKey}>
+                  <React.Fragment key={task.task_id}>
+                    <tr data-local-task-id={task.task_id}>
                       <td>
                         <button
                           type="button"
                           className="bv-308h-name"
                           aria-expanded={expanded}
-                          onClick={() => void toggleExpand(row)}
+                          onClick={() => toggleExpand(task.task_id)}
                         >
                           <span className="bv-308h-arrow">{expanded ? '▾' : '▸'}</span>
-                          {row.title}
+                          {task.notice_title || task.project_code}
                         </button>
                         <div className="bv-308h-meta">
-                          <code>{row.projectCode}</code>
-                          <span>{row.lotMeta}</span>
+                          <code>{task.project_code || '—'}</code>
+                          <span>{lotMeta || '整标采购文件包'}</span>
                         </div>
+                        {task.status === 'running' || task.status === 'pending' ? (
+                          <div className="bvp-local-stage-note">当前阶段：{task.stage || task.message}</div>
+                        ) : task.status === 'failed' && task.error_msg ? (
+                          <div className="bvp-local-stage-note is-err">失败原因：{task.error_msg}</div>
+                        ) : null}
                       </td>
 
                       <td>
                         <button
                           type="button"
                           aria-expanded={expanded}
-                          onClick={() => void toggleExpand(row)}
+                          onClick={() => toggleExpand(task.task_id)}
                         >
-                          {row.fileCount != null ? `${row.fileCount} 份 · ` : ''}
-                          {row.sizeText}
+                          {isDone
+                            ? `${task.file_count} 份 · ${task.total_size_text || '—'}`
+                            : task.status === 'failed'
+                              ? '未解压'
+                              : '处理中…'}
                         </button>
                       </td>
 
-                      <td>{row.timeText}</td>
+                      <td>{timeText}</td>
 
                       <td>
-                        <span className="bv-308h-status">{row.statusText}</span>
+                        <span className={badge.className}>{badge.text}</span>
                       </td>
 
                       <td>
                         <div className="bv-308h-actions">
-                          {row.unzipTaskId && (
+                          {isDone && (
                             <button
                               type="button"
                               aria-expanded={expanded}
-                              onClick={() => void toggleExpand(row)}
+                              onClick={() => toggleExpand(task.task_id)}
                             >
                               {expanded ? '收起' : '展开'}文件
                             </button>
                           )}
-                          {row.bidTask && row.statusCode === 'failed' && (
+                          {isDone && task.output_dir && (
                             <button
                               type="button"
-                              onClick={() => void handleRetryBid(row.bidTask!.id)}
+                              className="bvp-open-folder-btn"
+                              disabled={openingId === task.task_id}
+                              onClick={() => void handleOpenTaskFolder(task)}
                             >
-                              重试下载
+                              {openingId === task.task_id ? '正在打开…' : '打开本地文件夹'}
                             </button>
                           )}
-                          {row.bidTask && row.statusCode === 'completed_no_unzip' && (
+                          {task.status === 'failed' && (
                             <button
                               type="button"
-                              onClick={() => void handleRetryUnzip(row.bidTask!.id)}
+                              disabled={retryingId === task.task_id}
+                              onClick={() => handleRetryLocal(task)}
                             >
-                              重新解压
+                              {retryingId === task.task_id ? '重新推送中…' : '重新下载'}
                             </button>
                           )}
-                          {downloadPkgUrl &&
-                            (row.statusCode === 'completed' ||
-                              row.statusCode === 'partial_success' ||
-                              row.statusCode === 'completed_no_unzip') && (
-                              <button
-                                type="button"
-                                title="下载解压后文件包"
-                                onClick={() =>
-                                  window.open(downloadPkgUrl, '_blank', 'noopener,noreferrer')
-                                }
-                              >
-                                下载文件包
-                              </button>
-                            )}
                           <button
                             type="button"
-                            onClick={() => {
-                              if (row.bidTask) {
-                                onOpenHandoff({
-                                  notice_id: row.bidTask.notice_id,
-                                  lot_code: row.bidTask.lot_code,
-                                  lot_name: row.bidTask.lot_name,
-                                  package_name: row.bidTask.package_name,
-                                  bid_download_task_id: row.bidTask.id,
-                                  unzip_task_id: row.bidTask.unzip_task_id,
-                                });
-                              } else if (row.unzipTask) {
-                                onOpenHandoff({ unzip_task_id: row.unzipTask.id });
-                              }
-                            }}
+                            onClick={() =>
+                              onOpenHandoff({
+                                notice_id: task.notice_id,
+                                lot_code: task.lot_code,
+                                lot_name: task.lot_name,
+                                package_name: task.package_name,
+                              })
+                            }
                           >
-                            去投标 →
-                          </button>
-                          <button
-                            type="button"
-                            className="bv-308h-delete"
-                            onClick={() => setConfirmDelete(row)}
-                          >
-                            删除
+                            去弈举工作台写标书 →
                           </button>
                         </div>
                       </td>
@@ -535,41 +534,43 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
                       <tr className="bv-308h-detail">
                         <td colSpan={5}>
                           <div className="bv-308h-panel">
-                            {!row.unzipTaskId ? (
-                              <div style={{ fontSize: 12, color: '#5b6e72', padding: '6px 4px' }}>
-                                {row.bidTask?.error_msg
-                                  ? `任务说明：${row.bidTask.error_msg}`
-                                  : '该任务尚未完成解压（待本机 bidbot 客户端拉取上传后自动展开子文件）。'}
-                              </div>
-                            ) : isLoadingSub ? (
-                              <div style={{ fontSize: 12, color: '#5b6e72', padding: '6px 4px' }}>
-                                正在加载解压文件清单…
-                              </div>
-                            ) : onlyFiles.length === 0 ? (
-                              <div style={{ fontSize: 12, color: '#5b6e72', padding: '6px 4px' }}>
-                                暂无子文件
-                              </div>
-                            ) : (
-                              onlyFiles.map((f) => (
+                            {isDone && task.output_dir && (
+                              <div className="bvp-local-dir-row">
+                                <span className="bvp-local-dir-path" title={task.output_dir}>
+                                  本地目录：<code>{task.output_dir}</code>
+                                </span>
                                 <button
                                   type="button"
-                                  key={f.path || f.name}
-                                  onClick={() =>
-                                    onOpenPreview({
-                                      title: f.name,
-                                      rawUrl: buildUnzipFileRawUrl(row.unzipTaskId!, f.path, true),
-                                      downloadUrl: buildUnzipFileDownloadUrl(
-                                        row.unzipTaskId!,
-                                        f.path,
-                                      ),
-                                      fileSize: f.size,
-                                    })
-                                  }
+                                  className="bvp-local-dir-open-btn"
+                                  onClick={() => void handleOpenTaskFolder(task)}
                                 >
-                                  <span>{f.path || f.name}</span>
-                                  <span>{f.size || '—'}</span>
-                                  <span>预览原件</span>
+                                  <ProtoIcon name="folder" size={12} />
+                                  打开此文件夹
                                 </button>
+                              </div>
+                            )}
+                            {!isDone ? (
+                              <div style={{ fontSize: 12, color: '#5b6e72', padding: '6px 4px' }}>
+                                {task.status === 'failed'
+                                  ? `任务失败：${task.error_msg || task.message || '请检查 UKey 连接后重试'}`
+                                  : `正在处理：${task.stage || task.message || '等待本机投标助手执行'}`}
+                              </div>
+                            ) : files.length === 0 ? (
+                              <div style={{ fontSize: 12, color: '#5b6e72', padding: '6px 4px' }}>
+                                解压目录已生成，暂未扫描到子文件，请点击「在资源管理器中打开」查看。
+                              </div>
+                            ) : (
+                              files.map((f) => (
+                                <div className="bvp-local-file-row" key={f.path || f.rel_path || f.name}>
+                                  <span
+                                    className="bvp-local-file-name"
+                                    title={f.path || f.rel_path || f.name}
+                                  >
+                                    {f.path || f.rel_path || f.name}
+                                  </span>
+                                  <span className="bvp-local-file-size">{f.size_text || '—'}</span>
+                                  <span className="bvp-local-file-tag">已解压落盘</span>
+                                </div>
                               ))
                             )}
                           </div>
@@ -583,35 +584,6 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
           </table>
         )}
       </div>
-
-      {confirmDelete && (
-        <div
-          className="bvp-react-dialog-backdrop"
-          onClick={() => setConfirmDelete(null)}
-        >
-          <dialog
-            open
-            className="bv-308h-confirm"
-            aria-label="删除下载记录"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <strong>删除这条下载记录？</strong>
-            <p>{confirmDelete.title}</p>
-            <form
-              method="dialog"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleDeleteConfirmed();
-              }}
-            >
-              <button type="button" onClick={() => setConfirmDelete(null)}>
-                取消
-              </button>
-              <button type="submit">确认删除</button>
-            </form>
-          </dialog>
-        </div>
-      )}
     </div>
   );
 };

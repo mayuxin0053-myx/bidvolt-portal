@@ -335,10 +335,69 @@ export interface BidbotBridgeStatus {
   running: boolean;
   version: string;
   configured: boolean;
+  local_ready: boolean;
   enterprise_name: string;
   user_name: string;
   display_name: string;
   credit_code_masked: string;
+  download_dir: string;
+  default_download_dir: string;
+  active_task_count: number;
+  completed_task_count: number;
+}
+
+export interface LocalTaskFileItem {
+  name: string;
+  path: string;
+  rel_path?: string;
+  size: number;
+  size_text: string;
+  ext?: string;
+}
+
+export type LocalDownloadTaskStatus = 'pending' | 'running' | 'completed' | 'failed' | string;
+
+export interface LocalDownloadTask {
+  task_id: string;
+  notice_id: number | null;
+  project_code: string;
+  notice_title: string;
+  lot_code: string;
+  lot_name: string;
+  package_name: string;
+  packages: string[];
+  expected_package_count: number;
+  status: LocalDownloadTaskStatus;
+  stage: string;
+  message: string;
+  error_msg: string;
+  created_at: string;
+  started_at: string;
+  completed_at: string;
+  download_dir: string;
+  output_dir: string;
+  file_count: number;
+  total_size: number;
+  total_size_text: string;
+  files: LocalTaskFileItem[];
+}
+
+export interface CreateLocalTaskPayload {
+  notice_id?: number | null;
+  project_code: string;
+  notice_title: string;
+  lot_code?: string;
+  lot_name?: string;
+  package_name?: string;
+  packages?: string[];
+  expected_package_count?: number;
+}
+
+export interface LocalTasksListResponse {
+  ok: boolean;
+  download_dir: string;
+  default_download_dir: string;
+  tasks: LocalDownloadTask[];
 }
 
 export type PortalRoute =

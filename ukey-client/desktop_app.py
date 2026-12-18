@@ -34,12 +34,15 @@ from app_config import (
     APP_COPYRIGHT,
     APP_DESCRIPTION,
     app_dir as _app_dir,
+    default_download_dir,
     resource_dir as _resource_dir,
+    resolve_effective_download_dir,
     user_data_dir,
     is_truthy,
     load_config as _load_config,
     save_config as _save_config,
 )
+from local_tasks import LocalDownloadManager
 from logging_setup import setup_logging
 from server_client import TaskExecutionService
 from task_runner import CycleResult, RunnerEvents, TaskRunner
@@ -128,10 +131,14 @@ class DesktopClientApp:
         self.root.bind("<Unmap>", self._on_window_unmap)
         self._is_minimized = False
 
+        # 本机直推下载与自动解压任务管理器（完全不依赖 Web 服务）
+        self._local_tasks = LocalDownloadManager(on_change=self._on_local_task_change)
+
         # 本机环回官网桥接服务（仅 127.0.0.1:58910）+ 当前用户 bidbot:// 协议注册
         register_bidbot_url_protocol()
         self._portal_bridge = PortalBridgeServer(
-            on_open_settings=lambda: self.root.after(0, self.open_portal_settings_dialog)
+            on_open_settings=lambda: self.root.after(0, self.open_portal_settings_dialog),
+            task_manager=self._local_tasks,
         )
         self._portal_bridge.start()
 
@@ -391,7 +398,7 @@ class DesktopClientApp:
         ttk.Label(config_meta, textvariable=self.last_saved_var, style="PanelCaption.TLabel").pack(anchor="w")
 
     def _init_config_vars(self):
-        self.server_base_var = tk.StringVar(value=self.config.get("server_base_url", "https://toubiao.tuke.cool:8888"))
+        self.server_base_var = tk.StringVar(value=self.config.get("server_base_url", ""))
 
         self.web_username_var = tk.StringVar(value=self.config.get("web_username", ""))
         self.web_password_var = tk.StringVar(value=self.config.get("web_password", ""))
@@ -402,7 +409,9 @@ class DesktopClientApp:
         self.page_click_delay_var = tk.StringVar(value=str(self.config.get("page_click_delay_sec", 1)))
         self.poll_interval_var = tk.StringVar(value=str(self.config.get("poll_interval_sec", POLL_INTERVAL_SECONDS)))
         self.poll_batch_limit_var = tk.StringVar(value=str(self.config.get("poll_batch_limit", 20)))
-        self.download_dir_var = tk.StringVar(value=self.config.get("download_dir", str(user_data_dir() / "download")))
+        self.download_dir_var = tk.StringVar(
+            value=resolve_effective_download_dir(self.config.get("download_dir", ""))
+        )
 
         self.enterprise_credit_code_var = tk.StringVar(
             value=self.config.get("enterprise_credit_code", "") or self.config.get("ecp_username", "")
@@ -954,8 +963,10 @@ class DesktopClientApp:
 
     def _apply_login_color(self):
         value = self.login_status_var.get().strip()
-        if "已登录" in value:
+        if "已登录" in value or "本机直连" in value:
             style_name = "StatusTileValueGood.TLabel"
+        elif "待配置" in value:
+            style_name = "StatusTileValueWarn.TLabel"
         elif value == "未登录":
             style_name = "StatusTileValueBad.TLabel"
         elif value in {""} or "登录中" in value:
@@ -976,9 +987,9 @@ class DesktopClientApp:
 
     def _apply_polling_color(self):
         value = self.polling_mode_var.get().strip()
-        if "自动" in value or "轮询中" in value:
+        if "自动" in value or "轮询中" in value or "就绪" in value or "直推" in value:
             style_name = "StatusTileValueGood.TLabel"
-        elif "暂停" in value:
+        elif "暂停" in value or "等待" in value:
             style_name = "StatusTileValueWarn.TLabel"
         elif "未就绪" in value or "异常" in value:
             style_name = "StatusTileValueBad.TLabel"
@@ -1032,7 +1043,7 @@ class DesktopClientApp:
             self.page_click_delay_var.set(str(new_cfg.get("page_click_delay_sec", 1)))
             self.poll_interval_var.set(str(new_cfg.get("poll_interval_sec", POLL_INTERVAL_SECONDS)))
             self.poll_batch_limit_var.set(str(new_cfg.get("poll_batch_limit", 20)))
-            self.download_dir_var.set(new_cfg.get("download_dir", str(user_data_dir() / "download")))
+            self.download_dir_var.set(resolve_effective_download_dir(new_cfg.get("download_dir", "")))
             self.ecp_headless_var.set(self._headless_display_value(new_cfg.get("ecp_headless", "true")))
             self.show_tray_icon_var.set(self._tray_display_value(new_cfg.get("show_tray_icon", "false")))
             self.enterprise_credit_code_var.set(new_cfg.get("enterprise_credit_code", ""))
@@ -1184,7 +1195,11 @@ class DesktopClientApp:
         self.root.after(4 * 3600 * 1000, self._periodic_update_check)
 
     def _periodic_update_check(self):
-        """定时检查更新（静默，仅在有更新时弹窗）。"""
+        """定时检查更新（静默，仅在有更新且已配置 Web 服务时弹窗）。"""
+        if not str(self.config.get("server_base_url", "")).strip():
+            self.root.after(4 * 3600 * 1000, self._periodic_update_check)
+            return
+
         def _check():
             try:
                 info = self.task_service.check_update(self.config)
@@ -1315,7 +1330,7 @@ class DesktopClientApp:
         if hasattr(self, "download_dir_var"):
             raw = (self.download_dir_var.get() or "").strip()
         if not raw:
-            raw = str(user_data_dir() / "download")
+            raw = str(default_download_dir())
         base = Path(raw).expanduser()
         if not base.is_absolute():
             base = (Path.cwd() / base).resolve()
@@ -1500,7 +1515,9 @@ class DesktopClientApp:
         if hasattr(self, "ukey_detail_var"):
             self.ukey_detail_var.set(self.ukey_detail or self.ukey_status)
         if hasattr(self, "logged_in_user_var"):
-            self.logged_in_user_var.set(self.web_username_var.get().strip() or "未配置")
+            web_user = self.web_username_var.get().strip()
+            local_name = self.enterprise_name_var.get().strip() or self.settlement_user_name_var.get().strip()
+            self.logged_in_user_var.set(web_user or local_name or "未配置")
         self._refresh_enterprise_summary()
 
     def _refresh_enterprise_summary(self):
@@ -1553,11 +1570,11 @@ class DesktopClientApp:
             self.login_toggle_btn.configure(text="登录", style="AppSecondary.TButton")
 
     def _reset_download_dir(self):
-        """将下载目录重置为默认值（%APPDATA%/BidCopilot/download）。"""
-        self.download_dir_var.set(str(user_data_dir() / "download"))
+        """将下载目录重置为默认值（下载\\弈举招标文件）。"""
+        self.download_dir_var.set(str(default_download_dir()))
 
     def _browse_download_dir(self):
-        current_text = self.download_dir_var.get().strip() or str(user_data_dir() / "download")
+        current_text = self.download_dir_var.get().strip() or str(default_download_dir())
         current_dir = Path(current_text).expanduser()
         if not current_dir.is_absolute():
             current_dir = (Path.cwd() / current_dir).resolve()
@@ -1568,7 +1585,7 @@ class DesktopClientApp:
             self.download_dir_var.set(selected)
 
     def _open_download_dir(self):
-        target = Path(self.download_dir_var.get().strip() or str(user_data_dir() / "download")).expanduser()
+        target = Path(self.download_dir_var.get().strip() or str(default_download_dir())).expanduser()
         if not target.is_absolute():
             target = (Path.cwd() / target).resolve()
 
@@ -1764,6 +1781,9 @@ class DesktopClientApp:
 
     def do_login(self):
         cfg = self.get_runtime_config()
+        if not self._has_remote_server_config(cfg):
+            self._enter_local_direct_mode(cfg)
+            return
 
         def _login():
             if not self._check_update_before_login(cfg):
@@ -1861,6 +1881,9 @@ class DesktopClientApp:
     def trigger_poll(self):
         if not self.polling_enabled or self.processing_task:
             return
+        if not self._has_remote_server_config(self.get_runtime_config()):
+            # 本机直连模式（无 Web 服务）下不启动远程轮询，直接由本机直推队列执行下载
+            return
         self.processing_task = True
         threading.Thread(target=self.poll_once, daemon=True).start()
 
@@ -1955,7 +1978,7 @@ class DesktopClientApp:
             "page_click_delay_sec": float(self.page_click_delay_var.get().strip() or "1"),
             "poll_interval_sec": int(float(self.poll_interval_var.get().strip() or "10")),
             "poll_batch_limit": self._parse_poll_batch_limit(self.poll_batch_limit_var.get()),
-            "download_dir": self.download_dir_var.get().strip() or str(user_data_dir() / "download"),
+            "download_dir": resolve_effective_download_dir(self.download_dir_var.get().strip()),
             "enterprise_credit_code": self.enterprise_credit_code_var.get().strip(),
             "enterprise_name": self.enterprise_name_var.get().strip(),
             "settlement_user_name": self.settlement_user_name_var.get().strip(),
@@ -2255,17 +2278,56 @@ class DesktopClientApp:
             except Exception:
                 pass
 
-    def _is_config_ready(self, cfg: dict[str, Any]) -> bool:
-        """判断是否已有必要的运行时配置（服务器 + Web 账号 + ECP 账号）。"""
+    def _has_remote_server_config(self, cfg: dict[str, Any]) -> bool:
+        """判断是否显式配置了远程 Web 服务（现为纯可选项，本机直推下载完全不依赖它）。"""
         server_url = str(cfg.get("server_base_url", "")).strip()
         web_user = str(cfg.get("web_username", "")).strip()
         web_pass = str(cfg.get("web_password", "")).strip()
+        return bool(server_url and web_user and web_pass)
+
+    def _is_config_ready(self, cfg: dict[str, Any]) -> bool:
+        """判断是否已有必要的远程轮询运行时配置（服务器 + Web 账号 + ECP 账号）。"""
         ecp_user = str(cfg.get("ecp_username", "")).strip()
         ecp_pass = str(cfg.get("ecp_password", "")).strip()
-        return bool(server_url and web_user and web_pass and ecp_user and ecp_pass)
+        return bool(self._has_remote_server_config(cfg) and ecp_user and ecp_pass)
+
+    def _enter_local_direct_mode(self, cfg: dict[str, Any]) -> None:
+        """无 Web 服务配置时进入「本机直连就绪」状态，绝不报错或弹窗阻断。"""
+        if is_portal_configured(cfg):
+            self.login_status_var.set("本机直连")
+            self.polling_mode_var.set("本机直推就绪")
+            self.set_status("本机直连就绪（等待官网发起下载）")
+            logger.info(
+                "本机直连模式已就绪（无需 Web 服务），标书默认自动解压至: %s",
+                resolve_effective_download_dir(cfg.get("download_dir", "")),
+            )
+            threading.Thread(target=lambda: self._probe_ukey_state(silent=False), daemon=True).start()
+        else:
+            self.login_status_var.set("待配置")
+            self.polling_mode_var.set("等待配置")
+            self.set_status("请完成 UKey 与企业结算配置")
+
+    def _on_local_task_change(self, task: dict[str, Any]) -> None:
+        """本机直推队列状态变化时同步刷新主窗任务摘要（线程安全）。"""
+        status = str(task.get("status") or "")
+        stage = str(task.get("stage") or "")
+        title = str(task.get("project_code") or "") or str(task.get("notice_title") or "")
+        if status == "running":
+            self.set_status(stage or "正在执行本机下载")
+            self._set_var_threadsafe(self.last_task_var, title)
+        elif status == "completed":
+            self.monitor_success_count += 1
+            self._refresh_monitoring_ui()
+            self.set_status("本机下载并解压完成")
+            self._set_var_threadsafe(self.last_task_var, f"{title}（已解压）")
+        elif status == "failed":
+            self.monitor_failure_count += 1
+            self._refresh_monitoring_ui()
+            self.set_status("本机下载失败")
+            self._set_var_threadsafe(self.last_task_var, f"{title}（失败）")
 
     def _run_startup_flow(self):
-        """启动流程：检测依赖 → 空配置不自动打开配置页；已有配置 → 先登录前检测更新，再检测 UKey + 自动登录。"""
+        """启动流程：检测依赖 → 未完成核心配置则弹精简合一配置窗 → 无 Web 服务直接进入本机直连就绪。"""
         # 启动环境检测
         self._check_runtime_prerequisites()
 
@@ -2274,12 +2336,18 @@ class DesktopClientApp:
         if self._auto_open_portal_settings or not is_portal_configured(cfg):
             logger.info("首次运行或未完成 UKey/结算配置，自动弹出精简合一配置窗")
             self.open_portal_settings_dialog()
-            if not self._is_config_ready(cfg):
+            if not self._has_remote_server_config(cfg):
+                self._enter_local_direct_mode(cfg)
                 return
 
-        # 不再自动打开配置对话框，用户手动点击配置按钮
+        # 彻底去掉对 Web 服务的强依赖：未配置 [server] 时直接本机直连就绪，静默跳过远程轮询
+        if not self._has_remote_server_config(cfg):
+            self._enter_local_direct_mode(cfg)
+            return
+
         if not self._is_config_ready(cfg):
-            logger.info("首次运行或配置不完整，请点击配置按钮填写信息")
+            logger.info("远程轮询配置不完整，已切换本机直连模式")
+            self._enter_local_direct_mode(cfg)
             return
 
         logger.info("检测到配置，开始首次 UKey 检测 + 自动登录")
@@ -2366,7 +2434,10 @@ class DesktopClientApp:
         self.root.after(0, self.on_close_request)
 
     def on_close_request(self):
-        if self.processing_task:
+        active_local = 0
+        if hasattr(self, "_local_tasks") and self._local_tasks is not None:
+            active_local, _ = self._local_tasks.get_counts()
+        if self.processing_task or active_local > 0:
             msg = (
                 "当前有任务正在执行，强制退出将导致相关任务异常。\n"
                 "请确认是否强制退出？"
@@ -2387,6 +2458,8 @@ class DesktopClientApp:
 
         def _on_saved(_saved_cfg: dict[str, Any]):
             self._reload_config_from_disk()
+            if not self._has_remote_server_config(self.config):
+                self._enter_local_direct_mode(self.config)
 
         def _on_closed():
             self._portal_settings_dlg = None
@@ -2399,6 +2472,11 @@ class DesktopClientApp:
 
     def _shutdown_app(self):
         self.polling_enabled = False
+        if hasattr(self, "_local_tasks") and self._local_tasks is not None:
+            try:
+                self._local_tasks.stop()
+            except Exception:
+                pass
         if self._portal_bridge is not None:
             try:
                 self._portal_bridge.stop()

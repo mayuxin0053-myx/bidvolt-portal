@@ -1,17 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { BidbotBridgeStatus, Enterprise, PortalRoute, PortalUser } from '../types/api';
+import type { BidbotBridgeStatus, PortalRoute } from '../types/api';
 
 interface NavbarProps {
   currentRoute: PortalRoute;
-  user: PortalUser | null;
-  enterprise: Enterprise | null;
   bidbotStatus: BidbotBridgeStatus;
   bucketCount: number;
   onNavigate: (route: PortalRoute) => void;
   onOpenBucket: () => void;
-  onOpenLogin: () => void;
   onOpenBidbotSettings: () => void;
-  onLogout: () => void;
+  onOpenLocalRootFolder: () => void;
 }
 
 const NAV_TABS: Array<{ route: PortalRoute; label: string; external?: boolean }> = [
@@ -25,15 +22,12 @@ const NAV_TABS: Array<{ route: PortalRoute; label: string; external?: boolean }>
 
 export const Navbar: React.FC<NavbarProps> = ({
   currentRoute,
-  user,
-  enterprise,
   bidbotStatus,
   bucketCount,
   onNavigate,
   onOpenBucket,
-  onOpenLogin,
   onOpenBidbotSettings,
-  onLogout,
+  onOpenLocalRootFolder,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -51,11 +45,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   const activeNav = currentRoute === 'notice_detail' ? 'notices' : currentRoute;
   const bucketLabel = `已下载招标文件 (${bucketCount})`;
 
-  // 双态右上角显示逻辑：
-  // 1) 已登录弈举工作台：优先显示工作台账号名称
-  // 2) 未登录工作台但本地 UKey 已配置：显示 UKey 配置中的联系人 / 企业名称
-  // 3) 二者均未就绪：保持原稿默认「登录」入口
-  const hasUKeyIdentity = !user && bidbotStatus.reachable && bidbotStatus.configured;
+  // 右上角始终只展示本机 bidbot (UKey) 用户信息，彻底解除工作台账号耦合：
+  // 1) bidbot 在线且已配置：始终显示 UKey 配置的联系人 / 企业名称
+  // 2) bidbot 未运行或未配置：显示简洁的 UKey 配置入口，点击直接唤起/引导本机配置
+  const hasUKeyIdentity = bidbotStatus.reachable && bidbotStatus.configured;
   const ukeyShortLabel = bidbotStatus.user_name
     ? bidbotStatus.enterprise_name
       ? `${bidbotStatus.user_name} · ${bidbotStatus.enterprise_name}`
@@ -64,22 +57,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   const ukeyFullTitle = [bidbotStatus.enterprise_name, bidbotStatus.user_name]
     .filter(Boolean)
     .join(' · ');
-
-  const toggleDisplayName = user
-    ? user.display_name || user.username
-    : ukeyShortLabel;
-  const toggleTitle = user
-    ? enterprise?.name
-      ? `${user.display_name || user.username}（${enterprise.name}）`
-      : user.display_name || user.username
-    : ukeyFullTitle || 'UKey 已配置';
-  const avatarChar = (
-    user
-      ? user.display_name || user.username || 'U'
-      : bidbotStatus.user_name || bidbotStatus.enterprise_name || 'U'
-  )
+  const avatarChar = (bidbotStatus.user_name || bidbotStatus.enterprise_name || 'U')
     .slice(0, 1)
     .toUpperCase();
+  const saveDirText =
+    bidbotStatus.download_dir || bidbotStatus.default_download_dir || '下载\\弈举招标文件';
 
   return (
     <header id="copilot-header">
@@ -171,20 +153,20 @@ export const Navbar: React.FC<NavbarProps> = ({
               </span>
             </button>
 
-            {user || hasUKeyIdentity ? (
+            {hasUKeyIdentity ? (
               <div className={`user-dropdown ${menuOpen ? 'open' : ''}`} ref={dropdownRef}>
                 <button
                   type="button"
                   className="user-dropdown-toggle"
                   id="copilot-user-dropdown-btn"
-                  title={toggleTitle}
+                  title={ukeyFullTitle || 'UKey 已配置'}
                   onClick={(e) => {
                     e.stopPropagation();
                     setMenuOpen((prev) => !prev);
                   }}
                 >
                   <span className="user-avatar">{avatarChar}</span>
-                  <span className="user-name">{toggleDisplayName}</span>
+                  <span className="user-name">{ukeyShortLabel}</span>
                   <span className="dropdown-arrow">
                     <svg
                       width="14"
@@ -203,212 +185,115 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
 
                 <div className="user-dropdown-menu">
-                  {user ? (
-                    <>
-                      <div id="home-logged-user-pill" className="b196-company">
-                        <strong>{user.display_name || user.username}</strong>
-                        {enterprise && (enterprise.name || enterprise.short_name) && (
-                          <>
-                            <br />
-                            {enterprise.name || enterprise.short_name}
-                          </>
-                        )}
-                        {bidbotStatus.reachable && bidbotStatus.configured && (
-                          <div>
-                            <span className="bvp-ukey-status-tag">
-                              UKey 已配置 · {bidbotStatus.user_name || bidbotStatus.enterprise_name}
-                            </span>
-                          </div>
-                        )}
-                      </div>
+                  <div id="home-logged-user-pill" className="b196-company">
+                    <strong>{bidbotStatus.enterprise_name || '本地 UKey 企业'}</strong>
+                    {bidbotStatus.user_name && (
+                      <>
+                        <br />
+                        联系人：{bidbotStatus.user_name}
+                      </>
+                    )}
+                    <div>
+                      <span className="bvp-ukey-status-tag">UKey 已配置 · 本机直连</span>
+                    </div>
+                  </div>
 
-                      <a
-                        href="#ukey-settings"
-                        id="dropdown-open-ukey-settings-link"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          setMenuOpen(false);
-                          onOpenBidbotSettings();
-                        }}
-                      >
-                        <svg
-                          width="15"
-                          height="15"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
-                        >
-                          <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
-                        </svg>
-                        <span>重新配置 UKey 信息</span>
-                      </a>
+                  <a
+                    href="#open-save-dir"
+                    id="dropdown-open-save-dir-link"
+                    title={saveDirText}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setMenuOpen(false);
+                      onOpenLocalRootFolder();
+                    }}
+                  >
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                    </svg>
+                    <span>打开本地保存目录</span>
+                  </a>
 
-                      <a
-                        href="#workbench"
-                        id="dropdown-open-workbench-link"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          setMenuOpen(false);
-                          onNavigate('workbench');
-                        }}
-                      >
-                        <svg
-                          width="15"
-                          height="15"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
-                        >
-                          <rect x="2" y="7" width="20" height="14" rx="2" />
-                          <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M2 12h20" />
-                        </svg>
-                        <span>进入弈举工作台</span>
-                      </a>
+                  <a
+                    href="#ukey-settings"
+                    id="dropdown-open-ukey-settings-link"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setMenuOpen(false);
+                      onOpenBidbotSettings();
+                    }}
+                  >
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
+                    </svg>
+                    <span>重新配置 UKey 信息</span>
+                  </a>
 
-                      <a
-                        href="#download_extract"
-                        id="dropdown-open-bucket-link"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          setMenuOpen(false);
-                          onOpenBucket();
-                        }}
-                      >
-                        <svg
-                          width="15"
-                          height="15"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
-                        >
-                          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-                        </svg>
-                        <span>
-                          已下载招标文件{bucketCount > 0 ? ` (${bucketCount})` : ''}
-                        </span>
-                      </a>
-
-                      <hr />
-
-                      <a
-                        href="#logout"
-                        id="dropdown-logout-link"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          setMenuOpen(false);
-                          onLogout();
-                        }}
-                      >
-                        <svg
-                          width="15"
-                          height="15"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
-                        >
-                          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                          <polyline points="16 17 21 12 16 7" />
-                          <line x1="21" y1="12" x2="9" y2="12" />
-                        </svg>
-                        <span>退出登录</span>
-                      </a>
-                    </>
-                  ) : (
-                    <>
-                      <div id="home-logged-user-pill" className="b196-company">
-                        <strong>{bidbotStatus.enterprise_name || '本地 UKey 企业'}</strong>
-                        {bidbotStatus.user_name && (
-                          <>
-                            <br />
-                            联系人：{bidbotStatus.user_name}
-                          </>
-                        )}
-                        <div>
-                          <span className="bvp-ukey-status-tag">UKey 已配置</span>
-                        </div>
-                      </div>
-
-                      <a
-                        href="#ukey-settings"
-                        id="dropdown-open-ukey-settings-link"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          setMenuOpen(false);
-                          onOpenBidbotSettings();
-                        }}
-                      >
-                        <svg
-                          width="15"
-                          height="15"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
-                        >
-                          <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
-                        </svg>
-                        <span>重新配置 UKey 信息</span>
-                      </a>
-
-                      <a
-                        href="#login"
-                        id="dropdown-open-workbench-login-link"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          setMenuOpen(false);
-                          onOpenLogin();
-                        }}
-                      >
-                        <svg
-                          width="15"
-                          height="15"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
-                        >
-                          <rect x="2" y="7" width="20" height="14" rx="2" />
-                          <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M2 12h20" />
-                        </svg>
-                        <span>登录弈举投标工作台</span>
-                      </a>
-                    </>
-                  )}
+                  <a
+                    href="#download_extract"
+                    id="dropdown-open-bucket-link"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setMenuOpen(false);
+                      onOpenBucket();
+                    }}
+                  >
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
+                      <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+                    </svg>
+                    <span>
+                      已下载招标文件{bucketCount > 0 ? ` (${bucketCount})` : ''}
+                    </span>
+                  </a>
                 </div>
               </div>
             ) : (
               <a
-                href="#login"
+                href="#ukey-settings"
                 data-nav="login"
-                aria-haspopup="dialog"
+                id="nav-ukey-config-btn"
+                title={
+                  bidbotStatus.reachable
+                    ? '点击打开本机投标助手配置 UKey 与企业结算信息'
+                    : '未检测到本地投标助手，点击下载或启动后配置 UKey'
+                }
                 onClick={(e) => {
                   e.preventDefault();
-                  onOpenLogin();
+                  onOpenBidbotSettings();
                 }}
               >
-                登录
+                {bidbotStatus.reachable ? '配置 UKey' : '未配置 UKey'}
               </a>
             )}
           </div>

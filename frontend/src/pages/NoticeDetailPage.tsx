@@ -5,7 +5,6 @@ import {
   buildNoticeFilePreviewUrl,
   buildNoticeFileRawUrl,
   fetchNoticeFiles,
-  fetchNoticeLotInfoAuthed,
   fetchNoticeLotsPublic,
   fetchNoticeRequirements,
   fetchPortalNoticeDetail,
@@ -20,13 +19,11 @@ import type {
   NoticeLotInfo,
   PortalConfig,
   PortalRoute,
-  PortalUser,
   WorkbenchHandoffRequest,
 } from '../types/api';
 
 interface NoticeDetailPageProps {
   noticeId: number;
-  user: PortalUser | null;
   config: PortalConfig | null;
   onNavigate: (route: PortalRoute) => void;
   onOpenDownloadModal: (target: UKeyDownloadTarget) => void;
@@ -43,7 +40,6 @@ function formatFileSize(bytes: number): string {
 
 export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
   noticeId,
-  user,
   config,
   onNavigate,
   onOpenDownloadModal,
@@ -76,18 +72,11 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
           })),
         ]);
 
-        let lotsRes;
-        if (user) {
-          lotsRes = await fetchNoticeLotInfoAuthed(noticeId).catch(() =>
-            fetchNoticeLotsPublic(noticeId),
-          );
-        } else {
-          lotsRes = await fetchNoticeLotsPublic(noticeId).catch(() => ({
-            lots: [] as NoticeLotInfo[],
-            count: 0,
-            scan: null,
-          }));
-        }
+        const lotsRes = await fetchNoticeLotsPublic(noticeId).catch(() => ({
+          lots: [] as NoticeLotInfo[],
+          count: 0,
+          scan: null,
+        }));
 
         if (!active) return;
         setNotice(detailRes.notice);
@@ -106,7 +95,7 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
     return () => {
       active = false;
     };
-  }, [noticeId, user]);
+  }, [noticeId]);
 
   const hasIntroBlock = Boolean(
     notice && (notice.project_intro || notice.change_content || notice.win_content),
@@ -174,7 +163,6 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
     );
   }
 
-  const isSuperAdmin = Boolean(user?.is_super_admin);
   const canBidNotice = !notice.ended && notice.doc_type !== 'doci-win';
   const totalPkgCount = lots.reduce(
     (acc, l) => acc + Number(l.package_count ?? l.packages?.length ?? 0),
@@ -229,21 +217,6 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
           <ProtoIcon name="arrowLeft" size={14} />
           <span>返回公告列表</span>
         </a>
-        {isSuperAdmin && (
-          <span
-            className="info-hint"
-            style={{
-              fontSize: 12,
-              color: '#5b6e72',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-            }}
-          >
-            <ProtoIcon name="info" size={14} />
-            <span>系统管理员为只读视图，发起投标请切换企业账号</span>
-          </span>
-        )}
       </div>
 
       <div className="bv-nd-layout">
@@ -644,7 +617,6 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
                                   <button
                                     type="button"
                                     className="bv-pkg-bid-btn"
-                                    disabled={isSuperAdmin}
                                     onClick={() =>
                                       onOpenHandoffModal({
                                         notice_id: notice.notice_id,
@@ -660,7 +632,6 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
                                   <button
                                     type="button"
                                     className="bv-pkg-dl-btn"
-                                    disabled={isSuperAdmin}
                                     onClick={() =>
                                       onOpenDownloadModal({
                                         notice_id: notice.notice_id,
@@ -838,7 +809,6 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
                                   <button
                                     type="button"
                                     className="bv-pkg-bid-btn"
-                                    disabled={isSuperAdmin}
                                     onClick={() =>
                                       onOpenHandoffModal({
                                         notice_id: notice.notice_id,
@@ -855,7 +825,6 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
                                   <button
                                     type="button"
                                     className="bv-pkg-dl-btn"
-                                    disabled={isSuperAdmin}
                                     onClick={() =>
                                       onOpenDownloadModal({
                                         notice_id: notice.notice_id,
@@ -1021,7 +990,6 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
                             type="button"
                             className="bv-file-act-btn bv-file-act-btn--primary"
                             id="btn-ecp-pkg-dl"
-                            disabled={isSuperAdmin}
                             onClick={() =>
                               onOpenDownloadModal({
                                 notice_id: notice.notice_id,

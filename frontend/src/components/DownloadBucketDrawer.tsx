@@ -1,42 +1,54 @@
-import React from 'react';
-import {
-  buildBidTaskExtractedZipUrl,
-  buildBidTaskRawZipUrl,
-  buildUnzipDownloadAllUrl,
-} from '../api/portal';
+import React, { useState } from 'react';
+import { openLocalFolder } from '../api/ukey';
 import { ProtoIcon } from './ProtoIcons';
-import type { BidDownloadTask, PortalUser, UnzipTask } from '../types/api';
+import type { BidbotBridgeStatus, LocalDownloadTask } from '../types/api';
 
 interface DownloadBucketDrawerProps {
   open: boolean;
-  user: PortalUser | null;
-  bidTasks: BidDownloadTask[];
-  unzipTasks: UnzipTask[];
+  bidbotStatus: BidbotBridgeStatus;
+  localTasks: LocalDownloadTask[];
+  downloadDir: string;
   loading: boolean;
   onRefresh: () => void;
-  onOpenLogin: () => void;
   onNavigateDownloads: () => void;
   onOpenUKeySettings: () => void;
-  onStartBidFromBidTask: (task: BidDownloadTask) => void;
-  onStartBidFromUnzipTask: (task: UnzipTask) => void;
+  onStartBidFromLocalTask: (task: LocalDownloadTask) => void;
+  onNotify: (msg: string, type?: 'success' | 'info' | 'error') => void;
   onClose: () => void;
 }
 
 export const DownloadBucketDrawer: React.FC<DownloadBucketDrawerProps> = ({
   open,
-  user,
-  bidTasks,
-  unzipTasks,
+  bidbotStatus,
+  localTasks,
+  downloadDir,
   loading,
   onRefresh,
-  onOpenLogin,
   onNavigateDownloads,
   onOpenUKeySettings,
-  onStartBidFromBidTask,
-  onStartBidFromUnzipTask,
+  onStartBidFromLocalTask,
+  onNotify,
   onClose,
 }) => {
-  const totalCount = bidTasks.length + unzipTasks.length;
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const totalCount = localTasks.length;
+  const effectiveDir =
+    downloadDir ||
+    bidbotStatus.download_dir ||
+    bidbotStatus.default_download_dir ||
+    '下载\\弈举招标文件';
+
+  const handleOpenFolder = async (params: { task_id?: string; open_root?: boolean }, key: string) => {
+    setOpeningId(key);
+    try {
+      const res = await openLocalFolder(params);
+      onNotify(`已打开本地文件夹：${res.path}`, 'success');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : '打开本地文件夹失败', 'error');
+    } finally {
+      setOpeningId(null);
+    }
+  };
 
   return (
     <div
@@ -49,7 +61,7 @@ export const DownloadBucketDrawer: React.FC<DownloadBucketDrawerProps> = ({
         className="bv-bucket-drawer"
         id="bv-download-bucket-drawer"
         role="dialog"
-        aria-label="已下载招标文件（自动解压）"
+        aria-label="已下载招标文件（自动解压到本地）"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="bv-bucket-drawer-header">
@@ -64,7 +76,9 @@ export const DownloadBucketDrawer: React.FC<DownloadBucketDrawerProps> = ({
                   {totalCount}
                 </span>
               </div>
-              <p className="bv-aux-meta">下载助手已逐层解压采购文件包</p>
+              <p className="bv-aux-meta" title={effectiveDir}>
+                保存路径：{effectiveDir}
+              </p>
             </div>
           </div>
 
@@ -73,11 +87,11 @@ export const DownloadBucketDrawer: React.FC<DownloadBucketDrawerProps> = ({
               type="button"
               className="bv-bucket-cfg-btn"
               id="bucket-open-settings-btn"
-              title="ECP 账号与 UKey 检测设置"
+              title="修改 UKey 信息与标书保存路径"
               onClick={onOpenUKeySettings}
             >
               <ProtoIcon name="settings" size={13} />
-              <span>账号与 PIN 设置</span>
+              <span>路径与 UKey 设置</span>
             </button>
             <button
               type="button"
@@ -92,55 +106,71 @@ export const DownloadBucketDrawer: React.FC<DownloadBucketDrawerProps> = ({
         </div>
 
         <div className="bv-bucket-drawer-body" id="bv-bucket-drawer-body">
-          {!user ? (
+          {!bidbotStatus.reachable ? (
             <div className="bv-bucket-empty">
               <ProtoIcon name="inbox" size={26} />
-              <div className="bv-bucket-empty-title">请先登录企业账号</div>
-              <p className="bv-aux-meta">登录后可查看本企业通过 UKey 下载和本地上传解压的招标文件</p>
+              <div className="bv-bucket-empty-title">未检测到运行中的本地投标助手</div>
+              <p className="bv-aux-meta">请启动本机「弈举标书下载助手」后查看自动解压到本地的招标文件</p>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
                 style={{ marginTop: 12 }}
-                onClick={() => {
-                  onClose();
-                  onOpenLogin();
-                }}
+                onClick={onOpenUKeySettings}
               >
-                去登录
+                唤起 / 配置投标助手
               </button>
             </div>
           ) : loading && totalCount === 0 ? (
             <div className="bv-bucket-empty">
-              <p className="bv-aux-meta">正在加载已下载文件…</p>
+              <p className="bv-aux-meta">正在读取本机下载记录…</p>
             </div>
           ) : totalCount === 0 ? (
             <div className="bv-bucket-empty">
               <ProtoIcon name="inbox" size={26} />
-              <div className="bv-bucket-empty-title">暂无已下载招标文件</div>
-              <p className="bv-aux-meta">可前往招标公告下载或导入本地压缩包</p>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ marginTop: 10 }}
-                onClick={() => {
-                  onClose();
-                  onNavigateDownloads();
-                }}
-              >
-                前往下载与解压页
-              </button>
+              <div className="bv-bucket-empty-title">本机暂无已下载招标文件</div>
+              <p className="bv-aux-meta">在标讯大厅点击「免费下载并解压」，助手会自动解压到本地目录</p>
+              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => void handleOpenFolder({ open_root: true }, '__root__')}
+                >
+                  打开保存目录
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    onClose();
+                    onNavigateDownloads();
+                  }}
+                >
+                  进入下载与解压页
+                </button>
+              </div>
             </div>
           ) : (
             <>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={onRefresh}
-                >
-                  <ProtoIcon name="refresh" size={13} />
-                  <span>刷新</span>
-                </button>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={onRefresh}
+                  >
+                    <ProtoIcon name="refresh" size={13} />
+                    <span>刷新</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={openingId === '__root__'}
+                    onClick={() => void handleOpenFolder({ open_root: true }, '__root__')}
+                  >
+                    <ProtoIcon name="folder" size={13} />
+                    <span>打开保存目录</span>
+                  </button>
+                </div>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
@@ -153,101 +183,64 @@ export const DownloadBucketDrawer: React.FC<DownloadBucketDrawerProps> = ({
                 </button>
               </div>
 
-              {bidTasks.map((t) => (
-                <article className="bv-bucket-card" key={`bid-${t.id}`}>
-                  <div className="bv-bucket-card-top">
-                    <div className="bv-bucket-card-title">
-                      {t.project_name || t.zip_filename || `下载任务 #${t.id}`}
-                    </div>
-                    <span className="bv-bucket-status-pill">
-                      <ProtoIcon name="checkCircle" size={12} />
-                      <span>{t.status_text || t.status}</span>
-                    </span>
-                  </div>
-                  <div className="bv-bucket-card-meta">
-                    <code className="bv-code-pill">{t.project_code || '-'}</code>
-                    {(t.lot_name || t.package_name) && (
-                      <span className="bv-bucket-lot-txt">
-                        {[t.lot_name, t.package_name].filter(Boolean).join(' / ')}
+              {localTasks.map((t) => {
+                const isDone = t.status === 'completed';
+                const statusLabel =
+                  t.status === 'completed'
+                    ? `已解压 ${t.file_count} 份`
+                    : t.status === 'running'
+                      ? '下载解压中…'
+                      : t.status === 'pending'
+                        ? '排队中'
+                        : '下载失败';
+                return (
+                  <article className="bv-bucket-card" key={t.task_id}>
+                    <div className="bv-bucket-card-top">
+                      <div className="bv-bucket-card-title">{t.notice_title || t.project_code}</div>
+                      <span className="bv-bucket-status-pill">
+                        <ProtoIcon name={isDone ? 'checkCircle' : 'clock'} size={12} />
+                        <span>{statusLabel}</span>
                       </span>
-                    )}
-                    <span className="bv-aux-meta">{t.complete_time || t.request_time}</span>
-                  </div>
-                  <div className="bv-bucket-card-actions">
-                    {(t.status === 'completed' ||
-                      t.status === 'partial_success' ||
-                      t.status === 'completed_no_unzip') && (
-                      <a
-                        className="btn btn-secondary btn-sm"
-                        href={
-                          t.unzip_task_id
-                            ? buildBidTaskExtractedZipUrl(t.id)
-                            : buildBidTaskRawZipUrl(t.id)
-                        }
-                        target="_blank"
-                        rel="noopener noreferrer"
+                    </div>
+                    <div className="bv-bucket-card-meta">
+                      <code className="bv-code-pill">{t.project_code || '-'}</code>
+                      {(t.lot_name || t.package_name) && (
+                        <span className="bv-bucket-lot-txt">
+                          {[t.lot_name, t.package_name].filter(Boolean).join(' / ')}
+                        </span>
+                      )}
+                      <span className="bv-aux-meta">
+                        {isDone ? `${t.total_size_text} · ` : ''}
+                        {t.completed_at || t.created_at}
+                      </span>
+                    </div>
+                    <div className="bv-bucket-card-actions">
+                      {isDone && t.output_dir && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={openingId === t.task_id}
+                          onClick={() => void handleOpenFolder({ task_id: t.task_id }, t.task_id)}
+                        >
+                          <ProtoIcon name="folder" size={14} />
+                          <span>{openingId === t.task_id ? '打开中…' : '打开本地文件夹'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          onClose();
+                          onStartBidFromLocalTask(t);
+                        }}
                       >
-                        <ProtoIcon name="download" size={14} />
-                        <span>下载文件包</span>
-                      </a>
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => {
-                        onClose();
-                        onStartBidFromBidTask(t);
-                      }}
-                    >
-                      <span>去投标 &middot; 进入工作台</span>
-                      <ProtoIcon name="external" size={13} />
-                    </button>
-                  </div>
-                </article>
-              ))}
-
-              {unzipTasks.map((u) => (
-                <article className="bv-bucket-card" key={`unzip-${u.id}`}>
-                  <div className="bv-bucket-card-top">
-                    <div className="bv-bucket-card-title">{u.original_filename}</div>
-                    <span className="bv-bucket-status-pill">
-                      <ProtoIcon name="checkCircle" size={12} />
-                      <span>{u.status_text || u.status}</span>
-                    </span>
-                  </div>
-                  <div className="bv-bucket-card-meta">
-                    <code className="bv-code-pill">LOCAL</code>
-                    <span className="bv-aux-meta">
-                      {u.file_count} 份文件 &middot; {u.archive_size || '—'} &middot;{' '}
-                      {u.complete_time || u.upload_time}
-                    </span>
-                  </div>
-                  <div className="bv-bucket-card-actions">
-                    {u.status === 'completed' && (
-                      <a
-                        className="btn btn-secondary btn-sm"
-                        href={buildUnzipDownloadAllUrl(u.id)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        <ProtoIcon name="download" size={14} />
-                        <span>下载解压后文件包</span>
-                      </a>
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => {
-                        onClose();
-                        onStartBidFromUnzipTask(u);
-                      }}
-                    >
-                      <span>去投标 &middot; 进入工作台</span>
-                      <ProtoIcon name="external" size={13} />
-                    </button>
-                  </div>
-                </article>
-              ))}
+                        <span>去弈举工作台写标书</span>
+                        <ProtoIcon name="external" size={13} />
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
             </>
           )}
         </div>

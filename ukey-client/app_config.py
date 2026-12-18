@@ -43,6 +43,69 @@ def user_data_dir() -> Path:
         return Path.home() / ".bidcopilot"
 
 
+def _windows_downloads_dir() -> Path | None:
+    """在 Windows 上优先读取系统 KnownFolder Downloads 路径。"""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _GUID(ctypes.Structure):
+            _fields_ = [
+                ("Data1", wintypes.DWORD),
+                ("Data2", wintypes.WORD),
+                ("Data3", wintypes.WORD),
+                ("Data4", ctypes.c_ubyte * 8),
+            ]
+
+        # FOLDERID_Downloads = {374DE290-123F-4565-9164-39C4925E467B}
+        guid = _GUID(
+            0x374DE290,
+            0x123F,
+            0x4565,
+            (ctypes.c_ubyte * 8)(0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B),
+        )
+        p_path = ctypes.c_wchar_p()
+        hr = ctypes.windll.shell32.SHGetKnownFolderPath(
+            ctypes.byref(guid), 0, None, ctypes.byref(p_path)
+        )
+        if hr == 0 and p_path.value:
+            val = Path(p_path.value)
+            try:
+                ctypes.windll.ole32.CoTaskMemFree(p_path)
+            except Exception:
+                pass
+            return val
+    except Exception:
+        pass
+    return None
+
+
+def default_download_dir() -> Path:
+    """默认标书保存与解压根目录：<系统下载目录>/弈举招标文件。"""
+    downloads_root = _windows_downloads_dir() or (Path.home() / "Downloads")
+    return downloads_root / "弈举招标文件"
+
+
+def resolve_effective_download_dir(raw_value: Any) -> str:
+    """解析生效的标书保存目录：为空或旧默认路径时自动采用 下载\\弈举招标文件，自定义路径严格保留。"""
+    raw = str(raw_value or "").strip()
+    if not raw:
+        return str(default_download_dir())
+
+    norm = raw.replace("\\", "/").rstrip("/").lower()
+    legacy_candidates = {
+        "./download",
+        "download",
+        str(user_data_dir() / "download").replace("\\", "/").rstrip("/").lower(),
+        str(app_dir() / "download").replace("\\", "/").rstrip("/").lower(),
+    }
+    if norm in legacy_candidates:
+        return str(default_download_dir())
+    return raw
+
+
 CONFIG_FILE: Path = user_data_dir() / "config.toml"
 
 
@@ -94,8 +157,8 @@ POLL_INTERVAL_SECONDS = 10
 
 # config 字段的默认值（平坦结构，运行时使用）
 DEFAULT_CONFIG: dict[str, Any] = {
-    # 服务器
-    "server_base_url": "https://www.tukeweilai.com",
+    # 服务器（纯可选项，本机直连下载不依赖 Web 服务）
+    "server_base_url": "",
     "web_username": "",
     "web_password": "",
     # ECP 账号
@@ -108,7 +171,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "poll_batch_limit": 20,
     # 下载弹框每批最多勾选的分包数；超过 25 时 ECP 站点单次下载常直接失败
     "popup_batch_max": 25,
-    "download_dir": str(user_data_dir() / "download"),
+    "download_dir": str(default_download_dir()),
     "ecp_headless": "true",
     "minimize_to_tray": "false",
     # 企业基本信息
@@ -149,7 +212,7 @@ def _toml_to_flat(doc: dict[str, Any]) -> dict[str, Any]:
         "poll_interval_sec": runtime.get("poll_interval_sec", flat["poll_interval_sec"]),
         "poll_batch_limit": runtime.get("poll_batch_limit", flat["poll_batch_limit"]),
         "popup_batch_max": runtime.get("popup_batch_max", flat["popup_batch_max"]),
-        "download_dir": runtime.get("download_dir", flat["download_dir"]),
+        "download_dir": resolve_effective_download_dir(runtime.get("download_dir", "")),
         "ecp_headless": str(runtime.get("ecp_headless", flat["ecp_headless"])).lower(),
         "minimize_to_tray": str(runtime.get("minimize_to_tray", flat["minimize_to_tray"])).lower(),
 
@@ -200,7 +263,7 @@ def _apply_flat_to_toml(doc: tomlkit.TOMLDocument, cfg: dict[str, Any]) -> None:
     runtime["poll_interval_sec"] = int(cfg.get("poll_interval_sec", 10) or 10)
     runtime["poll_batch_limit"] = int(cfg.get("poll_batch_limit", 20) or 20)
     runtime["popup_batch_max"] = int(cfg.get("popup_batch_max", 20) or 20)
-    runtime["download_dir"] = cfg.get("download_dir", str(Path.cwd() / "download"))
+    runtime["download_dir"] = resolve_effective_download_dir(cfg.get("download_dir", ""))
     runtime["ecp_headless"] = str(cfg.get("ecp_headless", "true")).lower() == "true"
     runtime["minimize_to_tray"] = str(cfg.get("minimize_to_tray", "false")).lower() == "true"
 

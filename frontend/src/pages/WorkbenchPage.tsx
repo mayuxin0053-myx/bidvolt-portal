@@ -1,25 +1,19 @@
 import React, { useRef, useState } from 'react';
-import { ApiError } from '../api/client';
-import { loginPortal } from '../api/portal';
 import { saveWorkbenchUrl } from '../api/ukey';
 import type {
-  Enterprise,
+  BidbotBridgeStatus,
   PortalConfig,
   PortalRoute,
   PortalStats,
-  PortalUser,
 } from '../types/api';
 
 interface WorkbenchPageProps {
-  user: PortalUser | null;
-  enterprise: Enterprise | null;
   config: PortalConfig | null;
+  bidbotStatus: BidbotBridgeStatus;
   workbenchUrl: string;
   stats: PortalStats | null;
   bidTaskCount: number;
   onChangeWorkbenchUrl: (url: string) => void;
-  onLoginSuccess: (user: PortalUser, enterprise: Enterprise | null) => void;
-  onLogout: () => void;
   onNavigate: (route: PortalRoute) => void;
   onNotify: (msg: string, type?: 'success' | 'info' | 'error') => void;
 }
@@ -27,19 +21,19 @@ interface WorkbenchPageProps {
 const HUB_CARDS: Array<[string, string, string, string]> = [
   [
     '标讯智能监控',
-    '跟踪招标公告，下载并解压招标文件。',
+    '跟踪招标公告，免费免登录下载并自动解压到本地。',
     '条招标公告',
     'M3 4h18v13H3zM8 21h8M12 17v4M6 12l4-4 4 4 4-5',
   ],
   [
     '标书智能撰写',
-    '解析招标要求，准备投标资料并在线撰写。',
+    '导入本地已解压招标文件，解析要求并智能撰写标书。',
     '内网工作站',
     'M12 4H4v16h16v-8M9 15l1-4L19 2l3 3-9 9z',
   ],
   [
     '标书智能审核',
-    '逐条核查否决项，对照评分细则复核标书。',
+    '逐条核查否决项，对照评分细则智能复核标书。',
     '内网工作站',
     'M7 3h10v4H7zM7 5H4v16h16V5h-3M8 14l3 3 5-6',
   ],
@@ -57,7 +51,7 @@ const HUB_CARDS: Array<[string, string, string, string]> = [
   ],
   [
     '系统管理',
-    '管理员工账号与用量，查看本机运行状态。',
+    '管理员工账号与用量，查看工作站本机运行状态。',
     '内网工作站',
     'M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
   ],
@@ -80,198 +74,63 @@ const iconSvg = (path: string, size = 17) => (
 );
 
 export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
-  user,
-  enterprise,
   config,
+  bidbotStatus,
   workbenchUrl,
   stats,
   bidTaskCount,
   onChangeWorkbenchUrl,
-  onLoginSuccess,
-  onLogout,
   onNavigate,
   onNotify,
 }) => {
-  const [account, setAccount] = useState('zhanggong');
-  const [password, setPassword] = useState('');
-  const [showPwd, setShowPwd] = useState(false);
   const [boxInput, setBoxInput] = useState(workbenchUrl);
-  const [boxDirty, setBoxDirty] = useState(false);
-  const [errors, setErrors] = useState<{ account?: string; pwd?: string; box?: string }>({});
-  const [submitting, setSubmitting] = useState(false);
   const [moduleModal, setModuleModal] = useState<{ title: string } | null>(null);
-
   const boxInputRef = useRef<HTMLInputElement>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const normalizedUrl = (
+    boxInput.trim() ||
+    workbenchUrl ||
+    config?.workbench_default_url ||
+    'http://127.0.0.1:8000'
+  ).trim();
+
+  const handleSaveAddress = (e: React.FormEvent) => {
     e.preventDefault();
-    const nextErr: { account?: string; pwd?: string; box?: string } = {};
-    if (!account.trim()) nextErr.account = '请填写账号';
-    if (!password.trim()) nextErr.pwd = '请填写密码';
-    if (!boxInput.trim()) nextErr.box = '请填写工作站地址';
-    setErrors(nextErr);
-    if (Object.keys(nextErr).length > 0) return;
-
-    const cleanBox = boxInput.trim();
-    saveWorkbenchUrl(cleanBox);
-    onChangeWorkbenchUrl(cleanBox);
-    setBoxDirty(false);
-
-    setSubmitting(true);
-    try {
-      const res = await loginPortal({
-        username: account.trim(),
-        password,
-        remember: true,
-      });
-      if (res.user) {
-        onLoginSuccess(res.user, res.enterprise);
-      }
-    } catch (err) {
-      const msg =
-        err instanceof ApiError ? err.message : '登录失败，请核对账号与密码（演示账号 zhanggong / Demo@2026）';
-      setErrors({ pwd: msg });
-      onNotify(msg, 'error');
-    } finally {
-      setSubmitting(false);
+    if (!/^https?:\/\/.+/i.test(normalizedUrl)) {
+      onNotify('请填写以 http:// 或 https:// 开头的企业内网工作站地址', 'error');
+      return;
     }
+    saveWorkbenchUrl(normalizedUrl);
+    onChangeWorkbenchUrl(normalizedUrl);
+    onNotify(`已保存企业内网工作站地址：${normalizedUrl}`, 'success');
   };
 
   const openWorkstationInNewTab = () => {
-    const target = (workbenchUrl || config?.workbench_default_url || 'http://127.0.0.1:8000').trim();
-    window.open(target, '_blank', 'noopener,noreferrer');
+    if (/^https?:\/\/.+/i.test(normalizedUrl)) {
+      saveWorkbenchUrl(normalizedUrl);
+      onChangeWorkbenchUrl(normalizedUrl);
+      window.open(normalizedUrl, '_blank', 'noopener,noreferrer');
+    } else {
+      onNotify('请先填写有效的企业内网工作站地址', 'error');
+    }
     setModuleModal(null);
   };
 
-  if (!user) {
-    return (
-      <div className="bvp-wbl-page">
-        <div className="bvp-wbl-login-shell">
-          <form noValidate className="bvp-wbl-login-card" onSubmit={(e) => void handleSubmit(e)}>
-            <div className="bvp-wbl-login-brand">
-              <img className="bvp-wbl-login-logo" src="/assets/brand-logo.png" alt="" />
-              <strong>弈举智能投标</strong>
-            </div>
-
-            <div className="bvp-wbl-login-field">
-              <label className="bvp-wbl-login-label" htmlFor="bvp-wbl-account">
-                账号
-              </label>
-              <div className="bvp-wbl-login-input-wrap">
-                <span className="bvp-wbl-fi">
-                  {iconSvg('M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0')}
-                </span>
-                <input
-                  required
-                  id="bvp-wbl-account"
-                  name="account"
-                  type="text"
-                  value={account}
-                  placeholder="请输入企业账号（演示：zhanggong）"
-                  aria-invalid={Boolean(errors.account)}
-                  onChange={(e) => {
-                    setAccount(e.target.value);
-                    if (errors.account) setErrors((p) => ({ ...p, account: undefined }));
-                  }}
-                />
-              </div>
-              <div className="bvp-wbl-error" id="bvp-wbl-account-error" role="alert">
-                {errors.account || ''}
-              </div>
-            </div>
-
-            <div className="bvp-wbl-login-field">
-              <label className="bvp-wbl-login-label" htmlFor="bvp-wbl-pwd">
-                密码
-              </label>
-              <div className="bvp-wbl-login-input-wrap">
-                <span className="bvp-wbl-fi">
-                  {iconSvg('M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3')}
-                </span>
-                <input
-                  required
-                  id="bvp-wbl-pwd"
-                  name="pwd"
-                  type={showPwd ? 'text' : 'password'}
-                  value={password}
-                  placeholder="请输入密码（演示：Demo@2026）"
-                  aria-invalid={Boolean(errors.pwd)}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (errors.pwd) setErrors((p) => ({ ...p, pwd: undefined }));
-                  }}
-                />
-                <button
-                  type="button"
-                  className="bvp-wbl-inp-act"
-                  aria-label="显示或隐藏密码"
-                  onClick={() => setShowPwd((v) => !v)}
-                >
-                  {iconSvg('M2 12Q12-3 22 12Q12 27 2 12M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0')}
-                </button>
-              </div>
-              <div className="bvp-wbl-error" id="bvp-wbl-pwd-error" role="alert">
-                {errors.pwd || ''}
-              </div>
-            </div>
-
-            <div className="bvp-wbl-login-field">
-              <label className="bvp-wbl-login-label" htmlFor="bvp-wbl-box">
-                连接工作站地址
-              </label>
-              <div className="bvp-wbl-login-input-wrap">
-                <span className="bvp-wbl-fi">
-                  {iconSvg('M3 4h18v7H3zM3 14h18v6H3zM7 7h1M7 17h1')}
-                </span>
-                <input
-                  ref={boxInputRef}
-                  required
-                  id="bvp-wbl-box"
-                  name="box"
-                  type="text"
-                  value={boxInput}
-                  aria-invalid={Boolean(errors.box)}
-                  onChange={(e) => {
-                    setBoxInput(e.target.value);
-                    setBoxDirty(true);
-                    if (errors.box) setErrors((p) => ({ ...p, box: undefined }));
-                  }}
-                />
-                <span className="bvp-wbl-box-status" data-pending={boxDirty ? '' : undefined}>
-                  {boxDirty ? '待连接' : '已配置'}
-                </span>
-                <button
-                  type="button"
-                  className="bvp-wbl-inp-act"
-                  aria-label="切换工作站地址"
-                  onClick={() => {
-                    boxInputRef.current?.focus();
-                    boxInputRef.current?.select();
-                  }}
-                >
-                  {iconSvg('M4 7h16l-4-4M20 17H4l4 4')}
-                </button>
-              </div>
-              <div className="bvp-wbl-error" id="bvp-wbl-box-error" role="alert">
-                {errors.box || ''}
-              </div>
-            </div>
-
-            <button type="submit" className="bvp-wbl-submit" disabled={submitting}>
-              {submitting ? '正在登录…' : '登录工作台'}
-            </button>
-          </form>
-        </div>
-      </div>
-    );
-  }
+  const identityLabel =
+    bidbotStatus.reachable && bidbotStatus.configured
+      ? `${bidbotStatus.enterprise_name || bidbotStatus.user_name} · 企业内网写标书工作站`
+      : '弈举投标工作站部署在企业内网，与官网免费查标讯、下载解压完全独立';
 
   return (
     <div className="bvp-wbl-page">
       <div className="bvp-wbl-home-shell">
         <div className="bvp-wbl-home-top">
-          <button type="button" className="bvp-wbl-exit" onClick={onLogout}>
-            退出工作台
+          <button
+            type="button"
+            className="bvp-wbl-exit"
+            onClick={() => onNavigate('product')}
+          >
+            了解弈举投标工作站机型 →
           </button>
         </div>
 
@@ -286,9 +145,55 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
               弈举智能投标
             </div>
             <h1 className="bvp-wbl-home-title">智能投标工作台</h1>
-            <p className="bvp-wbl-home-sub">
-              {enterprise?.name || `${user.display_name || user.username} · 工作站地址 ${workbenchUrl}`}
-            </p>
+            <p className="bvp-wbl-home-sub">{identityLabel}</p>
+
+            <form
+              className="bvp-wbl-addr-bar"
+              onSubmit={handleSaveAddress}
+              style={{
+                marginTop: 14,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                flexWrap: 'wrap',
+              }}
+            >
+              <input
+                ref={boxInputRef}
+                id="bvp-wbl-box"
+                type="text"
+                value={boxInput}
+                onChange={(e) => setBoxInput(e.target.value)}
+                placeholder="企业内网工作站地址，如 http://192.168.1.88:8000"
+                style={{
+                  width: 320,
+                  maxWidth: '100%',
+                  height: 36,
+                  padding: '0 12px',
+                  borderRadius: 8,
+                  border: '1px solid #cbd8d5',
+                  background: '#ffffff',
+                  color: '#142120',
+                  fontSize: 13,
+                }}
+              />
+              <button
+                type="submit"
+                className="btn btn-secondary btn-sm"
+                style={{ height: 36 }}
+              >
+                保存内网地址
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                style={{ height: 36 }}
+                onClick={openWorkstationInNewTab}
+              >
+                前往企业内网工作台 ↗
+              </button>
+            </form>
           </div>
 
           <div className="bvp-wbl-home-grid6">
@@ -297,7 +202,7 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
                 i === 0
                   ? `${stats?.notice_count ?? 0} ${metric}`
                   : i === 1 && bidTaskCount > 0
-                    ? `${bidTaskCount} 条已关联任务`
+                    ? `${bidTaskCount} 份本机已解压`
                     : metric;
               return (
                 <button
@@ -347,7 +252,7 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
           >
             <strong>{moduleModal.title}</strong>
             <p>
-              将跳转至企业内网弈举投标工作站（{workbenchUrl}）的「{moduleModal.title}」模块继续操作。
+              将跳转至企业内网弈举投标工作站（{normalizedUrl}）的「{moduleModal.title}」模块继续操作。
             </p>
             <form
               method="dialog"

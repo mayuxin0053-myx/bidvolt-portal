@@ -114,8 +114,8 @@ export const BidbotGateModal: React.FC<BidbotGateModalProps> = ({
             <ProtoIcon name="shieldCheck" size={16} />
             <span>
               {isWaitingConfig
-                ? '本页正在自动监听配置状态；您在桌面窗口点击「保存配置」后，网页会自动刷新右上角名称并放行当前操作。'
-                : '首次安装并启动「弈举标书下载助手」后会自动弹出配置窗口，填写国网 ECP 账号、UKey PIN 与企业结算信息并保存后，本页将自动感知并放行。'}
+                ? '无需配置 Web 服务或服务器地址；在弹窗中填写国网 ECP 账号、UKey PIN、企业结算信息并确认标书保存路径（默认「下载\\弈举招标文件」，可随时修改），保存后网页会自动放行并直推本机下载解压。'
+                : '首次安装并启动「弈举标书下载助手」后会自动弹出配置窗口，填写国网 ECP 账号、UKey PIN、企业结算信息并确认标书保存路径（默认「下载\\弈举招标文件」）后即可本机直连下载，无需配置 Web 服务。'}
             </span>
           </div>
         </div>

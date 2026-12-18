@@ -32,8 +32,8 @@ page_click_delay_sec = 1
 poll_batch_limit = 20
 # 下载弹框内单次下载的最大分包数
 popup_batch_max = 25
-# 下载目录（绝对路径或相对路径）
-download_dir = "./download"
+# 标书保存与自动解压目录（留空则默认使用 系统下载目录\弈举招标文件）
+download_dir = ""
 # 浏览器后台运行（true / false）
 ecp_headless = true
 # 最小化到系统托盘（true / false）
