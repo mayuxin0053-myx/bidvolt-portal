@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+
+{% block title %}用户管理 - 电网投标智能 Copilot{% endblock %}
+
+{% block content %}
+<div class="page-title-bar">
+    <div class="page-title-left">
+        <h1>用户管理</h1>
+        <span class="page-title-count">共 {{ pagination.total if pagination else users|length }} 位用户</span>
+    </div>
+    <a href="{{ url_for('users.user_add') }}" class="btn btn-primary btn-sm">+ 添加用户</a>
+</div>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+        {% for category, message in messages %}
+            <div class="alert alert-{{ category }}">{{ message }}</div>
+        {% endfor %}
+    {% endif %}
+{% endwith %}
+
+<div class="content-section">
+    <div class="user-toolbar">
+        <form method="GET" class="user-search-form">
+            <div class="search-input-wrap">
+                <span class="search-icon">&#128269;</span>
+                <input type="text" name="keyword" value="{{ keyword }}" placeholder="搜索用户名 / 姓名 / 邮箱">
+            </div>
+            {% if current_user.is_super_admin and enterprises %}
+            <select name="enterprise_id" class="form-select">
+                <option value="">全部企业</option>
+                {% for ent in enterprises %}
+                <option value="{{ ent.id }}" {{ 'selected' if enterprise_filter == ent.id else '' }}>{{ ent.name }}</option>
+                {% endfor %}
+            </select>
+            {% endif %}
+            <select name="role" class="form-select">
+                <option value="">全部角色</option>
+                <option value="super_admin" {{ 'selected' if role_filter == 'super_admin' else '' }}>系统管理员</option>
+                <option value="enterprise_admin" {{ 'selected' if role_filter == 'enterprise_admin' else '' }}>企业管理员</option>
+                <option value="member" {{ 'selected' if role_filter == 'member' else '' }}>普通用户</option>
+            </select>
+            <button type="submit" class="btn btn-primary btn-sm">搜索</button>
+            {% if keyword or enterprise_filter or role_filter %}
+            <a href="{{ url_for('users.users') }}" class="btn btn-secondary btn-sm">清除</a>
+            {% endif %}
+        </form>
+    </div>
+
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th width="200">用户名</th>
+                <th width="120">姓名</th>
+                <th>邮箱</th>
+                <th width="200">所属企业</th>
+                <th width="100">角色</th>
+                <th width="80">状态</th>
+                <th width="150">创建时间</th>
+                <th width="140">操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for user in users %}
+            <tr>
+                <td>
+                    <div class="user-cell">
+                        <span class="user-cell-avatar">{{ (user.name or user.username)[:1] }}</span>
+                        <strong>{{ user.username }}</strong>
+                    </div>
+                </td>
+                <td>{{ user.name or '-' }}</td>
+                <td class="text-secondary">{{ user.email }}</td>
+                <td>
+                    {% if user.enterprise_id %}
+                        {% set ent = enterprise_map.get(user.enterprise_id) %}
+                        {{ ent.name if ent else '-' }}
+                    {% else %}
+                        <span class="text-muted">—</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if user.role == 'super_admin' %}
+                        <span class="tag tag-danger">系统管理员</span>
+                    {% elif user.role == 'enterprise_admin' %}
+                        <span class="tag tag-info">企业管理员</span>
+                    {% else %}
+                        <span class="tag">普通用户</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if (user.status or 'active') == 'active' %}
+                        <span class="tag tag-success">正常</span>
+                    {% else %}
+                        <span class="tag tag-muted">已禁用</span>
+                    {% endif %}
+                </td>
+                <td class="text-secondary">{{ user.created_at.strftime('%Y-%m-%d %H:%M') if user.created_at else '-' }}</td>
+                <td class="action-cell">
+                    <a href="{{ url_for('users.user_edit', user_id=user.id) }}" class="btn-icon" title="编辑">&#9998;</a>
+                    {% if user.id != current_user.id %}
+                      {% if (user.status or 'active') == 'active' %}
+                      <form method="POST" action="{{ url_for('users.user_disable', user_id=user.id) }}"
+                            class="inline-form" onsubmit="return handleUserAction(event, 'disable', '{{ user.username }}')">
+                          <button type="submit" class="btn-icon btn-icon-danger" title="停用">&#9724;</button>
+                      </form>
+                      {% else %}
+                      <form method="POST" action="{{ url_for('users.user_enable', user_id=user.id) }}"
+                            class="inline-form" onsubmit="return handleUserAction(event, 'enable', '{{ user.username }}')">
+                          <button type="submit" class="btn-icon" title="启用" style="color:#2e7d32;">&#9654;</button>
+                      </form>
+                      {% if user.role != 'super_admin' %}
+                      <form method="POST" action="{{ url_for('users.user_delete', user_id=user.id) }}"
+                            class="inline-form" onsubmit="return handleUserAction(event, 'delete', '{{ user.username }}')">
+                          <button type="submit" class="btn-icon btn-icon-danger" title="删除">&#128465;</button>
+                      </form>
+                      {% endif %}
+                      {% endif %}
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+            {% if not users %}
+            <tr><td colspan="8" class="empty-row">暂无用户数据</td></tr>
+            {% endif %}
+        </tbody>
+    </table>
+
+    {% if pagination and pagination.pages > 1 %}
+    <div class="pagination">
+        {% if pagination.has_prev %}
+            <a href="{{ url_for('users.users', page=pagination.prev_num, keyword=keyword, enterprise_id=enterprise_filter, role=role_filter) }}">&laquo; 上一页</a>
+        {% endif %}
+        <span class="page-info">第 {{ pagination.page }} / {{ pagination.pages }} 页</span>
+        {% if pagination.has_next %}
+            <a href="{{ url_for('users.users', page=pagination.next_num, keyword=keyword, enterprise_id=enterprise_filter, role=role_filter) }}">下一页 &raquo;</a>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+<script>
+function handleUserAction(e, action, username) {
+    e.preventDefault();
+    var cfg = {
+        disable: { title: '停用用户', msg: '确定要停用用户「' + username + '」吗？停用后帐号资料仍会保留。', ok: '确定停用' },
+        enable:  { title: '启用用户', msg: '确定要启用用户「' + username + '」吗？', ok: '确定启用' },
+        delete:  { title: '彻底删除', msg: '确定要彻底删除用户「' + username + '」吗？此操作不可恢复！', ok: '确定删除' }
+    }[action];
+    showConfirm({ title: cfg.title, message: cfg.msg, okText: cfg.ok }).then(function(ok) {
+        if (ok) e.target.closest('form').submit();
+    });
+    return false;
+}
+</script>
+{% endblock %}

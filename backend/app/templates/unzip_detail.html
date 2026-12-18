@@ -1,0 +1,727 @@
+{% extends "base.html" %}
+
+{% block title %}{{ task.original_filename }} - 标书解压{% endblock %}
+
+{% block content %}
+<div class="page-title-bar">
+    <div class="page-title-left">
+        <a href="{{ request.args.get('from', url_for('unzip.unzip_page')) }}" class="back-link">&larr; 返回</a>
+    </div>
+    <div class="page-title-right">
+        {% if existing_parse %}
+        <a href="{{ url_for('parse_tasks.task_detail', task_id=existing_parse.id) }}" class="btn btn-primary btn-sm"
+           title="{% if existing_parse.status == 'done' %}查看标书分析结果 #{{ existing_parse.id }}{% else %}标书分析进行中 #{{ existing_parse.id }}，点击查看进度{% endif %}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            {% if existing_parse.status == 'done' %}查看分析{% else %}分析进行中{% endif %}
+        </a>
+        {% elif task.status == 'completed' and not current_user.is_super_admin %}
+        <button id="aiAnalysisBtn" class="btn btn-primary btn-sm" onclick="startAIAnalysis()" title="对本解压产物发起 7 维度深度解析">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.09 6.26L20 9.27l-5 4.87L16.18 21 12 17.77 7.82 21 9 14.14l-5-4.87 5.91-1.01L12 2z"/></svg>
+            AI 分析
+        </button>
+        {% endif %}
+    </div>
+</div>
+
+<!-- 基本信息 -->
+<div class="content-section">
+    <div class="detail-header">
+        <h2 class="detail-title">{{ task.original_filename }}</h2>
+        {% if task.status == 'completed' %}
+        <span class="unzip-status unzip-status-completed">已完成</span>
+        {% elif task.status == 'processing' %}
+        <span class="unzip-status unzip-status-processing">进行中</span>
+        {% elif task.status == 'failed' %}
+        <span class="unzip-status unzip-status-failed">失败</span>
+        {% endif %}
+    </div>
+
+    <div class="detail-stats">
+        <div class="detail-stat">
+            <span class="detail-stat-icon">📦</span>
+            <div class="detail-stat-body">
+                <span class="detail-stat-value">{{ archive_size_text }}</span>
+                <span class="detail-stat-label">压缩包大小</span>
+            </div>
+        </div>
+        <div class="detail-stat">
+            <span class="detail-stat-icon">📄</span>
+            <div class="detail-stat-body">
+                <span class="detail-stat-value" id="fileCountText">{{ task.file_count or 0 }}</span>
+                <span class="detail-stat-label">文件数量</span>
+            </div>
+        </div>
+        <div class="detail-stat">
+            <span class="detail-stat-icon">📤</span>
+            <div class="detail-stat-body">
+                <span class="detail-stat-value">{{ task.upload_time.strftime('%Y-%m-%d %H:%M') if task.upload_time else '-' }}</span>
+                <span class="detail-stat-label">上传时间</span>
+            </div>
+        </div>
+        <div class="detail-stat">
+            <span class="detail-stat-icon">✅</span>
+            <div class="detail-stat-body">
+                <span class="detail-stat-value">{{ task.complete_time.strftime('%Y-%m-%d %H:%M') if task.complete_time else '-' }}</span>
+                <span class="detail-stat-label">完成时间</span>
+            </div>
+        </div>
+    </div>
+
+    {% if task.error_msg %}
+    <div class="detail-error">
+        <strong>错误信息：</strong>{{ task.error_msg }}
+    </div>
+    {% endif %}
+</div>
+
+{% if task.status == 'completed' %}
+<!-- 文件清单 -->
+<div class="content-section">
+    <div class="file-toolbar">
+        <div class="file-toolbar-left">
+            <label class="select-all-wrap" title="全选 / 取消全选">
+                <input type="checkbox" id="selectAllCheckbox" onchange="toggleSelectAll(this.checked)">
+            </label>
+            <h3 class="section-heading" style="margin-bottom:0;">文件清单</h3>
+            <span class="file-count-badge" id="fileCountBadge">{{ task.file_count or 0 }} 个文件</span>
+            <span class="file-count-badge" id="selectedCountBadge" style="display:none;background:#1976d2;color:#fff;"></span>
+        </div>
+        <div class="file-toolbar-right">
+            <button id="batchDownloadBtn" class="btn btn-primary btn-sm" style="display:none;" onclick="batchDownload()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> 下载勾选</button>
+            <div class="file-search-wrap">
+                <span class="file-search-icon">🔍</span>
+                <input type="text" id="fileSearchInput" class="file-search-input" placeholder="搜索文件名…" oninput="filterFiles()">
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="downloadAll()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> 打包下载全部</button>
+        </div>
+    </div>
+    <div id="file-list-loading" class="text-secondary" style="padding:1rem 0;">文件加载中…</div>
+    <ul id="file-list" class="file-list" style="display:none;"></ul>
+    <div id="file-empty" class="empty-state" style="display:none;">📭 暂无文件</div>
+    <div id="file-no-match" class="empty-state" style="display:none;">🔍 没有匹配的文件</div>
+</div>
+
+<!-- 文件预览弹窗 -->
+<div id="preview-modal" class="preview-modal" style="display:none;">
+    <div class="preview-modal-header">
+        <span id="preview-modal-title"></span>
+        <button onclick="closePreview()" class="preview-modal-close">&times;</button>
+    </div>
+    <div class="preview-modal-body">
+        <iframe id="preview-iframe" class="preview-iframe"></iframe>
+    </div>
+</div>
+{% endif %}
+
+<!-- 危险操作 -->
+<div class="content-section">
+    <div class="danger-zone">
+        <div class="danger-zone-info">
+            <strong>删除任务</strong>
+            <span class="text-secondary">删除该解压任务及其所有文件，此操作不可恢复</span>
+        </div>
+        <button class="btn btn-danger btn-sm" onclick="deleteTask()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg> 删除任务</button>
+    </div>
+</div>
+
+<script>
+var TASK_ID = {{ task.id }};
+var ORIGINAL_FILENAME = {{ task.original_filename|tojson }};
+
+window.startAIAnalysis = function() {
+    var btn = document.getElementById('aiAnalysisBtn');
+    if (!btn) return;
+    var origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '创建中...';
+    fetch('/api/parse/from-unzip/' + TASK_ID, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        credentials: 'same-origin'
+    }).then(function(r) {
+        return r.json().then(function(data) { return {ok: r.ok, data: data}; });
+    }).then(function(res) {
+        if (!res.ok || !res.data.task_id) {
+            throw new Error((res.data && res.data.error) || '创建失败');
+        }
+        window.location.href = '/parse/' + res.data.task_id;
+    }).catch(function(err) {
+        alert('发起 AI 分析失败: ' + err.message);
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+    });
+};
+
+function _esc(s) {
+    if (s == null) return '';
+    var d = document.createElement('div');
+    d.appendChild(document.createTextNode(String(s)));
+    return d.innerHTML;
+}
+
+window.deleteTask = function() {
+    if (!confirm('确定删除该任务及其所有文件？此操作不可恢复。')) return;
+    fetch('/api/unzip/tasks/' + TASK_ID, { method: 'DELETE' })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (data.success) {
+                var fromUrl = new URLSearchParams(window.location.search).get('from') || '{{ url_for("unzip.unzip_page") }}';
+                window.location.href = fromUrl;
+            }
+        });
+};
+
+{% if task.status == 'completed' %}
+(function() {
+    var ONLYOFFICE_URL = {{ onlyoffice_url|tojson }};
+    var OFFICE_EXTS = ['.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.wps', '.et', '.dps'];
+    var IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.svg', '.webp'];
+    var PDF_EXTS = ['.pdf'];
+    var TEXT_EXTS = ['.txt', '.csv', '.xml', '.json', '.md', '.log', '.ini', '.cfg', '.yml', '.yaml'];
+    var allFileItems = [];  // 存储所有 li 引用，用于搜索过滤
+    var dirChildrenMap = {}; // dirPath -> child checkboxes
+    var dirCheckboxMap = {}; // dirPath -> dir checkbox
+    var dirRowMap = {};      // dirPath -> dir row li
+    var dirExpandedMap = {}; // dirPath -> bool
+    var currentKeyword = '';
+
+    function getExt(name) {
+        var i = name.lastIndexOf('.');
+        return i > 0 ? name.substring(i).toLowerCase() : '';
+    }
+
+    function fileIcon(ext) {
+        // Word / 文档
+        if (['.doc','.docx','.wps','.rtf','.odt'].indexOf(ext) >= 0) return '\uD83D\uDCDD';
+        // Excel / 表格
+        if (['.xls','.xlsx','.et','.ods','.csv'].indexOf(ext) >= 0) return '\uD83D\uDCCA';
+        // PPT / 演示
+        if (['.ppt','.pptx','.dps','.odp'].indexOf(ext) >= 0) return '\uD83D\uDCD1';
+        // PDF
+        if (ext === '.pdf') return '\uD83D\uDCD5';
+        // 图片
+        if (IMAGE_EXTS.indexOf(ext) >= 0) return '\uD83D\uDDBC';
+        // 文本
+        if (TEXT_EXTS.indexOf(ext) >= 0) return '\uD83D\uDCC4';
+        // 压缩包
+        if (['.zip','.rar','.7z','.tar','.gz','.tgz','.bz2'].indexOf(ext) >= 0) return '\uD83D\uDCE6';
+        // 音频
+        if (['.mp3','.wav','.ogg','.flac','.aac','.wma'].indexOf(ext) >= 0) return '\uD83C\uDFB5';
+        // 视频
+        if (['.mp4','.avi','.mkv','.mov','.wmv','.flv','.webm'].indexOf(ext) >= 0) return '\uD83C\uDFAC';
+        // 可执行/程序
+        if (['.exe','.msi','.bat','.sh','.cmd'].indexOf(ext) >= 0) return '\u2699';
+        // 默认
+        return '\uD83D\uDCCE';
+    }
+
+    function rawUrl(path) {
+        return '/api/unzip/tasks/' + TASK_ID + '/raw?path=' + encodeURIComponent(path);
+    }
+
+    function previewOoUrl(path) {
+        return '/api/unzip/tasks/' + TASK_ID + '/preview?path=' + encodeURIComponent(path);
+    }
+
+    function downloadUrl(path) {
+        return '/api/unzip/tasks/' + TASK_ID + '/download?path=' + encodeURIComponent(path);
+    }
+    function downloadSelectedPaths(paths, filename) {
+        return fetch('/api/unzip/tasks/' + TASK_ID + '/download_selected', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(paths)
+        })
+        .then(function(r) { return r.blob(); })
+        .then(function(blob) {
+            var a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = filename || '批量下载.zip';
+            a.click();
+            URL.revokeObjectURL(a.href);
+        });
+    }
+
+    function previewFile(name, path, type) {
+        if (type === 'dir') return;
+        var ext = getExt(name);
+        if (OFFICE_EXTS.indexOf(ext) >= 0 && ONLYOFFICE_URL) {
+            // OnlyOffice 预览: 新窗口打开
+            window.open(previewOoUrl(path), '_blank');
+        } else if (TEXT_EXTS.indexOf(ext) >= 0) {
+            // 文本文件: 用美化预览页面，保证换行和缩进正常
+            window.open(rawUrl(path) + '&preview=true', '_blank');
+        } else {
+            // 其他文件: 新窗口预览
+            window.open(rawUrl(path), '_blank');
+        }
+    }
+
+    function updateFileCount(count) {
+        document.getElementById('fileCountText').textContent = count;
+        document.getElementById('fileCountBadge').textContent = count + ' 个文件';
+    }
+
+    function deleteFile(path, li) {
+        if (!confirm('确定删除此文件？')) return;
+        fetch('/api/unzip/tasks/' + TASK_ID + '/files?path=' + encodeURIComponent(path), { method: 'DELETE' })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data.success) {
+                    li.remove();
+                    allFileItems = allFileItems.filter(function(item) { return item.li !== li; });
+                    updateFileCount(data.file_count);
+                    if (allFileItems.length === 0) {
+                        document.getElementById('file-list').style.display = 'none';
+                        document.getElementById('file-empty').style.display = 'block';
+                    }
+                }
+            });
+    }
+
+    // 搜索过滤
+    window.filterFiles = function() {
+        var keyword = document.getElementById('fileSearchInput').value.toLowerCase();
+        currentKeyword = keyword;
+        var visibleCount = 0;
+        allFileItems.forEach(function(item) {
+            var match = !keyword || item.searchText.indexOf(keyword) >= 0;
+            item.li.style.display = match ? '' : 'none';
+            if (match) visibleCount++;
+        });
+        applyCollapsedVisibility();
+        syncAllDirectoryState();
+        updateSelection();
+        document.getElementById('file-no-match').style.display = (visibleCount === 0 && allFileItems.length > 0) ? 'block' : 'none';
+    };
+
+    // 加载文件列表
+    fetch('/api/unzip/tasks/' + TASK_ID + '/files')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            var ul = document.getElementById('file-list');
+            var loading = document.getElementById('file-list-loading');
+            var empty = document.getElementById('file-empty');
+            if (!data.files || data.files.length === 0) {
+                loading.style.display = 'none';
+                empty.style.display = 'block';
+                return;
+            }
+            loading.style.display = 'none';
+            ul.style.display = '';
+            function renderFileItem(f, indented, parentDir, nestLevel) {
+                nestLevel = nestLevel || 0;
+                var ext = (f.type === 'dir') ? '' : getExt(f.name);
+                var hasSubPath = f.type !== 'dir' && f.path !== f.name && f.path.indexOf('/') >= 0;
+                var li = document.createElement('li');
+                li.className = 'file-item' + (nestLevel >= 2 ? ' file-item-nested-2' : (indented ? ' file-item-nested' : ''));
+
+                var cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.className = 'file-checkbox';
+                cb.dataset.path = f.path;
+                cb.dataset.type = f.type;
+                if (f.type === 'dir') {
+                    cb.dataset.dir = f.path;
+                } else if (parentDir) {
+                    cb.dataset.dir = parentDir;
+                }
+                cb.onchange = function() { handleCheckboxChange(cb); };
+
+                var a = document.createElement('a');
+                a.href = 'javascript:void(0)';
+                a.className = 'file-link';
+                a.title = f.path;
+                a.onclick = (function(name, path, type) {
+                    return function() {
+                        if (type === 'dir') {
+                            toggleDir(path);
+                        } else {
+                            previewFile(name, path, type);
+                        }
+                    };
+                })(f.name, f.path, f.type);
+
+                var icon = document.createElement('span');
+                icon.className = 'file-icon';
+                icon.textContent = (f.type === 'dir') ? '📁' : fileIcon(ext);
+
+                var nameWrap = document.createElement('span');
+                nameWrap.className = 'file-name-wrap';
+                var nameTop = document.createElement('span');
+                nameTop.className = 'file-name-top';
+                if (f.type === 'dir') {
+                    var toggler = document.createElement('button');
+                    toggler.type = 'button';
+                    toggler.className = 'dir-toggle';
+                    toggler.textContent = (f.path.indexOf('/') < 0) ? '▼' : '▶';
+                    toggler.title = '展开/收起';
+                    toggler.onclick = (function(dirPath) {
+                        return function(e) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            toggleDir(dirPath);
+                        };
+                    })(f.path);
+                    nameTop.appendChild(toggler);
+                } else if (indented) {
+                    var branch = document.createElement('span');
+                    branch.className = 'file-branch';
+                    branch.textContent = '└─';
+                    nameTop.appendChild(branch);
+                }
+
+                var nameSpan = document.createElement('span');
+                nameSpan.className = 'file-name';
+                nameSpan.textContent = f.name;
+                nameTop.appendChild(nameSpan);
+                nameWrap.appendChild(nameTop);
+
+                if (hasSubPath && !indented) {
+                    var pathSpan = document.createElement('span');
+                    pathSpan.className = 'file-path-sub';
+                    pathSpan.textContent = f.path;
+                    nameWrap.appendChild(pathSpan);
+                }
+
+                var tag = document.createElement('span');
+                tag.className = 'file-ext-tag';
+                tag.textContent = (f.type === 'dir') ? 'DIR' : (ext.replace('.', '').toUpperCase() || 'FILE');
+
+                var sizeSpan = document.createElement('span');
+                sizeSpan.className = 'file-size';
+                sizeSpan.textContent = f.size;
+
+                var dlBtn = document.createElement('a');
+                dlBtn.className = 'file-download-btn';
+                dlBtn.title = '下载';
+                dlBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+                if (f.type === 'dir') {
+                    dlBtn.href = 'javascript:void(0)';
+                    dlBtn.onclick = (function(dirPath) {
+                        return function() {
+                            // 收集该目录下的所有文件路径用于命名
+                            var filePaths = [];
+                            (dirChildrenMap[dirPath] || []).forEach(function(child) {
+                                if (child.dataset.type === 'dir') {
+                                    // D2 目录：取其子文件
+                                    (dirChildrenMap[child.dataset.dir] || []).forEach(function(gc) {
+                                        filePaths.push(gc.dataset.path);
+                                    });
+                                } else {
+                                    filePaths.push(child.dataset.path);
+                                }
+                            });
+                            var filename = filePaths.length ? computeDownloadName(filePaths) : (getProjectName() + '_extract.zip');
+                            downloadSelectedPaths([dirPath], filename);
+                        };
+                    })(f.path);
+                } else {
+                    dlBtn.href = downloadUrl(f.path);
+                }
+
+                var delBtn = document.createElement('button');
+                delBtn.className = 'file-download-btn file-delete-btn';
+                delBtn.title = '删除';
+                delBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
+                if (f.type === 'dir') {
+                    delBtn.style.visibility = 'hidden';
+                } else {
+                    delBtn.onclick = function() { deleteFile(f.path, li); };
+                }
+
+                a.appendChild(icon);
+                a.appendChild(nameWrap);
+                li.appendChild(cb);
+                li.appendChild(a);
+                li.appendChild(tag);
+                li.appendChild(sizeSpan);
+                
+                var actions = document.createElement('div');
+                actions.className = 'file-actions';
+                actions.appendChild(dlBtn);
+                actions.appendChild(delBtn);
+                li.appendChild(actions);
+
+                ul.appendChild(li);
+                allFileItems.push({ li: li, searchText: f.path.toLowerCase() });
+                if (f.type === 'dir') {
+                    dirCheckboxMap[f.path] = cb;
+                    dirRowMap[f.path] = li;
+                    dirExpandedMap[f.path] = (f.path.indexOf('/') < 0);
+                    if (!dirChildrenMap[f.path]) dirChildrenMap[f.path] = [];
+                    // D2 目录也注册为 D1 的子元素
+                    if (parentDir) {
+                        if (!dirChildrenMap[parentDir]) dirChildrenMap[parentDir] = [];
+                        dirChildrenMap[parentDir].push(cb);
+                    }
+                } else if (parentDir) {
+                    if (!dirChildrenMap[parentDir]) dirChildrenMap[parentDir] = [];
+                    dirChildrenMap[parentDir].push(cb);
+                }
+            }
+
+            // 目录分组：根文件 + 一级目录 + 二级目录 + 子文件
+            var d1Map = {};   // path -> { dir, d2Map, files }
+            var rootFiles = [];
+            var d2Set = {};   // d2 path -> true (API 返回的 depth=2 目录)
+            data.files.forEach(function(f) {
+                if (f.type === 'dir' && f.depth === 2) d2Set[f.path] = f;
+                if (f.type === 'dir' && f.depth === 1) {
+                    d1Map[f.path] = { dir: f, d2Map: {}, files: [] };
+                }
+            });
+            data.files.forEach(function(f) {
+                if (f.type === 'dir') return;
+                var parts = f.path.split('/');
+                if (parts.length === 1) {
+                    rootFiles.push(f);
+                } else {
+                    var d1 = parts[0];
+                    if (!d1Map[d1]) d1Map[d1] = { dir: { name: d1, path: d1, size: '-', type: 'dir', depth: 1 }, d2Map: {}, files: [] };
+                    if (parts.length >= 3) {
+                        var d2key = parts[0] + '/' + parts[1];
+                        if (!d1Map[d1].d2Map[d2key]) {
+                            var d2info = d2Set[d2key] || { name: parts[1], path: d2key, size: '-', type: 'dir', depth: 2 };
+                            d1Map[d1].d2Map[d2key] = { dir: d2info, files: [] };
+                        }
+                        d1Map[d1].d2Map[d2key].files.push(f);
+                    } else {
+                        d1Map[d1].files.push(f);
+                    }
+                }
+            });
+
+            rootFiles.forEach(function(f) { renderFileItem(f, false, null); });
+            Object.keys(d1Map).sort().forEach(function(d1key) {
+                var grp = d1Map[d1key];
+                renderFileItem(grp.dir, false, null);
+                // D1 直属文件
+                grp.files.sort(function(a, b) { return a.path.localeCompare(b.path); });
+                grp.files.forEach(function(f) { renderFileItem(f, true, grp.dir.path); });
+                // D2 子目录
+                Object.keys(grp.d2Map).sort().forEach(function(d2key) {
+                    var d2grp = grp.d2Map[d2key];
+                    renderFileItem(d2grp.dir, true, grp.dir.path, 1);
+                    d2grp.files.sort(function(a, b) { return a.path.localeCompare(b.path); });
+                    d2grp.files.forEach(function(f) { renderFileItem(f, true, d2grp.dir.path, 2); });
+                });
+            });
+            syncAllDirectoryState();
+            applyCollapsedVisibility();
+        })
+        .catch(function() {
+            document.getElementById('file-list-loading').textContent = '文件加载失败';
+        });
+    function syncDirectoryState(dirPath) {
+        var dirCb = dirCheckboxMap[dirPath];
+        if (!dirCb) return;
+        var children = dirChildrenMap[dirPath] || [];
+        var visible = children.filter(function(cb) { return cb.closest('.file-item').style.display !== 'none'; });
+        var checked = visible.filter(function(cb) { return cb.checked; });
+        var anyIndeterminate = visible.some(function(cb) { return cb.indeterminate; });
+        if (!visible.length) {
+            dirCb.indeterminate = false;
+            return;
+        }
+        if (anyIndeterminate) {
+            dirCb.checked = false;
+            dirCb.indeterminate = true;
+        } else {
+            dirCb.checked = checked.length === visible.length;
+            dirCb.indeterminate = checked.length > 0 && checked.length < visible.length;
+        }
+    }
+
+    function syncAllDirectoryState() {
+        Object.keys(dirCheckboxMap).forEach(syncDirectoryState);
+    }
+
+    function toggleDir(dirPath) {
+        dirExpandedMap[dirPath] = !dirExpandedMap[dirPath];
+        applyCollapsedVisibility();
+        syncAllDirectoryState();
+        updateSelection();
+    }
+
+    function applyCollapsedVisibility() {
+        // 按目录深度排序，确保父目录先处理（父收起时子也隐藏）
+        var dirs = Object.keys(dirChildrenMap).sort(function(a, b) {
+            return a.split('/').length - b.split('/').length;
+        });
+        dirs.forEach(function(dirPath) {
+            var expanded = dirExpandedMap[dirPath] !== false;
+            var dirRow = dirRowMap[dirPath];
+            if (dirRow) {
+                var t = dirRow.querySelector('.dir-toggle');
+                if (t) t.textContent = expanded ? '▼' : '▶';
+            }
+            // 如果本目录行被父级隐藏了，其子项也全部隐藏
+            var dirVisible = !dirRow || dirRow.style.display !== 'none';
+            (dirChildrenMap[dirPath] || []).forEach(function(cb) {
+                var row = cb.closest('.file-item');
+                if (!row) return;
+                var textMatch = !currentKeyword || (cb.dataset.path || '').toLowerCase().indexOf(currentKeyword) >= 0;
+                row.style.display = (dirVisible && expanded && textMatch) ? '' : 'none';
+            });
+        });
+    }
+
+    function setDirChecked(dirPath, checked) {
+        (dirChildrenMap[dirPath] || []).forEach(function(child) {
+            var path = child.dataset.path || '';
+            var textMatch = !currentKeyword || path.toLowerCase().indexOf(currentKeyword) >= 0;
+            if (textMatch) child.checked = checked;
+            // 如果子元素也是目录，级联设置其子项
+            if (child.dataset.type === 'dir') {
+                child.indeterminate = false;
+                setDirChecked(child.dataset.dir, checked);
+            }
+        });
+    }
+
+    function bubbleSyncUp(dirPath) {
+        syncDirectoryState(dirPath);
+        // 向上冒泡：如果是 D2 目录，还需同步 D1 状态
+        var slash = dirPath.indexOf('/');
+        if (slash > 0) {
+            syncDirectoryState(dirPath.substring(0, slash));
+        }
+    }
+
+    function handleCheckboxChange(cb) {
+        var dir = cb.dataset.dir || '';
+        if (cb.dataset.type === 'dir') {
+            setDirChecked(dir, cb.checked);
+            cb.indeterminate = false;
+            // 冒泡同步父目录
+            var slash = dir.indexOf('/');
+            if (slash > 0) {
+                syncDirectoryState(dir.substring(0, slash));
+            }
+        } else if (dir) {
+            bubbleSyncUp(dir);
+        }
+        updateSelection();
+    }
+    // --- 批量选择 ---
+    window.toggleSelectAll = function(checked) {
+        var boxes = document.querySelectorAll('.file-checkbox');
+        boxes.forEach(function(cb) {
+            var path = cb.dataset.path || '';
+            var textMatch = !currentKeyword || path.toLowerCase().indexOf(currentKeyword) >= 0;
+            if (textMatch) {
+                cb.checked = checked;
+                cb.indeterminate = false;
+            }
+        });
+        syncAllDirectoryState();
+        updateSelection();
+    };
+
+    function updateSelection() {
+        var boxes = document.querySelectorAll('.file-checkbox:checked');
+        var count = boxes.length;
+        var badge = document.getElementById('selectedCountBadge');
+        var btn = document.getElementById('batchDownloadBtn');
+        if (count > 0) {
+            badge.textContent = '已选 ' + count + ' 个';
+            badge.style.display = '';
+            btn.style.display = '';
+        } else {
+            badge.style.display = 'none';
+            btn.style.display = 'none';
+        }
+        // 同步全选框状态
+        var all = document.querySelectorAll('.file-checkbox');
+        var sa = document.getElementById('selectAllCheckbox');
+        sa.checked = all.length > 0 && count === all.length;
+        sa.indeterminate = count > 0 && count < all.length;
+    }
+    window.updateSelection = updateSelection;
+
+    function firstSeg(name) {
+        // 以"_"分隔取第1段
+        var s = name.split('_')[0];
+        return s || name;
+    }
+
+    function getProjectName() {
+        var base = ORIGINAL_FILENAME.replace(/\.[^.]+$/, '');
+        return firstSeg(base);
+    }
+
+    function computeDownloadName(paths) {
+        var proj = getProjectName();
+        // 分析选中路径的 D1 / D2 分布
+        var d1Set = {};
+        var d2Set = {};
+        var hasRootFiles = false;
+        paths.forEach(function(p) {
+            var parts = p.split('/');
+            if (parts.length === 1) {
+                hasRootFiles = true;
+            } else {
+                d1Set[parts[0]] = true;
+                if (parts.length >= 2) {
+                    d2Set[parts[0] + '/' + parts[1]] = true;
+                }
+            }
+        });
+        var d1Keys = Object.keys(d1Set);
+        var d2Keys = Object.keys(d2Set);
+        // 规则 1：多个 D1 目录
+        if (d1Keys.length > 1 || hasRootFiles) {
+            return proj + '_extract.zip';
+        }
+        if (d1Keys.length === 1) {
+            var d1Name = firstSeg(d1Keys[0]);
+            // 规则 2：1个 D1 目录，或同 D1 下多个 D2
+            if (d2Keys.length !== 1) {
+                return proj + '_' + d1Name + '_extract.zip';
+            }
+            // 规则 3：1个 D2 目录，或同 D2 下多个文件
+            var d2Name = firstSeg(d2Keys[0].split('/')[1]);
+            return proj + '_' + d1Name + '_' + d2Name + '_extract.zip';
+        }
+        // 规则 4：其它
+        return proj + '_批量文件_extract.zip';
+    }
+
+    window.downloadAll = function() {
+        var fallback = getProjectName() + '_extract.zip';
+        fetch('/api/unzip/tasks/' + TASK_ID + '/download_all')
+            .then(function(r) {
+                var cd = r.headers.get('Content-Disposition') || '';
+                var name = fallback;
+                var m = cd.match(/filename\*=UTF-8''([^;]+)/i);
+                if (m) {
+                    try { name = decodeURIComponent(m[1]); } catch (e) {}
+                } else {
+                    var m2 = cd.match(/filename="?([^";]+)"?/i);
+                    if (m2) name = m2[1];
+                }
+                return r.blob().then(function(blob) { return { blob: blob, name: name }; });
+            })
+            .then(function(o) {
+                var a = document.createElement('a');
+                a.href = URL.createObjectURL(o.blob);
+                a.download = o.name;
+                a.click();
+                URL.revokeObjectURL(a.href);
+            });
+    };
+
+    window.batchDownload = function() {
+        var paths = [];
+        document.querySelectorAll('.file-checkbox:checked').forEach(function(cb) {
+            if (cb.dataset.type !== 'dir') paths.push(cb.dataset.path);
+        });
+        if (!paths.length) return;
+        var filename = computeDownloadName(paths);
+        downloadSelectedPaths(paths, filename);
+    };
+})();
+{% endif %}
+</script>
+{% endblock %}

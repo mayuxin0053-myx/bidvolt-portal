@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+
+{% block title %}首页 - 电网投标智能 Copilot{% endblock %}
+
+{% block content %}
+<div class="hero">
+    <h1>电网投标智能 Copilot</h1>
+    <p>实时监控 · 自动抓取 · 标书解压 · 标书分析 · 专家咨询</p>
+    <a href="{{ url_for('notices.notices') }}" class="btn btn-primary">查看招标公告</a>
+    {% if current_user.is_authenticated %}
+    <a href="{{ url_for('parse_tasks.task_list') }}" class="btn btn-primary">上传分析标书</a>
+    {% endif %}
+    <a href="{{ url_for('main.about') }}" class="btn btn-outline">了解更多</a>
+</div>
+
+<div class="features">
+    <div class="section-title">核心能力</div>
+    <div class="feature-grid">
+        <div class="feature-card">
+            <div class="feature-icon">🛠️</div>
+            <h3>监控规则配置</h3>
+            <p>支持按发布单位、关键词、品类等多维度筛选，自动生成并行监控规则，实时轮巡 ECP 平台公告</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">⚙️</div>
+            <h3>自动化执行流</h3>
+            <p>从标讯匹配到自动购买、下载、解压、归档，全链路无人化执行，替代重复人工操作</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">📦</div>
+            <h3>标书解压</h3>
+            <p>上传 ZIP/RAR/7Z 标书压缩包，递归解压内嵌压缩文件，自动扫描 PDF/Word/PPT/Excel/WPS 文档</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">🧠</div>
+            <h3>标书分析</h3>
+            <p>基于 AI 大模型 7 维度结构化提取（供货范围 / 商务 / 技术 / 资质 / 付款 / 服务 / 风险条款），支持 Word/Excel 导出</p>
+        </div>
+    </div>
+</div>
+
+<div class="benefits">
+    <div class="section-title">预期效果</div>
+    <div class="benefit-grid">
+        <div class="benefit-item">
+            <div class="benefit-number">分钟级</div>
+            <div class="benefit-desc">从公告发布到文件归档的延迟</div>
+        </div>
+        <div class="benefit-item">
+            <div class="benefit-number">80%+</div>
+            <div class="benefit-desc">减少重复性下载与文档阅读时间</div>
+        </div>
+        <div class="benefit-item">
+            <div class="benefit-number">降低废标</div>
+            <div class="benefit-desc">AI 辅助核对关键参数，减少遗漏风险</div>
+        </div>
+    </div>
+</div>
+{% endblock %}

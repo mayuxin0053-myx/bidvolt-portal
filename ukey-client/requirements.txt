@@ -1,0 +1,24 @@
+# ECP 标书下载客户端依赖
+# 运行时：GUI (tkinter) + Console 两种入口
+
+# 浏览器自动化
+selenium==4.43.0
+webdriver-manager==4.0.2
+
+# HTTP 客户端
+requests==2.33.1
+
+# GUI 支持（Tk 扩展）
+pystray==0.19.5
+Pillow==10.4.0
+# 现代化 ttk 主题（低成本换肤，保留 tkinter）
+ttkbootstrap==1.10.1
+
+# TOML 配置读写（保留注释）
+tomlkit>=0.13.0
+
+# 国网 ECP 国密 SM3/SM4（与前端 encrytrans.js 对齐）
+gmssl>=3.2.1
+
+# 类型支持（gmssl / selenium 依赖）
+typing-extensions==4.15.0

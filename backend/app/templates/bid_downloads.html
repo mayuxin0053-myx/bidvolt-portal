@@ -1,0 +1,311 @@
+{% extends "base.html" %}
+
+{% block title %}标书下载 - 电网投标智能 Copilot{% endblock %}
+
+{% block content %}
+{% if current_user.is_super_admin %}
+<div class="page-title-bar" style="justify-content:flex-end;">
+    <span class="info-hint">ℹ 系统管理员为只读模式，如需操作请切换至企业帐号</span>
+</div>
+{% endif %}
+
+<!-- 筛选栏（sticky，风格与 /notices 一致） -->
+<div class="filter-bar filter-sticky">
+    <form id="filterForm" class="notice-filter-form" onsubmit="event.preventDefault();loadTasks(1)">
+        {% if enterprises %}
+        <div class="filter-group">
+            <label>企业</label>
+            <select id="entFilter" onchange="loadTasks(1)">
+                <option value="">全部</option>
+                {% for ent in enterprises %}
+                <option value="{{ ent.id }}">{{ ent.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% endif %}
+        <div class="filter-group">
+            <label>任务状态</label>
+            <select id="statusFilter" onchange="loadTasks(1)">
+                <option value="">全部</option>
+                <option value="pending">待下载</option>
+                <option value="processing">下载中</option>
+                <option value="completed">已完成</option>
+                <option value="partial_success">部分成功</option>
+                <option value="failed">失败</option>
+                <option value="not_downloadable">不可下载</option>
+            </select>
+        </div>
+        <div class="filter-group filter-keyword">
+            <label>关键词</label>
+            <input id="keywordInput" type="text" placeholder="项目名称/分标名称(模糊) 项目编号/分标编号(精确)">
+        </div>
+        <div class="filter-group filter-actions">
+            <button type="submit" class="btn btn-primary btn-sm">搜索</button>
+            <button type="button" id="resetBtn" class="btn btn-secondary btn-sm" onclick="resetFilters()">重置</button>
+        </div>
+    </form>
+</div>
+
+<div class="content-section no-padding">
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th style="width:120px;">项目编号</th>
+                <th style="min-width:160px;">项目名称</th>
+                <th style="min-width:200px;">分标名称</th>
+                <th style="width:80px;text-align:center;">分包数</th>
+                <th style="width:90px;">任务状态</th>
+                <th style="width:110px;">创建时间</th>
+                <th style="width:140px;">操作</th>
+            </tr>
+        </thead>
+        <tbody id="taskBody"></tbody>
+    </table>
+    <div id="noTasks" class="empty-state" style="display:none;">📭 暂无标书下载任务</div>
+    <div id="paginationBar" style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px solid #e5e7eb;font-size:0.85rem;color:#6b7280;">
+        <span id="pageInfo"></span>
+        <div style="display:flex;align-items:center;gap:12px;">
+            <div id="pageButtons" style="display:flex;gap:4px;"></div>
+            <select id="perPageSelect" onchange="loadTasks(1)" style="padding:4px 8px;border:1px solid #ddd;border-radius:4px;font-size:0.85rem;">
+                <option value="20">20条/页</option>
+                <option value="50">50条/页</option>
+                <option value="100">100条/页</option>
+                <option value="200">200条/页</option>
+            </select>
+        </div>
+    </div>
+</div>
+
+<script>
+var TASKS_API = '{{ url_for("bid_downloads.api_bid_download_tasks") }}';
+var FILE_API_PREFIX = '/api/bid-download/tasks/';
+var refreshTimer = null;
+var currentPage = 1;
+var totalPages = 1;
+var totalItems = 0;
+
+function resetFilters() {
+    document.getElementById('statusFilter').value = '';
+    document.getElementById('keywordInput').value = '';
+    currentPage = 1;
+    loadTasks(1);
+}
+
+function escHtml(s) {
+    var d = document.createElement('div');
+    d.appendChild(document.createTextNode(s || ''));
+    return d.innerHTML;
+}
+
+function statusClass(status) {
+    if (status === 'completed') return 'unzip-status-completed';
+    if (status === 'partial_success') return 'unzip-status-partial';
+    if (status === 'failed') return 'unzip-status-failed';
+    if (status === 'completed_no_unzip') return 'unzip-status-failed';
+    if (status === 'not_downloadable') return 'unzip-status-failed';
+    return 'unzip-status-processing';
+}
+
+function statusText(task) {
+    var map = {pending:'待下载', processing:'下载中', completed:'已完成', completed_no_unzip:'未解压', partial_success:'部分成功', failed:'失败', not_downloadable:'不可下载'};
+    return map[task.status] || task.status;
+}
+
+var IS_SUPER_ADMIN = {{ 'true' if current_user.is_super_admin else 'false' }};
+
+var _svg = {
+    eye: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
+    download: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+    package: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 9.4l-9-5.19"/><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',
+    unzip: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>',
+    retry: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>',
+    trash: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>'
+};
+
+function buildActionCell(task) {
+    var btns = [];
+    // completed：正常解压详情 + 打包下载 + 原始 zip
+    if (task.status === 'completed' && task.unzip_task_id) {
+        btns.push('<a class="act-icon" href="/unzip/' + task.unzip_task_id + '?from=/bid-downloads" title="查看解压详情">' + _svg.eye + '</a>');
+        btns.push('<a class="act-icon" href="' + FILE_API_PREFIX + task.id + '/extracted" title="下载解压后文件" download>' + _svg.package + '</a>');
+    }
+    if (task.status === 'completed' && task.zip_size > 0) {
+        btns.push('<a class="act-icon" href="' + FILE_API_PREFIX + task.id + '/file" title="下载原始压缩包" download>' + _svg.download + '</a>');
+    }
+    // partial_success 或 failed 但已保存部分下载产物：提供同样的访问入口
+    if ((task.status === 'partial_success' || (task.status === 'failed')) && task.zip_size > 0) {
+        var tipSuffix = task.status === 'partial_success' ? '（部分成功）' : '（部分失败，已保留产物）';
+        if (task.unzip_task_id) {
+            btns.push('<a class="act-icon" href="/unzip/' + task.unzip_task_id + '?from=/bid-downloads" title="查看解压详情' + tipSuffix + '">' + _svg.eye + '</a>');
+            btns.push('<a class="act-icon" href="' + FILE_API_PREFIX + task.id + '/extracted" title="下载解压后文件' + tipSuffix + '" download>' + _svg.package + '</a>');
+        }
+        btns.push('<a class="act-icon" href="' + FILE_API_PREFIX + task.id + '/file" title="下载原始压缩包' + tipSuffix + '" download>' + _svg.download + '</a>');
+    }
+    if (task.status === 'completed_no_unzip') {
+        btns.push('<button class="act-icon" onclick="retryUnzip(' + task.id + ')" title="解压">' + _svg.unzip + '</button>');
+    }
+    if (!IS_SUPER_ADMIN && (task.status === 'processing' || task.status === 'partial_success' || (task.status === 'failed' && (!task.error_msg || task.error_msg.indexOf('BOSP') === -1)))) {
+        btns.push('<button class="act-icon" onclick="retryTask(' + task.id + ')" title="重试下载">' + _svg.retry + '</button>');
+    }
+    if (!IS_SUPER_ADMIN) {
+        btns.push('<button class="act-icon act-icon-danger" onclick="deleteTask(' + task.id + ')" title="删除">' + _svg.trash + '</button>');
+    }
+    return btns.length > 0 ? '<div class="act-icon-group">' + btns.join('') + '</div>' : '<span class="text-secondary">-</span>';
+}
+
+function retryTask(taskId) {
+    fetch(FILE_API_PREFIX + taskId + '/retry', { method: 'POST' })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (data.error) { alert(data.error); return; }
+            loadTasks();
+        })
+        .catch(function(e) { alert('请求失败: ' + e.message); });
+}
+
+function retryUnzip(taskId) {
+    if (!confirm('确定要重新解压？')) return;
+    fetch(FILE_API_PREFIX + taskId + '/retry-unzip', { method: 'POST' })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (data.error) { alert(data.error); return; }
+            loadTasks();
+        })
+        .catch(function(e) { alert('请求失败: ' + e.message); });
+}
+
+function deleteTask(taskId) {
+    if (!confirm('确定删除该任务及其文件？')) return;
+    fetch(FILE_API_PREFIX + taskId, { method: 'DELETE' })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (data.error) { alert(data.error); return; }
+            loadTasks();
+        })
+        .catch(function(e) { alert('操作失败: ' + e.message); });
+}
+
+function loadTasks(page) {
+    if (page !== undefined) currentPage = page;
+    var params = [];
+    var entSel = document.getElementById('entFilter');
+    if (entSel) {
+        if (entSel.value) params.push('enterprise_id=' + entSel.value);
+    } else {
+        // 非super_admin无企业下拉，由服务端自动按用户企业过滤
+    }
+    var statusVal = document.getElementById('statusFilter').value;
+    if (statusVal) params.push('status=' + statusVal);
+    var keyword = document.getElementById('keywordInput').value.trim();
+    if (keyword) params.push('keyword=' + encodeURIComponent(keyword));
+    var perPage = document.getElementById('perPageSelect').value;
+    params.push('per_page=' + perPage);
+    params.push('page=' + currentPage);
+    var url = TASKS_API + (params.length ? '?' + params.join('&') : '');
+    fetch(url)
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            var tasks = data.tasks || [];
+            var tbody = document.getElementById('taskBody');
+            var noTasks = document.getElementById('noTasks');
+            tbody.innerHTML = '';
+
+            totalItems = data.total || 0;
+            totalPages = data.total_pages || 1;
+            currentPage = data.page || 1;
+
+            if (tasks.length === 0) {
+                noTasks.style.display = 'block';
+                document.getElementById('paginationBar').style.display = 'none';
+                stopAutoRefresh();
+                return;
+            }
+            noTasks.style.display = 'none';
+            document.getElementById('paginationBar').style.display = 'flex';
+
+            var hasPending = false;
+            tasks.forEach(function(t) {
+                if (t.status === 'pending' || t.status === 'processing') {
+                    hasPending = true;
+                }
+                var tr = document.createElement('tr');
+                var lotNameHtml = ((t.status === 'completed' || t.status === 'partial_success') && t.unzip_task_id)
+                    ? '<a href="/unzip/' + t.unzip_task_id + '?from=/bid-downloads" class="unzip-filename-link">' + escHtml(t.lot_name) + '</a>'
+                    : '<span class="unzip-filename">' + escHtml(t.lot_name) + '</span>';
+                tr.innerHTML =
+                    '<td class="text-secondary">' + escHtml(t.project_code) + '</td>' +
+                    '<td title="' + escHtml(t.project_name) + '">' + escHtml(t.project_name) + '</td>' +
+                    '<td title="' + escHtml(t.lot_name) + '">' + lotNameHtml + '</td>' +
+                    '<td class="text-secondary" style="text-align:center;">' + (t.package_count || 0) + '</td>' +
+                    '<td style="white-space:nowrap;"><span class="unzip-status ' + statusClass(t.status) + '" title="' + escHtml(t.error_msg || '') + '">' + escHtml(statusText(t)) + '</span></td>' +
+                    '<td class="text-secondary">' + escHtml(t.request_time) + '</td>' +
+                    '<td>' + buildActionCell(t) + '</td>';
+                tbody.appendChild(tr);
+            });
+
+            renderPagination();
+
+            if (hasPending) startAutoRefresh();
+            else stopAutoRefresh();
+        });
+}
+
+function renderPagination() {
+    var info = document.getElementById('pageInfo');
+    var btns = document.getElementById('pageButtons');
+    var start = (currentPage - 1) * parseInt(document.getElementById('perPageSelect').value) + 1;
+    var end = Math.min(currentPage * parseInt(document.getElementById('perPageSelect').value), totalItems);
+    info.textContent = '共 ' + totalItems + ' 条，显示 ' + start + '-' + end + ' 条';
+
+    btns.innerHTML = '';
+    if (totalPages <= 1) return;
+
+    // 上一页
+    if (currentPage > 1) {
+        btns.innerHTML += '<button class="btn btn-sm btn-outline-secondary" onclick="loadTasks(' + (currentPage - 1) + ')" style="padding:2px 10px;font-size:0.8rem;">上一页</button>';
+    }
+    // 页码
+    var pages = [];
+    if (totalPages <= 7) {
+        for (var i = 1; i <= totalPages; i++) pages.push(i);
+    } else {
+        pages.push(1);
+        if (currentPage > 3) pages.push('...');
+        for (var i = Math.max(2, currentPage - 1); i <= Math.min(totalPages - 1, currentPage + 1); i++) pages.push(i);
+        if (currentPage < totalPages - 2) pages.push('...');
+        pages.push(totalPages);
+    }
+    pages.forEach(function(p) {
+        if (p === '...') {
+            btns.innerHTML += '<span style="padding:2px 6px;color:#9ca3af;">…</span>';
+        } else if (p === currentPage) {
+            btns.innerHTML += '<button class="btn btn-sm" style="padding:2px 10px;font-size:0.8rem;background:#2563eb;color:#fff;border:none;cursor:default;">' + p + '</button>';
+        } else {
+            btns.innerHTML += '<button class="btn btn-sm btn-outline-secondary" onclick="loadTasks(' + p + ')" style="padding:2px 10px;font-size:0.8rem;">' + p + '</button>';
+        }
+    });
+    // 下一页
+    if (currentPage < totalPages) {
+        btns.innerHTML += '<button class="btn btn-sm btn-outline-secondary" onclick="loadTasks(' + (currentPage + 1) + ')" style="padding:2px 10px;font-size:0.8rem;">下一页</button>';
+    }
+}
+
+function startAutoRefresh() {
+    if (refreshTimer) return;
+    refreshTimer = setInterval(loadTasks, 3000);
+}
+
+function stopAutoRefresh() {
+    if (!refreshTimer) return;
+    clearInterval(refreshTimer);
+    refreshTimer = null;
+}
+
+// 标签页从后台切回前台时刷新一次（便于感知其他用户/标签页新增任务）
+document.addEventListener('visibilitychange', function() {
+    if (document.visibilityState === 'visible') loadTasks();
+});
+
+loadTasks();
+</script>
+{% endblock %}
