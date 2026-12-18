@@ -60,14 +60,14 @@ export const HomePage: React.FC<HomePageProps> = ({
             <div className="bvp-home-copy">
               <div className="bvp-home-kicker">BIDVOLT · 弈举智能投标</div>
               <h1>
-                免费查标讯，
+                免费智能查标讯，
                 <br />
-                <span>在企业内网写标书</span>
+                <span>在企业内网智能写标书</span>
               </h1>
               <p>
                 在办公电脑上用 UKey 获取招标文件，下载助手自动解压。
                 <br />
-                弈举投标工作站部署在企业内网，支持标书编写与审核。
+                弈举投标工作站部署在企业内网，支持标书智能编写与智能审核。
               </p>
 
               <form className="bvp-home-search" role="search" onSubmit={handleSearch}>

@@ -517,7 +517,7 @@ code {
 }
 
 .bvp-home-copy h1 {
-  font-size: 40px;
+  font-size: clamp(28px, 3.2vw, 40px);
   line-height: 1.22;
   margin: 0 0 16px;
   font-weight: 700;
@@ -525,10 +525,12 @@ code {
 
 .bvp-home-copy h1 span {
   color: #5eead4;
+  display: inline-block;
 }
 
 .bvp-home-copy p {
   font-size: 15px;
+  line-height: 1.75;
   color: #c7e2df;
   margin: 0 0 24px;
 }
