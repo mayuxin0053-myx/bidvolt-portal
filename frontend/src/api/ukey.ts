@@ -257,6 +257,27 @@ export async function openLocalFolder(
   }
 }
 
+export function isNewerVersion(currentVersion: string, latestVersion: string): boolean {
+  const cur = String(currentVersion || '').trim();
+  const lat = String(latestVersion || '').trim();
+  if (!cur || !lat || cur === lat) return false;
+  const parse = (v: string) =>
+    v
+      .replace(/^v/i, '')
+      .split('.')
+      .map((p) => Number.parseInt(p, 10) || 0);
+  const a = parse(cur);
+  const b = parse(lat);
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i += 1) {
+    const va = a[i] ?? 0;
+    const vb = b[i] ?? 0;
+    if (vb > va) return true;
+    if (vb < va) return false;
+  }
+  return false;
+}
+
 export async function extractLocalArchiveViaBidbot(
   file: File,
   timeoutMs = 120000,

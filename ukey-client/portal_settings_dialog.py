@@ -27,7 +27,7 @@ import app_config
 logger = logging.getLogger(__name__)
 
 PORTAL_BRIDGE_HOST = "127.0.0.1"
-PORTAL_BRIDGE_PORT = 58910
+PORTAL_BRIDGE_PORT = int(os.environ.get("BIDBOT_BRIDGE_PORT", "58910") or "58910")
 
 # 官网视觉色板（深墨绿品牌系）
 COLOR_BRAND_DARK = "#0B5D4B"

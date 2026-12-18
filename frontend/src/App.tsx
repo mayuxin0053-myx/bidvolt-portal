@@ -233,30 +233,31 @@ export const App: React.FC = () => {
     }
   }, [showToast]);
 
-  // 点击「下载助手安装包」：若本机已运行直接唤起配置窗，否则触发下载或打开安装引导
+  // 点击「下载助手安装包」：只要后端已发布可用安装包，无论本机助手是否在运行都直接触发真实 .exe 下载
   const handleInstallOrConfigureBidbot = useCallback(async () => {
-    const st = await refreshBidbotStatus();
-    if (st.reachable) {
-      const wake = await openBidbotSettings();
-      if (wake.ok) {
-        showToast('已检测到本机投标助手正在运行，已为您唤起 UKey 与企业结算配置窗口', 'success');
-        return;
-      }
+    const latest = config?.latest_client;
+    const installerUrl = latest?.download_url || '';
+    if (latest?.file_available && installerUrl) {
+      const ver = latest.version || '1.0.4';
+      const link = document.createElement('a');
+      link.href = installerUrl;
+      link.setAttribute('download', `BidCopilot_Setup_${ver}.exe`);
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      window.setTimeout(() => link.remove(), 1000);
+      showToast(
+        `正在下载弈举标书下载助手 v${ver} 安装包，双击安装后将自动启动并弹出配置窗口`,
+        'success',
+      );
+      return;
     }
-    const installerUrl = config?.latest_client?.download_url || '';
-    if (config?.latest_client?.file_available && installerUrl) {
-      window.open(installerUrl, '_blank', 'noopener,noreferrer');
-      showToast('正在下载弈举标书下载助手，安装并打开后将自动弹出配置窗口', 'info');
-    } else {
-      pendingActionRef.current = null;
-      setGateModal({
-        open: true,
-        mode: 'not_running',
-        reasonText:
-          '未检测到运行中的本地投标助手，请先下载/启动投标助手，打开后将自动弹出配置窗口，保存后即可下载和解压标书。',
-      });
-    }
-  }, [config, refreshBidbotStatus, showToast]);
+
+    showToast(
+      '官网暂未发布可下载的安装包，请联系技术顾问获取最新版「弈举标书下载助手」安装包',
+      'info',
+    );
+  }, [config, showToast]);
 
   // 前置配置门禁：下载/解压标书前实时校验 bidbot 运行态与 configured 状态（绝不弹登录框）
   const ensureBidbotConfigured = useCallback(

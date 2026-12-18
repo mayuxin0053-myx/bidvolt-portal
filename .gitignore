@@ -36,6 +36,10 @@ backend/app/client_versions/*.exe
 backend/app/client_versions/*.msi
 ukey-client/download/
 ukey-client/last_run.log
+ukey-client/installer/
+installer/
+*.exe
+*.msi
 
 # 压缩包与系统杂项
 *.zip

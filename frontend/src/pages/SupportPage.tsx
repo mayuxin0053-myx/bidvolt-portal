@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { isNewerVersion } from '../api/ukey';
 import type { BidbotBridgeStatus, PortalConfig, PortalRoute, UKeyProbeResult } from '../types/api';
 
 interface SupportPageProps {
@@ -65,7 +66,16 @@ export const SupportPage: React.FC<SupportPageProps> = ({
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [localStatus, setLocalStatus] = useState('');
 
-  const version = bidbotStatus.version || config?.latest_client?.version || '1.0.4';
+  const latestPublishedVersion = config?.latest_client?.file_available
+    ? config.latest_client.version
+    : '';
+  const version = latestPublishedVersion || bidbotStatus.version || config?.latest_client?.version || '1.0.4';
+  const hasUpgrade = Boolean(
+    bidbotStatus.reachable &&
+      bidbotStatus.version &&
+      latestPublishedVersion &&
+      isNewerVersion(bidbotStatus.version, latestPublishedVersion),
+  );
 
   const handleCheckEnv = () => {
     onRecheckUKey();
@@ -139,6 +149,14 @@ export const SupportPage: React.FC<SupportPageProps> = ({
             {renderCardTitle(0, '下载助手安装与环境检测')}
             <p>
               <strong>Windows v{version}</strong>　适用于 Windows 办公电脑
+              {hasUpgrade && (
+                <span
+                  className="bvp-ukey-status-tag"
+                  style={{ marginTop: 0, marginLeft: 8 }}
+                >
+                  发现新版本 v{latestPublishedVersion}（支持覆盖升级，保留本机配置）
+                </span>
+              )}
               {bidbotStatus.reachable && (
                 <>
                   <br />
@@ -171,7 +189,9 @@ export const SupportPage: React.FC<SupportPageProps> = ({
                 data-action="install"
                 onClick={onInstallOrConfigureBidbot}
               >
-                下载助手安装包 (.exe)
+                {hasUpgrade
+                  ? `下载新版安装包 v${latestPublishedVersion} (.exe)`
+                  : '下载助手安装包 (.exe)'}
               </button>
               <button
                 type="button"

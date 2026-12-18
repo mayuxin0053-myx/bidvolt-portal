@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   createLocalDownloadTask,
   extractLocalArchiveViaBidbot,
+  isNewerVersion,
   openLocalFolder,
 } from '../api/ukey';
 import { ProtoIcon } from '../components/ProtoIcons';
@@ -72,7 +73,16 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
   const [extractingLocal, setExtractingLocal] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const version = bidbotStatus.version || config?.latest_client?.version || '1.0.4';
+  const latestPublishedVersion = config?.latest_client?.file_available
+    ? config.latest_client.version
+    : '';
+  const version = latestPublishedVersion || bidbotStatus.version || config?.latest_client?.version || '1.0.4';
+  const hasUpgrade = Boolean(
+    bidbotStatus.reachable &&
+      bidbotStatus.version &&
+      latestPublishedVersion &&
+      isNewerVersion(bidbotStatus.version, latestPublishedVersion),
+  );
   const effectiveSaveDir =
     downloadDir ||
     bidbotStatus.download_dir ||
@@ -200,6 +210,15 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
           <span id="bvp-tools-helper" data-ok={helperOk ? '1' : undefined}>
             {helperStatusText}
           </span>
+          {hasUpgrade && (
+            <span
+              className="bvp-ukey-status-tag"
+              style={{ marginTop: 0, marginLeft: 6 }}
+              title={`本机当前版本 v${bidbotStatus.version}，点击右侧下载安装包覆盖升级`}
+            >
+              发现新版本 v{latestPublishedVersion}
+            </span>
+          )}
         </div>
 
         <div>
@@ -250,7 +269,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
             onClick={onInstallOrConfigureBidbot}
           >
             <ProtoIcon name="download" size={14} />
-            下载助手安装包
+            {hasUpgrade ? `下载新版安装包 v${latestPublishedVersion}` : '下载助手安装包'}
           </button>
         </div>
       </div>

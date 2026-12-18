@@ -125,8 +125,7 @@ export const BidbotGateModal: React.FC<BidbotGateModalProps> = ({
             {!isWaitingConfig && installerAvailable && (
               <a
                 href={installerUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+                download={`BidCopilot_Setup_${version}.exe`}
                 className="bv261-mini-btn"
                 style={{ textDecoration: 'none' }}
               >
