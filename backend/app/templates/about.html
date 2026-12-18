@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+
+{% block title %}关于 - 电网投标智能 Copilot{% endblock %}
+
+{% block content %}
+<div class="page-title-bar">
+    <div class="page-title-left">
+        <h1>关于本项目</h1>
+        <span class="page-title-count">电网投标智能 Copilot — 提升投标自动化与响应速度</span>
+    </div>
+</div>
+
+<div class="content-section">
+    <h3 class="section-heading">项目背景</h3>
+    <div class="section-body">电网（SGCC）供应商在投标过程中面临招标信息量大、检索效率低、手动下载标包繁琐以及技术规范书内容晦涩等痛点。本项目旨在构建一套集成“实时监控、自动抓取、智能解析、专家咨询”为一体的智能 Copilot 系统。</div>
+</div>
+
+<div class="content-section">
+    <h3 class="section-heading">业务目标</h3>
+    <div class="feature-list">
+        <div class="feature-item">
+            <h3>自动化轮巡</h3>
+            <p>替代人工不间断监控电网 ECP 平台公告，第一时间捕获招标信息</p>
+        </div>
+        <div class="feature-item">
+            <h3>流程闭环</h3>
+            <p>实现从匹配标包到自动购买、下载、解压、归档的全链路自动化</p>
+        </div>
+        <div class="feature-item">
+            <h3>智能减负</h3>
+            <p>利用 AI 深度解析技术参数，降低人工阅读标书的成本和错漏风险</p>
+        </div>
+        <div class="feature-item">
+            <h3>决策辅助</h3>
+            <p>通过 AI 专家系统提供针对性的投标建议，解决技术偏离等专业问题</p>
+        </div>
+    </div>
+</div>
+
+<div class="content-section">
+    <h3 class="section-heading">核心功能</h3>
+    <ul class="tech-list">
+        <li><strong>监控规则配置：</strong>多维度筛选（发布单位/关键词/品类），笛卡尔积算法自动生成并行监控规则</li>
+        <li><strong>自动化执行流：</strong>模拟 ECP 平台操作路径，登录→轮巡→购买→下载→解压→归档</li>
+        <li><strong>标书解压：</strong>上传 ZIP/RAR/7Z 压缩包，递归解压内嵌压缩文件，自动扫描 PDF/Word/PPT/Excel/WPS 文档并按企业隔离存档</li>
+        <li><strong>标书分析：</strong>基于 AI 大模型的 7 维度结构化提取（供货范围、商务评分、技术要求、资质要求、付款条款、服务要求、风险条款），实时进度推送，支持 Word/Excel 报告导出与单维度重新分析</li>
+        <li><strong>成果管理：</strong>实时控制台、机器人流式日志、卡片式标包管理</li>
+    </ul>
+</div>
+
+<div class="content-section">
+    <h3 class="section-heading">标书分析能力</h3>
+    <div class="feature-list">
+        <div class="feature-item">
+            <h3>多格式文档解析</h3>
+            <p>支持对 PDF、Word、Excel、PPT、WPS 及压缩包内嵌文档进行统一抽取与清洗，为后续分析提供稳定输入。</p>
+        </div>
+        <div class="feature-item">
+            <h3>7 维度结构化提取</h3>
+            <p>围绕供货范围、商务评分、技术要求、资质要求、付款条款、服务要求、风险条款进行结构化分析，减少人工通读工作量。</p>
+        </div>
+        <div class="feature-item">
+            <h3>过程可追踪</h3>
+            <p>分析任务支持进度展示、结果留痕、失败重试与成本统计，便于企业持续优化模型使用和分析流程。</p>
+        </div>
+        <div class="feature-item">
+            <h3>结果可复用</h3>
+            <p>分析结果可用于资质要求查看、投标匹配、报告导出和历史复盘，帮助团队沉淀可复用的投标知识资产。</p>
+        </div>
+    </div>
+</div>
+
+<!-- <div class="content-section">
+    <h3 class="section-heading">技术架构</h3>
+    <ul class="tech-list">
+        <li><strong>后端框架：</strong>Python Flask + SQLAlchemy</li>
+        <li><strong>数据库：</strong>SQLite</li>
+        <li><strong>AI 模型：</strong>Google Gemini (gemini-3-flash-preview)</li>
+        <li><strong>爬虫引擎：</strong>电网 ECP 2.0 平台接口对接</li>
+        <li><strong>安全性：</strong>凭据本地化加密存储，U-Key 环境检测</li>
+    </ul>
+</div> -->
+
+<div class="content-section">
+    <h3 class="section-heading">投标助手客户端下载</h3>
+    <div class="section-body">
+        {% if latest_client %}
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:16px;">
+            <div style="flex:1; min-width:240px;">
+                <div><strong>最新版本：</strong>v{{ latest_client.version }}</div>
+                <div><strong>文件大小：</strong>{{ '%.1f'|format(latest_client.file_size / 1048576) }} MB</div>
+                {% if latest_client.published_at %}
+                <div><strong>发布时间：</strong>{{ latest_client.published_at.strftime('%Y-%m-%d %H:%M') }}</div>
+                {% endif %}
+                {% if latest_client.release_notes %}
+                <div style="margin-top:8px;"><strong>更新说明：</strong>{{ latest_client.release_notes }}</div>
+                {% endif %}
+            </div>
+            <div>
+                <a href="{{ url_for('client_versions.api_download_version', version=latest_client.version) }}"
+                   class="btn btn-primary">&#11015; 下载客户端 v{{ latest_client.version }}</a>
+            </div>
+        </div>
+        {% else %}
+        <div class="text-secondary">暂无可下载的客户端版本，请联系管理员发布。</div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

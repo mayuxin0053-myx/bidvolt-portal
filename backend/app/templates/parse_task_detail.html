@@ -1,0 +1,337 @@
+{% extends "base.html" %}
+
+{% block title %}{{ task.original_name }} - 解析结果{% endblock %}
+
+{% block content %}
+<style>
+/* 未识别到内容的维度提示 */
+.tab-btn.tab-btn-empty { color: #9ca3af; }
+.tab-btn.tab-btn-empty .tab-empty-dot { display: inline-block; width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; background: #d1d5db; vertical-align: middle; }
+.empty-result-warning { padding: 40px 24px; text-align: center; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; }
+.empty-result-warning .empty-warning-icon { display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 50%; background: #fef3c7; color: #b45309; font-size: 24px; font-weight: bold; margin-bottom: 12px; }
+.empty-result-warning .empty-warning-title { font-size: 16px; font-weight: 600; color: #78350f; margin-bottom: 6px; }
+.empty-result-warning .empty-warning-hint { font-size: 13px; color: #92400e; line-height: 1.6; max-width: 480px; margin: 0 auto; }
+</style>
+<div class="page-header">
+    <div class="breadcrumb" title="{{ task.original_name }}">
+        <a href="{{ url_for('parse_tasks.task_list') }}">标书分析</a>
+        <span class="breadcrumb-sep">/</span>
+        <span class="breadcrumb-seg" title="项目名称">{{ project_name or task.original_name }}</span>
+        <span class="breadcrumb-sep">/</span>
+        <span class="breadcrumb-seg" title="分标名称">{{ lot_name or '-' }}</span>
+    </div>
+    <div class="header-actions">
+        <span class="status-badge status-{{ task.status }}" id="taskStatusBadge">{{ task.status_label }}</span>
+        {% if task.status == 'done' %}
+        <a href="{{ url_for('parse_tasks.export_word', task_id=task.id) }}" class="btn btn-sm btn-primary">导出 Word</a>
+        <a href="{{ url_for('parse_tasks.export_excel', task_id=task.id) }}" class="btn btn-sm btn-primary">导出 Excel</a>
+        {% endif %}
+        {% if not current_user.is_super_admin %}
+        <form action="{{ url_for('parse_tasks.delete_task', task_id=task.id) }}" method="post"
+              onsubmit="return confirm('确认删除此任务？')" style="display:inline">
+            <button type="submit" class="btn btn-sm btn-danger">删除</button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+<!-- 任务信息 -->
+<div class="task-info-bar">
+    <span>{{ (task.file_type or 'file') | upper }}</span>
+    <span>{{ (task.file_size / 1048576) | round(1) }} MB</span>
+    {% if task.total_pages > 0 and task.file_type == 'pdf' %}<span>{{ task.total_pages }} 页</span>{% endif %}
+    <span>{{ task.created_at.strftime('%Y-%m-%d %H:%M') if task.created_at else '-' }}</span>
+    {% if task.finished_at %}<span>完成于 {{ task.finished_at.strftime('%H:%M:%S') }}</span>{% endif %}
+    {% if task.source_unzip_task_id %}
+    <span>源于 <a href="{{ url_for('unzip.unzip_detail', task_id=task.source_unzip_task_id) }}">解压任务 #{{ task.source_unzip_task_id }}</a></span>
+    {% endif %}
+</div>
+
+<!-- 进度区域（解析中显示） -->
+{% if task.status in ['pending', 'extracting', 'parsing', 'analyzing'] %}
+<div class="progress-section" id="progressSection">
+    <div class="progress-bar progress-bar-lg">
+        <div class="progress-fill" id="progressFill" style="width: {{ task.progress_pct }}%"></div>
+    </div>
+    <div class="progress-info">
+        <span id="progressStep">{{ task.current_step or '等待处理...' }}</span>
+        <span id="progressPct">{{ task.progress_pct }}%</span>
+    </div>
+</div>
+{% endif %}
+
+<!-- 文档列表（压缩包/多文档时显示；解析中由 SSE documents 事件动态刷新） -->
+<div class="doc-list-section" id="docListSection"{% if documents | length <= 1 %} style="display:none;"{% endif %}>
+    <h3>包含文档 <span id="docListCount">({{ documents | length }})</span></h3>
+    <div class="doc-list" id="docList">
+        {% for doc in documents %}
+        <div class="doc-item" data-doc-id="{{ doc.id }}">
+            <span class="doc-type-badge">{{ (doc.doc_type or 'file') | upper }}</span>
+            <span class="doc-name">{{ doc.doc_name }}</span>
+            {% if doc.doc_type == 'pdf' and doc.page_count > 0 %}
+            <span class="doc-meta">{{ doc.page_count }} 页</span>
+            {% endif %}
+            <span class="status-dot status-dot-{{ doc.parse_status }}"></span>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+<!-- 解析结果（完成时显示） -->
+{% if task.status == 'done' %}
+
+{% if task.total_llm_calls > 0 %}
+<div class="token-stats-section">
+    <h3>Token 消耗统计</h3>
+    <div class="token-stats-grid">
+        <div class="token-stat-card">
+            <div class="stat-value">{{ task.total_llm_calls }}</div>
+            <div class="stat-label">LLM 调用次数</div>
+        </div>
+        <div class="token-stat-card">
+            <div class="stat-value">{{ "{:,}".format(task.total_prompt_tokens) }}</div>
+            <div class="stat-label">输入 Token</div>
+        </div>
+        <div class="token-stat-card">
+            <div class="stat-value">{{ "{:,}".format(task.total_completion_tokens) }}</div>
+            <div class="stat-label">输出 Token</div>
+        </div>
+        <div class="token-stat-card">
+            <div class="stat-value">¥{{ "%.4f"|format(task.estimated_cost or 0) }}</div>
+            <div class="stat-label">预估费用</div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<div class="results-section">
+    <div class="result-tabs">
+        {% for dim in dimensions %}
+        {% set is_empty = dim in results and results[dim].is_empty %}
+        <button class="tab-btn {% if loop.first %}active{% endif %}{% if is_empty %} tab-btn-empty{% endif %}"
+                data-tab="{{ dim }}"
+                onclick="switchTab('{{ dim }}')">
+            {{ dimension_labels[dim] }}{% if is_empty %}<span class="tab-empty-dot" title="未识别到相关内容"></span>{% endif %}
+        </button>
+        {% endfor %}
+    </div>
+
+    <div class="result-panels">
+        {% for dim in dimensions %}
+        <div class="tab-panel {% if loop.first %}active{% endif %}" id="panel-{{ dim }}">
+            {% if dim in results %}
+                {% if results[dim].is_empty %}
+                <div class="empty-result-warning">
+                    <div class="empty-warning-icon">!</div>
+                    <div class="empty-warning-title">未识别到相关内容</div>
+                    <div class="empty-warning-hint">本维度所需的章节（如投标人须知 / 评标办法 / 资格审查 / 废标条款等）在上传的标书包中未找到。请检查压缩包内是否包含完整的招标文件正文。</div>
+                </div>
+                {% else %}
+                <div class="result-content">
+                    {{ render_result(dim, results[dim].data) }}
+                </div>
+                {% if results[dim].source_doc %}
+                <div class="result-source">
+                    <span class="source-label">来源:</span>
+                    <div class="source-list">
+                        {% for doc_name in results[dim].source_doc.split(', ') %}
+                        <div class="source-item">
+                            <span class="source-index">{{ loop.index }}.</span>
+                            {{ doc_name }}
+                            {%- if task.file_type == 'pdf' and results[dim].source_pages %}
+                            <span class="source-pages">第 {{ results[dim].source_pages }} 页</span>
+                            {%- endif %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+                {% if results[dim].llm_calls > 0 %}
+                <div class="result-token-info">
+                    <span>LLM 调用: {{ results[dim].llm_calls }} 次</span>
+                    <span>输入: {{ "{:,}".format(results[dim].prompt_tokens) }}</span>
+                    <span>输出: {{ "{:,}".format(results[dim].completion_tokens) }}</span>
+                </div>
+                {% endif %}
+                {% endif %}
+            {% else %}
+            <div class="empty-result">该维度暂无解析结果</div>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+<!-- 错误信息 -->
+{% if task.status == 'error' %}
+<div class="error-section">
+    <h3>解析出错</h3>
+    <div class="error-detail">{{ task.error_msg }}</div>
+</div>
+{% endif %}
+
+<script>
+function switchTab(dim) {
+    document.querySelectorAll('.tab-btn').forEach(function(b) {
+        b.classList.toggle('active', b.getAttribute('data-tab') === dim);
+    });
+    document.querySelectorAll('.tab-panel').forEach(function(p) {
+        p.classList.toggle('active', p.id === 'panel-' + dim);
+    });
+}
+
+{% if task.status in ['pending', 'extracting', 'parsing', 'analyzing'] %}
+(function() {
+    var STREAM_URL = '{{ url_for("parse_tasks.task_stream", task_id=task.id) }}';
+    var es = new EventSource(STREAM_URL);
+    var progressFill = document.getElementById('progressFill');
+    var progressStep = document.getElementById('progressStep');
+    var progressPct  = document.getElementById('progressPct');
+
+    es.addEventListener('progress', function(e) {
+        try {
+            var d = JSON.parse(e.data);
+            if (progressFill) progressFill.style.width = (d.pct || 0) + '%';
+            if (progressStep) progressStep.textContent = d.msg || '';
+            if (progressPct)  progressPct.textContent  = (d.pct || 0) + '%';
+        } catch(e) {}
+    });
+    es.addEventListener('documents', function(e) {
+        try {
+            var d = JSON.parse(e.data);
+            renderDocList(d.docs || []);
+        } catch(err) {}
+    });
+    function renderDocList(docs) {
+        var section = document.getElementById('docListSection');
+        var list    = document.getElementById('docList');
+        var countEl = document.getElementById('docListCount');
+        if (!section || !list) return;
+        if (!docs || docs.length <= 1) {
+            section.style.display = 'none';
+            return;
+        }
+        section.style.display = '';
+        if (countEl) countEl.textContent = '(' + docs.length + ')';
+        list.innerHTML = docs.map(function(d) {
+            var badge = (d.doc_type || 'file').toUpperCase();
+            var meta = (d.doc_type === 'pdf' && d.page_count > 0)
+                ? '<span class="doc-meta">' + d.page_count + ' 页</span>' : '';
+            return '<div class="doc-item" data-doc-id="' + d.id + '">'
+                 + '<span class="doc-type-badge">' + badge + '</span>'
+                 + '<span class="doc-name">' + _escHtml(d.doc_name) + '</span>' + meta
+                 + '<span class="status-dot status-dot-' + (d.parse_status || '') + '"></span></div>';
+        }).join('');
+    }
+    function _escHtml(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
+            return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+        });
+    }
+    es.addEventListener('done', function() {
+        es.close();
+        setTimeout(function() { window.location.reload(); }, 500);
+    });
+    es.addEventListener('error', function(e) {
+        try {
+            var d = JSON.parse(e.data);
+            var badge = document.getElementById('taskStatusBadge');
+            if (badge) {
+                badge.className = 'status-badge status-error';
+                badge.textContent = '出错';
+            }
+            if (progressStep) progressStep.textContent = d.msg || '出错';
+            es.close();
+            setTimeout(function() { window.location.reload(); }, 1000);
+        } catch(err) {
+            // 网络中断：浏览器会自动重连，忽略
+        }
+    });
+})();
+{% endif %}
+</script>
+{% endblock %}
+
+{# ============================================================ #}
+{# 结果渲染宏（与 bid-parsing 原实现保持一致） #}
+{# ============================================================ #}
+
+{%- set SUMMARY_KEYS = ['整体风险评估','废标风险总结','整体评估','风险总结','综合评估'] -%}
+{%- set RISK_KEYS    = ['付款风险','责任风险','履约风险','废标风险条款','扮分风险条款'] -%}
+{% macro render_result(dim, data) %}
+{% if data is mapping %}
+<div class="kv-grid">
+    {% for key, value in data.items() %}
+    <div class="kv-row{% if key in SUMMARY_KEYS %} kv-row-summary{% elif value is mapping %} kv-row-section{% endif %}">
+        <div class="kv-key">{{ key }}</div>
+        <div class="kv-value">
+            {% if value is mapping %}
+                {{ render_result(dim, value) }}
+            {% elif value is sequence and value is not string %}
+                {% if value and value[0] is mapping %}
+                    <table class="result-table">
+                        <thead>
+                            <tr>
+                                {% for col in value[0].keys() %}
+                                <th>{{ col }}</th>
+                                {% endfor %}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in value %}
+                            {%- set ns = namespace(rclass='') -%}{%- for col in row.values() -%}{%- if col in ['高','高风险'] and not ns.rclass -%}{%- set ns.rclass = 'row-risk-high' -%}{%- elif col in ['中','中风险'] and not ns.rclass -%}{%- set ns.rclass = 'row-risk-mid' -%}{%- elif col in ['低','低风险'] and not ns.rclass -%}{%- set ns.rclass = 'row-risk-low' -%}{%- endif -%}{%- endfor -%}
+                            <tr class="{{ ns.rclass }}">
+                                {% for col in row.values() %}
+                                <td>
+                                    {%- if col is none -%}
+                                        -
+                                    {%- elif col in ['高','高风险'] -%}
+                                        <span class="risk-high">{{ col }}</span>
+                                    {%- elif col in ['中','中风险'] -%}
+                                        <span class="risk-mid">{{ col }}</span>
+                                    {%- elif col in ['低','低风险'] -%}
+                                        <span class="risk-low">{{ col }}</span>
+                                    {%- elif col is mapping -%}
+                                        {% for k, v in col.items() %}<span><b>{{ k }}</b>: {{ v if v is not none else '-' }}</span> {% endfor %}
+                                    {%- elif col is sequence and col is not string -%}
+                                        {% if col and col[0] is mapping %}
+                                            <ul class="result-list">{% for item in col %}<li>{% for k, v in item.items() %}{% if v is not none %}<b>{{ k }}</b>: {{ v }}; {% endif %}{% endfor %}</li>{% endfor %}</ul>
+                                        {% else %}
+                                            <ul class="result-list">{% for item in col %}<li>{{ item }}</li>{% endfor %}</ul>
+                                        {% endif %}
+                                    {%- else -%}
+                                        {{ col }}
+                                    {%- endif -%}
+                                </td>
+                                {% endfor %}
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                {% else %}
+                    <ul class="result-list{% if key in RISK_KEYS %} risk-list{% endif %}">
+                        {% for item in value %}
+                        <li>{{ item }}</li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
+            {% elif value is none %}
+                <span class="text-muted">-</span>
+            {% elif value == true %}
+                <span class="badge-yes">是</span>
+            {% elif value == false %}
+                <span class="badge-no">否</span>
+            {% else %}
+                {{ value }}
+            {% endif %}
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% elif data is string %}
+<pre class="raw-text">{{ data }}</pre>
+{% else %}
+<pre class="raw-text">{{ data | tojson(indent=2) }}</pre>
+{% endif %}
+{% endmacro %}

@@ -1,0 +1,338 @@
+{% extends "base.html" %}
+
+{% block title %}标书解压 - 电网投标智能 Copilot{% endblock %}
+
+{% block content %}
+<!-- 上传区域（super_admin 不显示） -->
+{% if not current_user.is_super_admin %}
+<div class="filter-bar filter-sticky">
+    <div class="notice-filter-form">
+        <div class="filter-group">
+            <div class="file-input-wrapper">
+                <input type="file" id="unzipFile" accept=".zip,.rar,.7z,.tar,.gz,.tgz" onchange="handleFileSelect(this)">
+                <label for="unzipFile" class="file-input-label">📂 选择压缩包</label>
+            </div>
+        </div>
+        <div class="filter-group filter-keyword">
+            <div class="file-display" id="fileDisplay">未选择文件</div>
+        </div>
+        <div class="filter-group filter-actions">
+            <button type="button" id="uploadBtn" class="btn btn-primary btn-sm" onclick="startUpload()" disabled>上传并解压</button>
+        </div>
+    </div>
+    <!-- 上传进度 -->
+    <div id="uploadProgress" class="upload-progress-bar" style="display:none;">
+        <div class="progress-info">
+            <span id="progressText">上传中...</span>
+            <span id="progressPercent">0%</span>
+        </div>
+        <div class="progress-track">
+            <div id="progressFill" class="progress-fill"></div>
+        </div>
+    </div>
+</div>
+{% else %}
+<!-- super_admin 企业筛选 -->
+<div class="page-title-bar" style="margin-bottom:0;">
+    <div class="page-title-left">
+        <h1>标书解压</h1>
+    </div>
+    <span class="info-hint">ℹ 系统管理员为只读模式，如需操作请切换至企业帐号</span>
+    <select id="entFilter" class="form-select" style="width:auto;min-width:140px;">
+        <option value="">全部企业</option>
+        {% for ent in enterprises %}
+        <option value="{{ ent.id }}">{{ ent.name }}</option>
+        {% endfor %}
+    </select>
+    <button type="button" class="btn btn-secondary btn-sm" onclick="loadTasks()">查询</button>
+</div>
+{% endif %}
+
+<!-- 任务列表 -->
+<div class="content-section no-padding">
+    <table class="data-table" id="taskTable">
+        <thead>
+            <tr>
+                <th style="width:160px;">上传时间</th>
+                <th>文件名称</th>
+                <th style="width:100px;">文件大小</th>
+                <th style="width:80px;">文件数</th>
+                <th style="width:90px;">状态</th>
+                <th style="width:120px;">操作</th>
+            </tr>
+        </thead>
+        <tbody id="taskBody"></tbody>
+    </table>
+    <div id="noTasks" class="empty-state" style="display:none;">📭 暂无任务，请上传压缩包</div>
+</div>
+
+<script>
+(function() {
+    var UPLOAD_API = '{{ url_for("unzip.api_unzip_upload") }}';
+    var UPLOAD_INIT_API = '{{ url_for("unzip.api_unzip_upload_init") }}';
+    var UPLOAD_CHUNK_API = '{{ url_for("unzip.api_unzip_upload_chunk") }}';
+    var UPLOAD_COMPLETE_API = '{{ url_for("unzip.api_unzip_upload_complete") }}';
+    var TASKS_API = '{{ url_for("unzip.api_unzip_tasks") }}';
+
+    // 分片上传阈值与分片大小（与服务端、桌面客户端保持一致）
+    var CHUNKED_THRESHOLD = 50 * 1024 * 1024;   // 50 MB
+    var CHUNK_SIZE        = 5 * 1024 * 1024;    // 5 MB
+
+    var selectedFile = null;
+    var refreshTimer = null;
+
+    window.handleFileSelect = function(input) {
+        var btn = document.getElementById('uploadBtn');
+        var display = document.getElementById('fileDisplay');
+        if (input.files.length > 0) {
+            selectedFile = input.files[0];
+            display.textContent = selectedFile.name + ' (' + formatSize(selectedFile.size) + ')';
+            display.classList.add('has-file');
+            btn.disabled = false;
+        } else {
+            selectedFile = null;
+            display.textContent = '未选择文件';
+            display.classList.remove('has-file');
+            btn.disabled = true;
+        }
+    };
+
+    window.startUpload = function() {
+        if (!selectedFile) return;
+        var btn = document.getElementById('uploadBtn');
+        var progress = document.getElementById('uploadProgress');
+
+        btn.disabled = true;
+        btn.textContent = '上传中...';
+        progress.style.display = 'block';
+
+        var onDone = function(ok, errMsg) {
+            progress.style.display = 'none';
+            document.getElementById('progressFill').style.width = '0%';
+            btn.textContent = '上传并解压';
+            selectedFile = null;
+            document.getElementById('unzipFile').value = '';
+            document.getElementById('fileDisplay').textContent = '未选择文件';
+            document.getElementById('fileDisplay').classList.remove('has-file');
+            if (ok) {
+                loadTasks();
+                startAutoRefresh();
+            } else {
+                alert(errMsg || '上传失败');
+                btn.disabled = false;
+            }
+        };
+
+        // 根据文件大小选择上传方式
+        if (selectedFile.size > CHUNKED_THRESHOLD) {
+            chunkedUpload(selectedFile).then(function() {
+                onDone(true);
+            }).catch(function(err) {
+                onDone(false, (err && err.message) || '上传失败');
+            });
+        } else {
+            singleUpload(selectedFile, onDone);
+        }
+    };
+
+    // 单次上传（小文件）
+    function singleUpload(file, onDone) {
+        var formData = new FormData();
+        formData.append('file', file);
+        var xhr = new XMLHttpRequest();
+        xhr.upload.addEventListener('progress', function(e) {
+            if (e.lengthComputable) {
+                updateProgress(e.loaded / e.total, e.loaded < e.total ? '上传中...' : '正在解压...');
+            }
+        });
+        xhr.addEventListener('load', function() {
+            if (xhr.status === 200) {
+                onDone(true);
+            } else {
+                var msg = '上传失败';
+                try { msg = JSON.parse(xhr.responseText).error || msg; } catch(e) {}
+                onDone(false, msg);
+            }
+        });
+        xhr.addEventListener('error', function() { onDone(false, '网络错误'); });
+        xhr.open('POST', UPLOAD_API);
+        xhr.send(formData);
+    }
+
+    // 分片上传（大文件）
+    async function chunkedUpload(file) {
+        var totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+
+        // 1. 初始化上传会话（不带 file_md5，浏览器端不算 MD5）
+        updateProgress(0, '初始化...');
+        var initResp = await fetch(UPLOAD_INIT_API, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                filename: file.name,
+                file_size: file.size,
+                total_chunks: totalChunks,
+                file_md5: ''
+            })
+        });
+        if (!initResp.ok) {
+            throw new Error((await safeJson(initResp)).error || '初始化失败');
+        }
+        var uploadId = (await initResp.json()).upload_id;
+
+        // 2. 串行上传每一个分片
+        var startTime = Date.now();
+        for (var i = 0; i < totalChunks; i++) {
+            var start = i * CHUNK_SIZE;
+            var end = Math.min(start + CHUNK_SIZE, file.size);
+            var chunkBlob = file.slice(start, end);
+
+            var fd = new FormData();
+            fd.append('upload_id', uploadId);
+            fd.append('chunk_index', String(i));
+            fd.append('chunk', chunkBlob);
+
+            var chunkResp = await fetch(UPLOAD_CHUNK_API, {
+                method: 'POST',
+                body: fd
+            });
+            if (!chunkResp.ok) {
+                throw new Error((await safeJson(chunkResp)).error || ('分片 ' + i + ' 上传失败'));
+            }
+
+            // 进度 + 速度显示（预留最后 5% 给 complete 阶段）
+            var uploaded = end;
+            var elapsed = Math.max((Date.now() - startTime) / 1000, 0.1);
+            var speedMB = (uploaded / elapsed / 1024 / 1024).toFixed(1);
+            var pct = uploaded / file.size * 0.95;
+            updateProgress(
+                pct,
+                '上传分片 ' + (i + 1) + '/' + totalChunks + '（' + speedMB + ' MB/s）'
+            );
+        }
+
+        // 3. 触发合并 + 建任务
+        updateProgress(0.97, '合并文件...');
+        var doneResp = await fetch(UPLOAD_COMPLETE_API, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ upload_id: uploadId })
+        });
+        if (!doneResp.ok) {
+            throw new Error((await safeJson(doneResp)).error || '合并失败');
+        }
+        updateProgress(1.0, '正在解压...');
+    }
+
+    function updateProgress(ratio, text) {
+        var pct = Math.round(Math.max(0, Math.min(ratio, 1)) * 100);
+        document.getElementById('progressFill').style.width = pct + '%';
+        document.getElementById('progressPercent').textContent = pct + '%';
+        document.getElementById('progressText').textContent = text || '处理中...';
+    }
+
+    async function safeJson(resp) {
+        try { return await resp.json(); }
+        catch (e) { return {}; }
+    }
+
+    function formatSize(bytes) {
+        if (!bytes) return '0 B';
+        var units = ['B', 'KB', 'MB', 'GB'];
+        var i = 0;
+        while (bytes >= 1024 && i < units.length - 1) { bytes /= 1024; i++; }
+        return bytes.toFixed(1) + ' ' + units[i];
+    }
+
+    function loadTasks() {
+        var url = TASKS_API;
+        var entSel = document.getElementById('entFilter');
+        if (entSel && entSel.value) url += '?enterprise_id=' + entSel.value;
+        fetch(url)
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                var tbody = document.getElementById('taskBody');
+                var noTasks = document.getElementById('noTasks');
+                tbody.innerHTML = '';
+                if (!data.tasks || data.tasks.length === 0) {
+                    noTasks.style.display = 'block';
+                    stopAutoRefresh();
+                    return;
+                }
+                noTasks.style.display = 'none';
+                var hasProcessing = false;
+                var IS_SUPER_ADMIN = {{ 'true' if current_user.is_super_admin else 'false' }};
+                data.tasks.forEach(function(t) {
+                    if (t.status === 'processing') hasProcessing = true;
+                    var statusCls = 'unzip-status-' + t.status;
+                    var tr = document.createElement('tr');
+                    var filenameHtml = t.status === 'completed'
+                        ? '<a href="/unzip/' + t.id + '?from=/unzip" class="unzip-filename-link">' + escHtml(t.original_filename) + '</a>'
+                        : '<span class="unzip-filename">' + escHtml(t.original_filename) + '</span>';
+                    /* 操作列图标按钮 */
+                    var _svg = {
+                        eye: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
+                        download: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+                        package: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 9.4l-9-5.19"/><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',
+                        trash: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>'
+                    };
+                    var actBtns = [];
+                    if (t.status === 'completed') {
+                        actBtns.push('<a class="act-icon" href="/unzip/' + t.id + '?from=/unzip" title="查看">' + _svg.eye + '</a>');
+                        actBtns.push('<a class="act-icon" href="/api/unzip/tasks/' + t.id + '/download_all" title="下载解压后文件" download>' + _svg.package + '</a>');
+                        actBtns.push('<a class="act-icon" href="/api/unzip/tasks/' + t.id + '/download_archive" title="下载原始压缩包" download>' + _svg.download + '</a>');
+                    }
+                    if (!IS_SUPER_ADMIN) {
+                        actBtns.push('<button class="act-icon act-icon-danger" onclick="deleteTask(' + t.id + ')" title="删除">' + _svg.trash + '</button>');
+                    }
+                    var actHtml = actBtns.length > 0 ? '<div class="act-icon-group">' + actBtns.join('') + '</div>' : '<span class="text-secondary">-</span>';
+                    tr.innerHTML =
+                        '<td class="text-secondary" style="white-space:nowrap;">' + t.upload_time + '</td>' +
+                        '<td>' + filenameHtml + '</td>' +
+                        '<td class="text-secondary" style="white-space:nowrap;">' + t.archive_size + '</td>' +
+                        '<td class="text-secondary" style="white-space:nowrap;">' + t.file_count + '</td>' +
+                        '<td style="white-space:nowrap;"><span class="unzip-status ' + statusCls + '">' + t.status_text + '</span></td>' +
+                        '<td style="white-space:nowrap;">' + actHtml + '</td>';
+                    tbody.appendChild(tr);
+                });
+                if (hasProcessing) startAutoRefresh();
+                else stopAutoRefresh();
+            });
+    }
+
+    function startAutoRefresh() {
+        if (refreshTimer) return;
+        refreshTimer = setInterval(loadTasks, 2000);
+    }
+
+    function stopAutoRefresh() {
+        if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+    }
+
+    function escHtml(s) {
+        var d = document.createElement('div');
+        d.appendChild(document.createTextNode(s));
+        return d.innerHTML;
+    }
+
+    window.deleteTask = function(taskId) {
+        if (!confirm('确定删除该任务及其所有文件？')) return;
+        fetch('/api/unzip/tasks/' + taskId, { method: 'DELETE' })
+            .then(function(r) { return r.json(); })
+            .then(function() { loadTasks(); });
+    };
+
+    // 标签页从后台切回前台时刷新一次（便于感知其他用户/标签页新增任务）
+    document.addEventListener('visibilitychange', function() {
+        if (document.visibilityState === 'visible') loadTasks();
+    });
+
+    // super_admin 切换企业筛选时刷新（替代"查询"按钮）
+    var entSelInit = document.getElementById('entFilter');
+    if (entSelInit) entSelInit.addEventListener('change', loadTasks);
+
+    // 初始加载
+    loadTasks();
+})();
+</script>
+{% endblock %}

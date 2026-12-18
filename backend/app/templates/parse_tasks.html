@@ -1,0 +1,403 @@
+{% extends "base.html" %}
+
+{% block title %}标书分析 - 投标智能 Copilot{% endblock %}
+
+{% block content %}
+<style>
+/* 卡片内分标名称行样式 */
+.task-subname { font-size: 13px; color: #6b7280; margin-top: 4px; margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.task-subname .filename-label { color: #9ca3af; }
+/* 「资料不齐」警示 tag */
+.task-meta-tag.task-meta-warn { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+</style>
+<div class="page-header">
+    <h2>标书分析</h2>
+    {% if not current_user.is_super_admin %}
+    <div class="upload-form">
+        <input type="file" id="uploadFile"
+               accept=".pdf,.docx,.doc,.pptx,.ppt,.xlsx,.xls,.wps,.et,.dps,.zip,.rar,.7z"
+               onchange="handleFileSelect(this)" hidden>
+        <span class="upload-hint" id="fileDisplay">支持 PDF、Word、PPT、Excel、WPS 及 ZIP/RAR/7Z 压缩包</span>
+        <button id="uploadBtn" class="btn btn-primary btn-sm" onclick="document.getElementById('uploadFile').click()">上传并解析</button>
+    </div>
+    {% else %}
+    <div class="header-actions">
+        <span class="info-hint">ℹ 系统管理员为只读模式，如需操作请切换至企业帐号</span>
+        <select id="entFilter" class="form-select" style="width:auto;min-width:140px;" onchange="onEntFilterChange()">
+            <option value="">全部企业</option>
+            {% for ent in enterprises %}
+            <option value="{{ ent.id }}" {% if selected_ent_id == ent.id %}selected{% endif %}>{{ ent.name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    {% endif %}
+</div>
+
+{% if not current_user.is_super_admin %}
+<!-- 上传进度 -->
+<div id="uploadProgress" class="upload-progress" style="display:none;">
+    <div class="upload-progress-header">
+        <span id="progressText" class="upload-progress-label">上传中...</span>
+        <span id="progressPercent" class="upload-progress-pct">0%</span>
+    </div>
+    <div class="progress-bar progress-bar-lg">
+        <div id="progressFill" class="progress-fill" style="width:0%;"></div>
+    </div>
+</div>
+{% endif %}
+
+{% if not current_user.is_super_admin %}
+<script>
+(function() {
+    var UPLOAD_URL        = '{{ url_for("parse_tasks.upload") }}';
+    var INIT_URL          = '{{ url_for("parse_tasks.api_parse_upload_init") }}';
+    var CHUNK_URL         = '{{ url_for("parse_tasks.api_parse_upload_chunk") }}';
+    var COMPLETE_URL      = '{{ url_for("parse_tasks.api_parse_upload_complete") }}';
+    var ABORT_URL         = '{{ url_for("parse_tasks.api_parse_upload_abort") }}';
+    var CHUNK_SIZE        = 5 * 1024 * 1024;       // 5 MB
+    var CHUNK_THRESHOLD   = 50 * 1024 * 1024;      // > 50MB 自动分片
+    var selectedFile      = null;
+
+    window.handleFileSelect = function(input) {
+        var display = document.getElementById('fileDisplay');
+        if (input.files.length > 0) {
+            selectedFile = input.files[0];
+            display.textContent = selectedFile.name + ' (' + fmtSize(selectedFile.size) + ')';
+            startUpload();
+        }
+    };
+
+    window.startUpload = function() {
+        if (!selectedFile) return;
+        setUI(false, '上传中...');
+        showProgress(true);
+        var p = selectedFile.size <= CHUNK_THRESHOLD
+            ? uploadSingle(selectedFile)
+            : uploadChunked(selectedFile);
+        p.then(function(taskId) {
+            window.location.href = '/parse/' + taskId;
+        }).catch(function(err) {
+            alert('上传失败: ' + err.message);
+            showProgress(false);
+            setUI(true, '上传并解析');
+        });
+    };
+
+    /* ---- 单次上传 ---- */
+    function uploadSingle(file) {
+        return new Promise(function(resolve, reject) {
+            var fd = new FormData();
+            fd.append('file', file);
+            var xhr = new XMLHttpRequest();
+            xhr.upload.addEventListener('progress', function(e) {
+                if (e.lengthComputable)
+                    setProgress(Math.round(e.loaded / e.total * 100), '上传中...');
+            });
+            xhr.addEventListener('load', function() {
+                try {
+                    var r = JSON.parse(xhr.responseText);
+                    if (r.task_id) resolve(r.task_id);
+                    else reject(new Error(r.error || '上传失败'));
+                } catch(e) { reject(new Error('上传失败')); }
+            });
+            xhr.addEventListener('error', function() { reject(new Error('网络错误')); });
+            xhr.open('POST', UPLOAD_URL);
+            xhr.send(fd);
+        });
+    }
+
+    /* ---- 分片上传（接入 chunked_uploader 标准 API）---- */
+    function uploadChunked(file) {
+        var totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+        var uploadId = null;
+
+        return fetch(INIT_URL, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            credentials: 'same-origin',
+            body: JSON.stringify({
+                filename: file.name,
+                file_size: file.size,
+                total_chunks: totalChunks,
+                file_md5: ''  // 浏览器端不算 MD5
+            })
+        }).then(function(r) { return r.json(); }).then(function(d) {
+            if (!d.success) throw new Error(d.error || '初始化失败');
+            uploadId = d.upload_id;
+            var chain = Promise.resolve();
+            for (var i = 0; i < totalChunks; i++) {
+                (function(idx) {
+                    chain = chain.then(function() {
+                        return uploadOneChunk(file, uploadId, idx, totalChunks);
+                    });
+                })(i);
+            }
+            return chain;
+        }).then(function() {
+            setProgress(100, '合并分片...');
+            return fetch(COMPLETE_URL, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                credentials: 'same-origin',
+                body: JSON.stringify({upload_id: uploadId})
+            }).then(function(r) { return r.json(); }).then(function(d) {
+                if (d.task_id) return d.task_id;
+                throw new Error(d.error || '合并失败');
+            });
+        }).catch(function(err) {
+            // 失败时主动中止
+            if (uploadId) {
+                fetch(ABORT_URL, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    credentials: 'same-origin',
+                    body: JSON.stringify({upload_id: uploadId})
+                }).catch(function() {});
+            }
+            throw err;
+        });
+    }
+
+    function uploadOneChunk(file, uploadId, idx, total) {
+        return new Promise(function(resolve, reject) {
+            var start = idx * CHUNK_SIZE;
+            var end   = Math.min(start + CHUNK_SIZE, file.size);
+            var fd    = new FormData();
+            fd.append('upload_id',    uploadId);
+            fd.append('chunk_index',  idx);
+            fd.append('chunk',        file.slice(start, end));
+            var xhr = new XMLHttpRequest();
+            xhr.upload.addEventListener('progress', function(e) {
+                if (e.lengthComputable) {
+                    var overall = Math.round((idx + e.loaded / e.total) / total * 95);
+                    setProgress(overall, '上传分片 ' + (idx+1) + '/' + total);
+                }
+            });
+            xhr.addEventListener('load', function() {
+                try {
+                    var r = JSON.parse(xhr.responseText);
+                    if (r.success) resolve();
+                    else reject(new Error(r.error || '分片上传失败'));
+                } catch(e) { reject(new Error('分片上传失败')); }
+            });
+            xhr.addEventListener('error', function() { reject(new Error('网络错误')); });
+            xhr.open('POST', CHUNK_URL);
+            xhr.send(fd);
+        });
+    }
+
+    /* ---- 工具函数 ---- */
+    function setUI(enabled, text) {
+        var btn = document.getElementById('uploadBtn');
+        btn.disabled = !enabled;
+        btn.textContent = text;
+        if (enabled) btn.onclick = function() { document.getElementById('uploadFile').click(); };
+    }
+    function showProgress(show) {
+        document.getElementById('uploadProgress').style.display = show ? 'block' : 'none';
+        if (!show) setProgress(0, '');
+    }
+    function setProgress(pct, text) {
+        document.getElementById('progressFill').style.width    = pct + '%';
+        document.getElementById('progressPercent').textContent = pct + '%';
+        if (text) document.getElementById('progressText').textContent = text;
+    }
+    function fmtSize(b) {
+        var u = ['B','KB','MB','GB'], i = 0;
+        while (b >= 1024 && i < u.length-1) { b /= 1024; i++; }
+        return b.toFixed(1) + ' ' + u[i];
+    }
+})();
+</script>
+{% endif %}
+
+{% if current_user.is_super_admin %}
+<script>
+/* super_admin 企业筛选下拉：切换时刷新整页（服务端重渲染卡片列表） */
+window.onEntFilterChange = function() {
+    var sel = document.getElementById('entFilter');
+    var base = '{{ url_for("parse_tasks.task_list") }}';
+    if (sel && sel.value) window.location.href = base + '?enterprise_id=' + encodeURIComponent(sel.value);
+    else window.location.href = base;
+};
+</script>
+{% endif %}
+
+{% if tasks %}
+<div class="task-grid">
+    {% for task in tasks %}
+    {% set d = derived.get(task.id, {'project_name': '', 'lot_name': ''}) %}
+    <a id="task-{{ task.id }}" data-status="{{ task.status }}"
+       href="{{ url_for('parse_tasks.task_detail', task_id=task.id) }}" class="task-card">
+        <div class="task-card-header">
+            <span class="file-type-badge badge-{{ task.file_type }}">{{ (task.file_type or 'file') | upper }}</span>
+            <span class="status-badge status-{{ task.status }}" data-role="status">{{ task.status_label }}</span>
+        </div>
+        <div class="task-card-body">
+            <h3 class="task-filename" title="{{ task.original_name }}">
+                <span class="filename-label">项目：</span><span data-role="project-name">{{ d.project_name or task.original_name }}</span>
+            </h3>
+            <div class="task-subname" title="压缩包内第一层目录的首段">
+                <span class="filename-label">分标：</span><span data-role="lot-name">{{ d.lot_name or '-' }}</span>
+            </div>
+            <div class="task-meta">
+                <span>{{ (task.file_size / 1048576) | round(1) }} MB</span>
+                <span>{{ task.created_at.strftime('%m-%d %H:%M') if task.created_at else '-' }}</span>
+                {% set doc_count = task.documents.count() %}
+                {% if doc_count > 0 %}
+                <span>{{ doc_count }} 个文件</span>
+                {% endif %}
+                {% if task.source_unzip_task_id %}
+                <span class="task-meta-tag" title="源于解压任务 #{{ task.source_unzip_task_id }}">来自解压 #{{ task.source_unzip_task_id }}</span>
+                {% endif %}
+                {% set fc = filled.get(task.id) if filled is defined else none %}
+                {% if task.status == 'done' and fc is not none and fc < 4 %}
+                <span class="task-meta-tag task-meta-warn" data-role="filled-warn"
+                      title="7 个维度中仅识别出 {{ fc }} 个，标书包可能缺少招标正文文件">资料不齐 {{ fc }}/7</span>
+                {% endif %}
+            </div>
+        </div>
+        <div class="task-card-progress" data-role="progress"
+             style="{% if task.status not in ['extracting', 'parsing', 'analyzing'] %}display:none;{% endif %}">
+            <div class="progress-bar">
+                <div class="progress-fill" data-role="progress-fill" style="width: {{ task.progress_pct }}%"></div>
+            </div>
+            <span class="progress-text" data-role="progress-text">{{ task.current_step }} {{ task.progress_pct }}%</span>
+        </div>
+        <div class="task-card-error" data-role="error"
+             style="{% if task.status != 'error' %}display:none;{% endif %}">{{ task.error_msg or '' }}</div>
+    </a>
+    {% endfor %}
+</div>
+{% else %}
+<div class="empty-state">
+    <div class="empty-icon">📄</div>
+    <p>暂无解析任务，上传招标文件开始解析</p>
+</div>
+{% endif %}
+
+<script>
+(function() {
+    var IN_PROGRESS = ['pending', 'extracting', 'parsing', 'analyzing'];
+    var LIST_API = '{{ url_for("parse_tasks.task_list_json") }}';
+    /* super_admin 轮询时保留当前企业筛选（从 URL query 里读） */
+    var _entParam = new URLSearchParams(window.location.search).get('enterprise_id');
+    if (_entParam) LIST_API += '?enterprise_id=' + encodeURIComponent(_entParam);
+    var refreshTimer = null;
+
+    function hasInProgress() {
+        var cards = document.querySelectorAll('.task-card[data-status]');
+        for (var i = 0; i < cards.length; i++) {
+            if (IN_PROGRESS.indexOf(cards[i].getAttribute('data-status')) !== -1) return true;
+        }
+        return false;
+    }
+
+    function updateCard(card, t) {
+        if (card.getAttribute('data-status') !== t.status) {
+            card.setAttribute('data-status', t.status);
+            var badge = card.querySelector('[data-role="status"]');
+            if (badge) {
+                badge.className = 'status-badge status-' + t.status;
+                badge.textContent = t.status_label;
+            }
+        }
+        // 分标名称在 extracting 阶段可能为空，解压完成后轮询会拿到值
+        var projEl = card.querySelector('[data-role="project-name"]');
+        if (projEl && t.project_name) projEl.textContent = t.project_name;
+        var lotEl = card.querySelector('[data-role="lot-name"]');
+        if (lotEl) lotEl.textContent = t.lot_name || '-';
+        // 「资料不齐」警示：done 且 filled_count < 4 才挂标
+        if (t.status === 'done' && typeof t.filled_count === 'number') {
+            var meta = card.querySelector('.task-meta');
+            var warn = meta && meta.querySelector('[data-role="filled-warn"]');
+            if (t.filled_count < 4) {
+                if (!warn && meta) {
+                    warn = document.createElement('span');
+                    warn.className = 'task-meta-tag task-meta-warn';
+                    warn.setAttribute('data-role', 'filled-warn');
+                    meta.appendChild(warn);
+                }
+                if (warn) {
+                    warn.title = '7 个维度中仅识别出 ' + t.filled_count + ' 个，标书包可能缺少招标正文文件';
+                    warn.textContent = '资料不齐 ' + t.filled_count + '/7';
+                }
+            } else if (warn) {
+                warn.remove();
+            }
+        }
+        var progress = card.querySelector('[data-role="progress"]');
+        if (progress) {
+            var showProgress = ['extracting', 'parsing', 'analyzing'].indexOf(t.status) !== -1;
+            progress.style.display = showProgress ? '' : 'none';
+            if (showProgress) {
+                var fill = progress.querySelector('[data-role="progress-fill"]');
+                var text = progress.querySelector('[data-role="progress-text"]');
+                var pct = t.progress_pct || 0;
+                if (fill) fill.style.width = pct + '%';
+                if (text) text.textContent = (t.current_step || '') + ' ' + pct + '%';
+            }
+        }
+        var errorBox = card.querySelector('[data-role="error"]');
+        if (errorBox) {
+            if (t.status === 'error') {
+                errorBox.style.display = '';
+                errorBox.textContent = t.error_msg || '';
+            } else {
+                errorBox.style.display = 'none';
+            }
+        }
+    }
+
+    function loadTasks() {
+        fetch(LIST_API, { credentials: 'same-origin' })
+            .then(function(r) { return r.ok ? r.json() : null; })
+            .then(function(data) {
+                if (!data) return;
+                var tasks = data.tasks || [];
+                var existing = {};
+                document.querySelectorAll('.task-card[data-status]').forEach(function(c) {
+                    existing[c.id] = c;
+                });
+                var jsonIds = {};
+                var structureChanged = false;
+                tasks.forEach(function(t) {
+                    var k = 'task-' + t.id;
+                    jsonIds[k] = true;
+                    if (!existing[k]) structureChanged = true;
+                });
+                for (var k in existing) {
+                    if (!jsonIds[k]) structureChanged = true;
+                }
+                if (!document.querySelector('.task-grid') && tasks.length > 0) {
+                    structureChanged = true;
+                }
+                if (structureChanged) {
+                    window.location.reload();
+                    return;
+                }
+                tasks.forEach(function(t) {
+                    var card = existing['task-' + t.id];
+                    if (card) updateCard(card, t);
+                });
+                if (hasInProgress()) startAutoRefresh();
+                else stopAutoRefresh();
+            })
+            .catch(function() {});
+    }
+
+    function startAutoRefresh() {
+        if (refreshTimer) return;
+        refreshTimer = setInterval(loadTasks, 3000);
+    }
+    function stopAutoRefresh() {
+        if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+    }
+
+    document.addEventListener('visibilitychange', function() {
+        if (document.visibilityState === 'visible') loadTasks();
+    });
+    if (hasInProgress()) startAutoRefresh();
+})();
+</script>
+{% endblock %}

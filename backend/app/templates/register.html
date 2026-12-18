@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block title %}注册 - 电网投标智能 Copilot{% endblock %}
+
+{% block content %}
+<div class="auth-container">
+    <div class="auth-card">
+        <h2>注册</h2>
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="alert alert-{{ category }}">{{ message }}</div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+        <form method="POST" class="auth-form">
+            <div class="form-group">
+                <label for="username">用户名</label>
+                <input type="text" id="username" name="username" required
+                       placeholder="请输入用户名" autofocus
+                       value="{{ request.form.get('username', '') }}">
+            </div>
+            <div class="form-group">
+                <label for="name">姓名</label>
+                <input type="text" id="name" name="name"
+                       placeholder="请输入姓名（选填）"
+                       value="{{ request.form.get('name', '') }}">
+            </div>
+            <div class="form-group">
+                <label for="email">邮箱</label>
+                <input type="email" id="email" name="email" required
+                       placeholder="请输入邮箱"
+                       value="{{ request.form.get('email', '') }}">
+            </div>
+            <div class="form-group">
+                <label for="password">密码</label>
+                <input type="password" id="password" name="password" required
+                       placeholder="请输入密码">
+            </div>
+            <div class="form-group">
+                <label for="password2">确认密码</label>
+                <input type="password" id="password2" name="password2" required
+                       placeholder="请再次输入密码">
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">注册</button>
+        </form>
+        <p class="auth-footer">已有账号？<a href="{{ url_for('auth.login') }}">立即登录</a></p>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,315 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} - 电网投标智能 Copilot{% endblock %}
+
+{% block content %}
+{% set current_status = request.form.get('status', enterprise.status if enterprise else 'active') %}
+{% set credit_code_value = request.form.get('credit_code', enterprise.credit_code if enterprise else '') %}
+{% set name_value = request.form.get('name', enterprise.name if enterprise else '') %}
+{% set short_name_value = request.form.get('short_name', enterprise.short_name if enterprise else '') %}
+{% set contact_value = request.form.get('contact', enterprise.contact if enterprise else '') %}
+{% set phone_value = request.form.get('phone', enterprise.phone if enterprise else '') %}
+{% set email_value = request.form.get('email', enterprise.email if enterprise else '') %}
+{% set address_value = request.form.get('address', enterprise.address if enterprise else '') %}
+{% set remark_value = request.form.get('remark', enterprise.remark if enterprise else '') %}
+{% if enterprise %}
+    {% if current_status == 'active' %}
+        {% set status_label = '正常' %}
+        {% set status_banner_class = 'enterprise-status-banner-success' %}
+        {% set status_banner_title = '当前企业状态：正常' %}
+        {% set status_banner_text = '当前状态用于后台日常管理，适合继续维护管理员、成员归属和企业资料。' %}
+    {% else %}
+        {% set status_label = '已禁用' %}
+        {% set status_banner_class = 'enterprise-status-banner-danger' %}
+        {% set status_banner_title = '当前企业状态：已禁用' %}
+        {% set status_banner_text = '已禁用仅作为后台管理标记，企业资料及已关联用户数据仍会保留。' %}
+    {% endif %}
+{% else %}
+    {% if current_status == 'disabled' %}
+        {% set status_label = '已禁用' %}
+        {% set status_banner_class = 'enterprise-status-banner-danger' %}
+        {% set status_banner_title = '新企业将以已禁用状态创建' %}
+        {% set status_banner_text = '该状态仅作为后台管理标记，创建后企业资料仍可继续维护和补充。' %}
+    {% else %}
+        {% set status_label = '正常' %}
+        {% set status_banner_class = 'enterprise-status-banner-info' %}
+        {% set status_banner_title = '新企业将默认以正常状态创建' %}
+        {% set status_banner_text = '创建完成后即可继续分配企业管理员、完善联系人并进入后续管理流程。' %}
+    {% endif %}
+{% endif %}
+
+<div class="page-title-bar enterprise-page-title-bar">
+    <div class="page-title-left">
+        <a href="{{ url_for('enterprises.enterprises') }}" class="back-link">&larr; 返回企业列表</a>
+        <h1>{{ title }}</h1>
+        <p class="enterprise-page-subtitle">
+            {% if enterprise %}
+            维护企业资料、联系方式和状态设置，确保多租户归属信息准确。
+            {% else %}
+            创建企业后即可分配企业管理员和普通成员，形成独立租户空间。
+            {% endif %}
+        </p>
+    </div>
+    <div class="enterprise-page-tags">
+        {% if enterprise %}
+        <span class="tag {{ 'tag-success' if current_status == 'active' else 'tag-danger' }}">
+            {{ status_label }}
+        </span>
+        {% if is_default_enterprise %}
+        <span class="tag tag-info">系统占位企业</span>
+        {% endif %}
+        {% else %}
+        <span class="tag tag-info">新建企业</span>
+        <span class="tag {{ 'tag-success' if current_status == 'active' else 'tag-danger' }}">
+            {{ '默认正常' if current_status == 'active' else '将设为已禁用' }}
+        </span>
+        {% endif %}
+    </div>
+</div>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+        {% for category, message in messages %}
+            <div class="alert alert-{{ category }}">{{ message }}</div>
+        {% endfor %}
+    {% endif %}
+{% endwith %}
+
+<div class="enterprise-status-banner {{ status_banner_class }}">
+    <div class="enterprise-status-banner__content">
+        <strong>{{ status_banner_title }}</strong>
+        <p>{{ status_banner_text }}</p>
+    </div>
+    <div class="enterprise-status-banner__meta">
+        {% if enterprise %}
+        <span>启用用户 {{ active_user_count }}</span>
+        <span>停用用户 {{ disabled_user_count }}</span>
+        <span>保存后返回企业列表</span>
+        {% else %}
+        <span>默认状态：正常</span>
+        <span>创建后可继续分配管理员</span>
+        {% endif %}
+    </div>
+</div>
+
+<div class="enterprise-editor-layout">
+    <div class="enterprise-editor-main">
+        {% if enterprise %}
+        <div class="enterprise-summary-grid">
+            <div class="enterprise-summary-card">
+                <span class="enterprise-summary-card__label">企业名称</span>
+                <strong>{{ enterprise.name }}</strong>
+            </div>
+            <div class="enterprise-summary-card">
+                <span class="enterprise-summary-card__label">用户数</span>
+                <strong>{{ user_count }}</strong>
+            </div>
+            <div class="enterprise-summary-card">
+                <span class="enterprise-summary-card__label">管理员数</span>
+                <strong>{{ admin_count }}</strong>
+            </div>
+            <div class="enterprise-summary-card">
+                <span class="enterprise-summary-card__label">创建时间</span>
+                <strong>{{ enterprise.created_at.strftime('%Y-%m-%d %H:%M') if enterprise.created_at else '—' }}</strong>
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="enterprise-form-card">
+            <form method="POST" class="auth-form enterprise-form">
+                <section class="enterprise-form-section">
+                    <div class="enterprise-form-section__header">
+                        <h2>基础信息</h2>
+                        <p>用于标识企业主体和后台展示名称。</p>
+                    </div>
+                    <div class="form-grid enterprise-form-grid">
+                        <div class="form-group form-group-full">
+                            <label for="credit_code">统一社会信用代码 <span class="required">*</span></label>
+                            <input type="text" id="credit_code" name="credit_code" required maxlength="18"
+                                   placeholder="18 位数字或大写字母"
+                                   style="text-transform: uppercase;"
+                                   value="{{ credit_code_value }}"
+                                   {{ 'readonly class="input-disabled"' if is_default_enterprise else '' }}>
+                            <span class="form-hint">18 位数字或大写字母；默认占位企业 <code>DEFAULT_ENTERPRISE</code> 不可修改代码</span>
+                        </div>
+                        <div class="form-group form-group-full">
+                            <label for="name">企业全称 <span class="required">*</span></label>
+                            <input type="text" id="name" name="name" required maxlength="200"
+                                   placeholder="请输入企业全称"
+                                   value="{{ name_value }}">
+                        </div>
+                        <div class="form-group" style="display:none;">
+                            <label for="short_name">企业简称</label>
+                            <input type="text" id="short_name" name="short_name" maxlength="100"
+                                   placeholder="用于列表简写展示"
+                                   value="{{ short_name_value }}">
+                        </div>
+                        <div class="form-group">
+                            <label for="status">状态</label>
+                            <select id="status" name="status" class="form-select">
+                                <option value="active" {{ 'selected' if current_status == 'active' else '' }}>正常</option>
+                                <option value="disabled" {{ 'selected' if current_status == 'disabled' else '' }}>已禁用</option>
+                            </select>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="enterprise-form-section">
+                    <div class="enterprise-form-section__header">
+                        <h2>联系方式</h2>
+                        <p>便于管理员识别企业联系人和联系渠道。</p>
+                    </div>
+                    <div class="form-grid enterprise-form-grid">
+                        <div class="form-group">
+                            <label for="contact">联系人</label>
+                            <input type="text" id="contact" name="contact" maxlength="50"
+                                   placeholder="例如：张三"
+                                   value="{{ contact_value }}">
+                        </div>
+                        <div class="form-group">
+                            <label for="phone">联系电话</label>
+                            <input type="text" id="phone" name="phone" maxlength="30"
+                                   placeholder="例如：13800000000"
+                                   value="{{ phone_value }}">
+                        </div>
+                        <div class="form-group form-group-full">
+                            <label for="email">邮箱</label>
+                            <input type="email" id="email" name="email" maxlength="120"
+                                   placeholder="例如：company@example.com"
+                                   value="{{ email_value }}">
+                        </div>
+                        <div class="form-group form-group-full">
+                            <label for="address">联系地址</label>
+                            <input type="text" id="address" name="address" maxlength="300"
+                                   placeholder="请输入企业联系地址"
+                                   value="{{ address_value }}">
+                        </div>
+                    </div>
+                </section>
+
+                <section class="enterprise-form-section">
+                    <div class="enterprise-form-section__header">
+                        <h2>补充说明</h2>
+                        <p>记录企业状态说明、迁移背景或特殊备注。</p>
+                    </div>
+                    <div class="form-grid enterprise-form-grid">
+                        <div class="form-group form-group-full">
+                            <label for="remark">备注</label>
+                            <textarea id="remark" name="remark" rows="4" placeholder="可填写管理说明、状态原因、迁移备注等">{{ remark_value }}</textarea>
+                        </div>
+                    </div>
+                </section>
+
+                <div class="enterprise-form-footer">
+                    <div class="enterprise-form-actions__meta">
+                        <strong>提交说明</strong>
+                        <span>
+                            {% if enterprise %}
+                            保存后将返回企业列表，本页不会直接修改已关联用户或历史业务数据。
+                            {% else %}
+                            创建成功后将返回企业列表，你可以继续为该企业分配管理员与成员。
+                            {% endif %}
+                        </span>
+                    </div>
+                    <div class="form-actions enterprise-form-actions">
+                        <button type="submit" class="btn btn-primary">{{ '保存变更' if enterprise else '创建企业' }}</button>
+                        <a href="{{ url_for('enterprises.enterprises') }}" class="btn btn-secondary">取消</a>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <aside class="enterprise-editor-side">
+        <div class="enterprise-side-card">
+            <h3>填写建议</h3>
+            <ul class="enterprise-checklist">
+                <li>统一社会信用代码建议直接使用企业真实编码，避免后续迁移或合并成本。</li>
+                <li>企业全称建议与营业执照保持一致，简称仅用于后台辅助识别。</li>
+                <li>如企业暂不使用系统，可先切换为“已禁用”，无需立即删除数据。</li>
+            </ul>
+        </div>
+
+        <div class="enterprise-side-card">
+            <h3>资料完整度</h3>
+            <div class="enterprise-field-status-list">
+                <div class="enterprise-field-status-item">
+                    <span class="enterprise-field-status-item__label">企业简称</span>
+                    <span class="tag {{ 'tag-success' if short_name_value else 'tag-muted' }}">{{ '已填写' if short_name_value else '未填写' }}</span>
+                </div>
+                <div class="enterprise-field-status-item">
+                    <span class="enterprise-field-status-item__label">联系人</span>
+                    <span class="tag {{ 'tag-success' if contact_value else 'tag-muted' }}">{{ '已填写' if contact_value else '未填写' }}</span>
+                </div>
+                <div class="enterprise-field-status-item">
+                    <span class="enterprise-field-status-item__label">联系电话</span>
+                    <span class="tag {{ 'tag-success' if phone_value else 'tag-muted' }}">{{ '已填写' if phone_value else '未填写' }}</span>
+                </div>
+                <div class="enterprise-field-status-item">
+                    <span class="enterprise-field-status-item__label">邮箱</span>
+                    <span class="tag {{ 'tag-success' if email_value else 'tag-muted' }}">{{ '已填写' if email_value else '未填写' }}</span>
+                </div>
+                <div class="enterprise-field-status-item">
+                    <span class="enterprise-field-status-item__label">联系地址</span>
+                    <span class="tag {{ 'tag-success' if address_value else 'tag-muted' }}">{{ '已填写' if address_value else '未填写' }}</span>
+                </div>
+                <div class="enterprise-field-status-item">
+                    <span class="enterprise-field-status-item__label">备注</span>
+                    <span class="tag {{ 'tag-success' if remark_value else 'tag-muted' }}">{{ '已填写' if remark_value else '未填写' }}</span>
+                </div>
+            </div>
+        </div>
+
+        {% if enterprise %}
+        <div class="enterprise-side-card">
+            <h3>当前企业概览</h3>
+            <dl class="enterprise-side-list">
+                <div>
+                    <dt>信用代码</dt>
+                    <dd><code>{{ credit_code_value }}</code></dd>
+                </div>
+                <div>
+                    <dt>企业名称</dt>
+                    <dd>{{ name_value }}</dd>
+                </div>
+                <div>
+                    <dt>简称</dt>
+                    <dd>{{ short_name_value or '未设置' }}</dd>
+                </div>
+                <div>
+                    <dt>当前状态</dt>
+                    <dd><span class="tag {{ 'tag-success' if current_status == 'active' else 'tag-danger' }}">{{ status_label }}</span></dd>
+                </div>
+                <div>
+                    <dt>用户状态</dt>
+                    <dd>启用 {{ active_user_count }} / 停用 {{ disabled_user_count }}</dd>
+                </div>
+                <div>
+                    <dt>最后更新</dt>
+                    <dd>{{ enterprise.updated_at.strftime('%Y-%m-%d %H:%M') if enterprise.updated_at else '—' }}</dd>
+                </div>
+            </dl>
+        </div>
+
+        <div class="enterprise-side-card">
+            <h3>快捷入口</h3>
+            <div class="enterprise-quick-actions">
+                <a href="{{ url_for('users.users', enterprise_id=enterprise.id) }}" class="enterprise-quick-link">查看该企业用户</a>
+                <a href="{{ url_for('enterprises.enterprises') }}" class="enterprise-quick-link">返回企业列表</a>
+                <a href="{{ url_for('enterprises.enterprise_add') }}" class="enterprise-quick-link">继续新增企业</a>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if is_default_enterprise %}
+        <div class="enterprise-side-card enterprise-side-card-warning">
+            <h3>默认企业限制</h3>
+            <ul class="enterprise-checklist">
+                <li>该企业用于历史数据迁移占位，统一社会信用代码不可修改。</li>
+                <li>系统默认企业不允许删除，建议仅维护名称、联系人和状态。</li>
+            </ul>
+        </div>
+        {% endif %}
+    </aside>
+</div>
+{% endblock %}

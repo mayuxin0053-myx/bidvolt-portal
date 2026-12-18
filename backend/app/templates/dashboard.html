@@ -1,0 +1,285 @@
+{% extends "base.html" %}
+
+{% block title %}数据面板 - 投标智能 Copilot{% endblock %}
+
+{% block content %}
+<div class="dashboard">
+
+    {# ─── ① 欢迎条 ─── #}
+    <div class="dash-welcome">
+        <div>
+            <h1 class="dash-greeting">你好，{{ user.display_name }}</h1>
+            <div class="dash-welcome-sub">
+                {% if user.enterprise %}
+                <span class="ent-badge" title="{{ user.enterprise.name }}">{{ user.enterprise.short_name or user.enterprise.name }}</span>
+                {% endif %}
+                <span class="role-badge role-{{ user.role }}">
+                    {% if user.is_enterprise_admin %}企业管理员{% else %}成员{% endif %}
+                </span>
+            </div>
+        </div>
+        <div class="dash-welcome-time">{{ now.strftime('%Y-%m-%d %H:%M') }}</div>
+    </div>
+
+    {# ─── ② KPI 卡片组 ─── #}
+    <div class="kpi-grid">
+        <div class="kpi-card kpi-blue">
+            <div class="kpi-label">本月采购公告</div>
+            <div class="kpi-value">{{ kpi_notice_purchase }}</div>
+        </div>
+        <div class="kpi-card kpi-green">
+            <div class="kpi-label">本月招标公告</div>
+            <div class="kpi-value">{{ kpi_notice_bid }}</div>
+        </div>
+        <div class="kpi-card kpi-orange">
+            <div class="kpi-label">监控购买截止</div>
+            <div class="kpi-value">{{ kpi_near_purchase + kpi_near_bid }}</div>
+            <div class="kpi-sub">采购 {{ kpi_near_purchase }} · 招标 {{ kpi_near_bid }}</div>
+        </div>
+        <div class="kpi-card kpi-purple">
+            <div class="kpi-label">本月标书下载</div>
+            <div class="kpi-value">{{ kpi_bd_total }}</div>
+            <div class="kpi-sub">
+                <span class="dash-badge dash-pending">待下载 {{ kpi_bd_pending }}</span>
+                <span class="dash-badge dash-processing">下载中 {{ kpi_bd_processing }}</span>
+                <span class="dash-badge dash-failed">失败 {{ kpi_bd_failed }}</span>
+            </div>
+        </div>
+    </div>
+
+    {# ─── 趋势图 ─── #}
+    <div class="dash-card dash-chart-card">
+        <div class="dash-card-header">
+            <h2>近 30 天趋势</h2>
+            <div class="dash-chart-legend">
+                <span><i class="legend-dot legend-blue"></i> 采购公告</span>
+                <span><i class="legend-dot legend-green"></i> 招标公告</span>
+            </div>
+        </div>
+        <div class="dash-chart-wrap">
+            <canvas id="trendChart"></canvas>
+        </div>
+    </div>
+
+    {# ─── ③ 中部双栏：最近下载 + 临近开标 ─── #}
+    <div class="dash-row">
+        {# 左：最近下载任务 #}
+        <div class="dash-card">
+            <div class="dash-card-header">
+                <h2>我的最近下载任务</h2>
+                <a href="{{ url_for('bid_downloads.bid_downloads_page') }}" class="dash-link">查看全部 →</a>
+            </div>
+            {% if recent_tasks %}
+            <table class="dash-table">
+                <thead>
+                    <tr>
+                        <th>项目编号</th>
+                        <th>分标名称</th>
+                        <th>状态</th>
+                        <th>时间</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for t in recent_tasks %}
+                    {% set st = t.status %}
+                    {% if st == 'completed' and not t.unzip_task_id %}{% set st = 'completed_no_unzip' %}{% endif %}
+                    <tr>
+                        <td class="mono" style="white-space:nowrap">{{ t.project_code }}</td>
+                        <td class="ellipsis" title="{{ t.lot_name }}">{{ t.lot_name }}</td>
+                        <td>
+                            <span class="dash-badge dash-{{ st }}">
+                                {% if st == 'pending' %}待下载
+                                {% elif st == 'processing' %}下载中
+                                {% elif st == 'completed' %}已完成
+                                {% elif st == 'completed_no_unzip' %}未解压
+                                {% elif st == 'failed' %}失败
+                                {% elif st == 'not_downloadable' %}不可下载
+                                {% else %}{{ st }}{% endif %}
+                            </span>
+                        </td>
+                        <td class="mono-sm">{{ t.request_time.strftime('%m-%d %H:%M') if t.request_time else '-' }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div class="dash-empty">暂无下载任务</div>
+            {% endif %}
+        </div>
+
+        {# 右：临近开标公告 #}
+        <div class="dash-card">
+            <div class="dash-card-header">
+                <h2>临近开标公告</h2>
+                <a href="{{ url_for('notices.notices') }}" class="dash-link">查看全部 →</a>
+            </div>
+            {% if upcoming_notices %}
+            <ul class="upcoming-list">
+                {% for n in upcoming_notices %}
+                {% set days_left = (n.open_bid_time.date() - now.date()).days %}
+                <li class="upcoming-item">
+                    <div class="upcoming-main">
+                        <span class="dash-badge dash-info">{{ n.notice_type_name or '公告' }}</span>
+                        <a href="{{ url_for('notices.notice_detail', notice_id=n.notice_id) }}"
+                           class="upcoming-title" title="{{ n.project_name }}">
+                            {{ n.project_name or '(无项目名)' }}
+                        </a>
+                    </div>
+                    <div class="upcoming-meta">
+                        <span>开标 {{ n.open_bid_time.strftime('%m-%d %H:%M') }}</span>
+                        <span class="upcoming-distance">{% if days_left <= 0 %}今天{% elif days_left == 1 %}明天{% else %}{{ days_left }} 天后{% endif %}</span>
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <div class="dash-empty">7 天内暂无开标公告</div>
+            {% endif %}
+        </div>
+    </div>
+<!-- 
+    {# ─── ④ 待办事项 ─── #}
+    <div class="todo-row">
+        <a href="{{ url_for('bid_downloads.bid_downloads_page') }}"
+           class="todo-card {% if todo_failed_dl %}todo-red{% else %}todo-gray{% endif %}">
+            <div class="todo-icon">⚠️</div>
+            <div class="todo-content">
+                <div class="todo-num">{{ todo_failed_dl }}</div>
+                <div class="todo-label">失败的下载任务</div>
+            </div>
+        </a>
+        <a href="{{ url_for('bid_downloads.bid_downloads_page') }}"
+           class="todo-card {% if todo_no_unzip %}todo-orange{% else %}todo-gray{% endif %}">
+            <div class="todo-icon">📦</div>
+            <div class="todo-content">
+                <div class="todo-num">{{ todo_no_unzip }}</div>
+                <div class="todo-label">已下载未解压</div>
+            </div>
+        </a>
+        <a href="{{ url_for('unzip.unzip_page') }}"
+           class="todo-card {% if todo_failed_unzip %}todo-red{% else %}todo-gray{% endif %}">
+            <div class="todo-icon">🔧</div>
+            <div class="todo-content">
+                <div class="todo-num">{{ todo_failed_unzip }}</div>
+                <div class="todo-label">失败的解压任务</div>
+            </div>
+        </a>
+    </div> -->
+
+    {# ─── ⑤ AI 匹配公告（按 wecom 配置过滤本周） ─── #}
+    {% if matched_notices %}
+    <div class="dash-card">
+        <div class="dash-card-header">
+            <h2>🎯 AI 匹配公告（最近 7 天）</h2>
+            <span class="dash-card-hint">代理商 · 物资 · 招标</span>
+        </div>
+        <ul class="matched-list">
+            {% for n in matched_notices %}
+            <li class="matched-item">
+                <div class="matched-main">
+                    <span class="dash-badge dash-info">{{ n.notice_type_name }}</span>
+                    {% if n.purchase_type %}<span class="dash-badge dash-info-soft">{{ n.purchase_type }}</span>{% endif %}
+                    <a href="{{ url_for('notices.notice_detail', notice_id=n.notice_id) }}"
+                       class="matched-title" title="{{ n.project_name }}">
+                        {{ n.project_name or '(无项目名)' }}
+                    </a>
+                </div>
+                <div class="matched-meta">
+                    {{ n.publish_org_name or n.bid_org or '' }}
+                    {% if n.publish_time %} · {{ n.publish_time.strftime('%m-%d') }}{% endif %}
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    {# ─── ⑥ 快捷入口 ─── #}
+    <div class="shortcut-grid">
+        <a href="{{ url_for('notices.notices') }}" class="shortcut-card">
+            <div class="shortcut-icon">📜</div>
+            <div class="shortcut-title">招标公告</div>
+            <div class="shortcut-desc">浏览全部公告与分标信息</div>
+        </a>
+        <a href="{{ url_for('bid_downloads.bid_downloads_page') }}" class="shortcut-card">
+            <div class="shortcut-icon">🚚</div>
+            <div class="shortcut-title">标书下载</div>
+            <div class="shortcut-desc">查看与管理下载任务</div>
+        </a>
+        <a href="{{ url_for('unzip.unzip_page') }}" class="shortcut-card">
+            <div class="shortcut-icon">📂</div>
+            <div class="shortcut-title">标书解压</div>
+            <div class="shortcut-desc">上传压缩包并查看解压结果</div>
+        </a>
+        {% if user.is_enterprise_admin %}
+        <a href="{{ url_for('parse_tasks.task_list') }}" class="shortcut-card">
+            <div class="shortcut-icon">🧠</div>
+            <div class="shortcut-title">标书分析</div>
+            <div class="shortcut-desc">查看与管理标书解析和分析任务</div>
+        </a>
+        {% else %}
+        <a href="{{ url_for('auth.profile') }}" class="shortcut-card">
+            <div class="shortcut-icon">⚙️</div>
+            <div class="shortcut-title">个人设置</div>
+            <div class="shortcut-desc">修改账户信息与密码</div>
+        </a>
+        {% endif %}
+    </div>
+
+</div>
+
+{# ─── Chart.js + 趋势图初始化 ─── #}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+    const el = document.getElementById('trendChart');
+    if (!el || typeof Chart === 'undefined') return;
+    const labels = {{ trend_dates|tojson }};
+    const trendByType = {{ trend_by_type|tojson }};
+
+    new Chart(el, {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [
+                {
+                    label: '采购公告',
+                    data: trendByType['采购公告'],
+                    borderColor: '#3498db',
+                    backgroundColor: 'rgba(52,152,219,0.10)',
+                    borderWidth: 2,
+                    tension: 0.3,
+                    pointRadius: 2,
+                    pointHoverRadius: 5,
+                    fill: true,
+                },
+                {
+                    label: '招标公告',
+                    data: trendByType['招标公告'],
+                    borderColor: '#27ae60',
+                    backgroundColor: 'rgba(39,174,96,0.10)',
+                    borderWidth: 2,
+                    tension: 0.3,
+                    pointRadius: 2,
+                    pointHoverRadius: 5,
+                    fill: true,
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: { display: false },
+                tooltip: { padding: 10, displayColors: true }
+            },
+            scales: {
+                x: { grid: { display: false }, ticks: { maxTicksLimit: 10, color: '#888' } },
+                y: { beginAtZero: true, ticks: { precision: 0, color: '#888' }, grid: { color: '#f0f0f0' } }
+            }
+        }
+    });
+})();
+</script>
+{% endblock %}
