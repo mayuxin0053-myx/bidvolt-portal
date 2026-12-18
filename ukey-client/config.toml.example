@@ -35,7 +35,7 @@ popup_batch_max = 25
 # 下载目录（绝对路径或相对路径）
 download_dir = "./download"
 # 浏览器后台运行（true / false）
-ecp_headless = false
+ecp_headless = true
 # 最小化到系统托盘（true / false）
 minimize_to_tray = true
 

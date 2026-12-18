@@ -208,7 +208,7 @@ export function generateBidbotConfigTemplate(opts: {
     'poll_batch_limit = 20',
     'popup_batch_max = 25',
     'download_dir = "./download"',
-    'ecp_headless = false',
+    'ecp_headless = true',
     'minimize_to_tray = true',
     '',
     '[settlement]',
