@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import type { PortalConfig, PortalRoute, UKeyProbeResult } from '../types/api';
+import type { BidbotBridgeStatus, PortalConfig, PortalRoute, UKeyProbeResult } from '../types/api';
 
 interface SupportPageProps {
   config: PortalConfig | null;
   ukeyProbe: UKeyProbeResult | null;
+  bidbotStatus: BidbotBridgeStatus;
   probing: boolean;
   onRecheckUKey: () => void;
-  onOpenUKeySettings: () => void;
+  onOpenBidbotSettings: () => void;
+  onInstallOrConfigureBidbot: () => void;
   onOpenBuy: (model: 'both' | 'mini' | 'pro') => void;
   onNavigate: (route: PortalRoute) => void;
   onNotify: (msg: string, type?: 'success' | 'info' | 'error') => void;
@@ -23,7 +25,7 @@ const FAQ_ITEMS: Array<[string, string]> = [
   ],
   [
     'ECP 账号和 UKey 的 PIN 在哪里设置？',
-    '在「打开账号与 PIN 设置」中导出或核对本机下载助手配置；为保护电子钥匙安全，PIN 码与 ECP 密码仅在办公电脑桌面客户端本地填写，网页不保存明文。',
+    '点击「打开账号与 PIN 设置」将直接唤起本机投标助手的统一配置窗口；所有凭据与企业结算信息仅保存在本机，网页绝不保存明文口令。',
   ],
   [
     '同一项目有多个分包，如何确认取对了文件？',
@@ -51,9 +53,11 @@ const HOTLINE = '15312065105';
 export const SupportPage: React.FC<SupportPageProps> = ({
   config,
   ukeyProbe,
+  bidbotStatus,
   probing,
   onRecheckUKey,
-  onOpenUKeySettings,
+  onOpenBidbotSettings,
+  onInstallOrConfigureBidbot,
   onOpenBuy,
   onNavigate,
   onNotify,
@@ -61,25 +65,15 @@ export const SupportPage: React.FC<SupportPageProps> = ({
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [localStatus, setLocalStatus] = useState('');
 
-  const version = config?.latest_client?.version || '1.0.4';
-  const installerUrl = config?.latest_client?.download_url || '';
-  const installerAvailable = Boolean(config?.latest_client?.file_available && installerUrl);
-
-  const handleInstallDownload = () => {
-    if (installerAvailable) {
-      window.open(installerUrl, '_blank', 'noopener,noreferrer');
-      onNotify(`正在下载弈举标书下载助手 v${version}`, 'success');
-    } else {
-      onOpenUKeySettings();
-      onNotify('当前演示环境未上传安装包文件，已为您打开助手配置向导', 'info');
-    }
-  };
+  const version = bidbotStatus.version || config?.latest_client?.version || '1.0.4';
 
   const handleCheckEnv = () => {
     onRecheckUKey();
-    const msg = ukeyProbe?.ukeyDetected
-      ? `检测通过：${ukeyProbe.message}`
-      : '已向本机 UTCDaemon 发起只读检测，请查看状态反馈';
+    const msg = bidbotStatus.reachable
+      ? ukeyProbe?.ukeyDetected
+        ? `检测通过：投标助手在线，${ukeyProbe.message}`
+        : '本机投标助手已在线，正在检测 UKey 电子钥匙状态'
+      : '已发起本机助手与 UTCDaemon 只读检测，请查看状态反馈';
     setLocalStatus(msg);
     onNotify(msg, ukeyProbe?.ukeyDetected ? 'success' : 'info');
   };
@@ -125,7 +119,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
               type="button"
               className="bvp-support-primary"
               data-action="install"
-              onClick={handleInstallDownload}
+              onClick={onInstallOrConfigureBidbot}
             >
               下载助手
             </button>
@@ -145,6 +139,17 @@ export const SupportPage: React.FC<SupportPageProps> = ({
             {renderCardTitle(0, '下载助手安装与环境检测')}
             <p>
               <strong>Windows v{version}</strong>　适用于 Windows 办公电脑
+              {bidbotStatus.reachable && (
+                <>
+                  <br />
+                  <span style={{ color: bidbotStatus.configured ? '#0f766e' : '#b45309', fontSize: 12 }}>
+                    本机投标助手已运行 ·{' '}
+                    {bidbotStatus.configured
+                      ? `已完成配置（${bidbotStatus.enterprise_name || bidbotStatus.user_name}）`
+                      : '待填写 UKey 与企业结算配置'}
+                  </span>
+                </>
+              )}
               {ukeyProbe && (
                 <>
                   <br />
@@ -164,7 +169,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
                 type="button"
                 className="bvp-support-primary"
                 data-action="install"
-                onClick={handleInstallDownload}
+                onClick={onInstallOrConfigureBidbot}
               >
                 下载助手安装包 (.exe)
               </button>
@@ -192,7 +197,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
             {renderCardTitle(1, 'UKey 电子钥匙登录与排障')}
             <p>
               请将 UKey 插入<strong>投标人办公电脑 USB 口</strong>
-              ，在本地下载助手中填写 ECP 账号及对应电子钥匙的 PIN 口令（网页不保存明文口令）。
+              ，点击下方按钮直接唤起本机投标助手统一配置窗口，填写 ECP 账号、PIN 口令与企业结算信息（仅存本机，不上传云端）。
             </p>
             <dl>
               <div>
@@ -213,7 +218,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
                 type="button"
                 className="bvp-support-primary"
                 data-action="settings"
-                onClick={onOpenUKeySettings}
+                onClick={onOpenBidbotSettings}
               >
                 打开账号与 PIN 设置
               </button>
@@ -302,7 +307,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
         </section>
 
         <p className="bvp-support-tip">
-          国网 UKey 只读检测直连本机 UTCDaemon（默认 127.0.0.1:58902），绝不调用 ChkUKeyPin 消耗锁卡次数。
+          国网 UKey 只读检测直连本机 UTCDaemon（默认 127.0.0.1:58902），所有账号与结算配置统一在本机投标助手完成。
         </p>
         <div className="bvp-support-toast" role="status">
           {localStatus}

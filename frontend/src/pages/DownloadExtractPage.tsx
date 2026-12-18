@@ -16,6 +16,7 @@ import {
 import type { PreviewTarget } from '../components/FilePreviewModal';
 import { ProtoIcon } from '../components/ProtoIcons';
 import type {
+  BidbotBridgeStatus,
   BidDownloadTask,
   PortalConfig,
   PortalUser,
@@ -29,6 +30,7 @@ interface DownloadExtractPageProps {
   user: PortalUser | null;
   config: PortalConfig | null;
   ukeyProbe: UKeyProbeResult | null;
+  bidbotStatus: BidbotBridgeStatus;
   probing: boolean;
   bidTasks: BidDownloadTask[];
   unzipTasks: UnzipTask[];
@@ -36,7 +38,9 @@ interface DownloadExtractPageProps {
   onRecheckUKey: () => void;
   onRefreshTasks: () => void;
   onOpenLogin: () => void;
-  onOpenUKeySettings: () => void;
+  onOpenBidbotSettings: () => void;
+  onInstallOrConfigureBidbot: () => void;
+  onEnsureBidbotConfigured: (onReady: () => void) => void;
   onOpenHandoff: (payload: WorkbenchHandoffRequest) => void;
   onOpenPreview: (target: PreviewTarget) => void;
   onNotify: (msg: string, type?: 'success' | 'info' | 'error') => void;
@@ -69,6 +73,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
   user,
   config,
   ukeyProbe,
+  bidbotStatus,
   probing,
   bidTasks,
   unzipTasks,
@@ -76,7 +81,9 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
   onRecheckUKey,
   onRefreshTasks,
   onOpenLogin,
-  onOpenUKeySettings,
+  onOpenBidbotSettings,
+  onInstallOrConfigureBidbot,
+  onEnsureBidbotConfigured,
   onOpenHandoff,
   onOpenPreview,
   onNotify,
@@ -89,11 +96,8 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
   const [confirmDelete, setConfirmDelete] = useState<UnifiedRow | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const version = config?.latest_client?.version || '1.0.4';
-  const installerUrl = config?.latest_client?.download_url || '';
-  const installerAvailable = Boolean(config?.latest_client?.file_available && installerUrl);
+  const version = bidbotStatus.version || config?.latest_client?.version || '1.0.4';
 
-  // 合并 UKey 下载任务与本地上传解压任务为统一表格行（按原稿 .bv-308h-table）
   const rows = useMemo<UnifiedRow[]>(() => {
     const unzipMap = new Map<number, UnzipTask>();
     unzipTasks.forEach((u) => unzipMap.set(u.id, u));
@@ -169,7 +173,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
   const handleUploadArchive = async (file: File) => {
     if (!user) {
       onOpenLogin();
-      onNotify('请先登录企业账号后再上传本地压缩包', 'info');
+      onNotify('请先登录弈举投标工作台账号后再上传本地压缩包（不影响本机 UKey 配置）', 'info');
       return;
     }
     setUploading(true);
@@ -184,6 +188,12 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
     } finally {
       setUploading(false);
     }
+  };
+
+  const handleImportClick = () => {
+    onEnsureBidbotConfigured(() => {
+      fileInputRef.current?.click();
+    });
   };
 
   const handleDeleteConfirmed = async () => {
@@ -204,38 +214,36 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
   };
 
   const handleRetryBid = async (taskId: number) => {
-    try {
-      await retryBidDownloadTask(taskId);
-      onNotify(`任务 #${taskId} 已重新加入下载队列`, 'success');
-      onRefreshTasks();
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : '重试失败', 'error');
-    }
+    onEnsureBidbotConfigured(async () => {
+      try {
+        await retryBidDownloadTask(taskId);
+        onNotify(`任务 #${taskId} 已重新加入下载队列`, 'success');
+        onRefreshTasks();
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : '重试失败', 'error');
+      }
+    });
   };
 
   const handleRetryUnzip = async (taskId: number) => {
-    try {
-      await retryBidDownloadUnzip(taskId);
-      onNotify(`任务 #${taskId} 已触发重新解压`, 'success');
-      onRefreshTasks();
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : '重新解压失败', 'error');
-    }
+    onEnsureBidbotConfigured(async () => {
+      try {
+        await retryBidDownloadUnzip(taskId);
+        onNotify(`任务 #${taskId} 已触发重新解压`, 'success');
+        onRefreshTasks();
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : '重新解压失败', 'error');
+      }
+    });
   };
 
-  const handleDownloadInstaller = () => {
-    if (installerAvailable) {
-      window.open(installerUrl, '_blank', 'noopener,noreferrer');
-    } else {
-      onOpenUKeySettings();
-      onNotify('当前演示环境未上传 .exe 安装包，已打开助手配置向导', 'info');
-    }
-  };
-
-  const helperStatusText = probing
-    ? '检测中…'
+  const helperOk = bidbotStatus.reachable && bidbotStatus.configured;
+  const helperStatusText = bidbotStatus.reachable
+    ? bidbotStatus.configured
+      ? '已配置就绪'
+      : '待配置'
     : ukeyProbe?.daemonReachable
-      ? '已就绪'
+      ? '中间件已就绪'
       : '未检测到本机助手';
   const keyStatusText = probing
     ? '检测中…'
@@ -249,10 +257,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
         <div className="bvp-tools-device">
           <ProtoIcon name="download" size={16} />
           Windows 标书下载助手 v{version}{' '}
-          <span
-            id="bvp-tools-helper"
-            data-ok={ukeyProbe?.daemonReachable ? '1' : undefined}
-          >
+          <span id="bvp-tools-helper" data-ok={helperOk ? '1' : undefined}>
             {helperStatusText}
           </span>
         </div>
@@ -281,15 +286,19 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
         </div>
 
         <div className="bvp-tools-controls">
-          <button type="button" id="bvp-tools-installer" onClick={handleDownloadInstaller}>
+          <button
+            type="button"
+            id="bvp-tools-installer"
+            onClick={onInstallOrConfigureBidbot}
+          >
             <ProtoIcon name="download" size={14} />
             下载助手安装包
           </button>
           <button
             type="button"
             id="bv260-page-settings-btn"
-            title="ECP 账号与 UKey 检测设置"
-            onClick={onOpenUKeySettings}
+            title="打开本机投标助手配置窗口"
+            onClick={onOpenBidbotSettings}
           >
             <ProtoIcon name="settings" size={14} />
             账号与 PIN 设置
@@ -347,7 +356,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
             id="bv260-import-zip-btn"
             style={{ height: 34, padding: '0 12px' }}
             disabled={uploading}
-            onClick={() => fileInputRef.current?.click()}
+            onClick={handleImportClick}
           >
             <ProtoIcon name="upload" size={14} />
             <span>{uploading ? '上传解压中…' : '导入本地压缩包'}</span>
@@ -358,14 +367,18 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
       <div className="bv260-dl-grid" id="bv260-dl-grid">
         {!user ? (
           <div className="bv-308h-empty">
-            <div>请登录企业账号以查看本企业已下载及解压的招标文件。</div>
+            <div>
+              {bidbotStatus.reachable && bidbotStatus.configured
+                ? `本机 UKey 已就绪（${bidbotStatus.enterprise_name || bidbotStatus.user_name}），登录弈举投标工作台账号后即可同步查看与解压本企业下载任务。`
+                : '请登录弈举投标工作台账号以查看本企业已下载及解压的招标文件。'}
+            </div>
             <div style={{ marginTop: 12 }}>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
                 onClick={onOpenLogin}
               >
-                登录企业账号
+                登录弈举投标工作台
               </button>
             </div>
           </div>

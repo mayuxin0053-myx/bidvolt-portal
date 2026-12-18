@@ -330,6 +330,17 @@ export interface UKeyProbeResult {
   endpoint: string;
 }
 
+export interface BidbotBridgeStatus {
+  reachable: boolean;
+  running: boolean;
+  version: string;
+  configured: boolean;
+  enterprise_name: string;
+  user_name: string;
+  display_name: string;
+  credit_code_masked: string;
+}
+
 export type PortalRoute =
   | 'home'
   | 'product'

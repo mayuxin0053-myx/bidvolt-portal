@@ -1,15 +1,20 @@
 /**
  * 国网优泰 UKey 中间件 (UTCDaemon) 只读安全预检客户端
+ * + 本机 bidbot 桌面端环回桥接客户端（127.0.0.1:58910）
  *
- * 严格对齐 ukey-client/ukey_login.py:UKeyClient.check_ukey_available():
- * - 默认地址：http://127.0.0.1:58902/UTCDaemon/（可配置以便本机实机或测试 Mock）
- * - 仅调用 GetCertList 读取证书主体与有效期，绝不调用 ChkUKeyPin 消耗锁卡次数！
+ * 严格遵循安全红线：
+ * - UTCDaemon 仅调用 GetCertList 读取证书主体与有效期，绝不调用 ChkUKeyPin 消耗锁卡次数；
+ * - 网页端不收集、不存储、不导出国网 ECP 密码与 UKey PIN 码，所有配置统一在 bidbot 桌面端完成；
+ * - GET http://127.0.0.1:58910/status 仅接收脱敏状态，POST /open-settings 仅唤起桌面端配置窗。
  */
 
-import type { UKeyProbeResult } from '../types/api';
+import type { BidbotBridgeStatus, UKeyProbeResult } from '../types/api';
 
 const UKEY_ENDPOINT_STORAGE_KEY = 'bidvolt_portal_ukey_daemon_url_v1';
 const WORKBENCH_URL_STORAGE_KEY = 'bidvolt_portal_workbench_url_v1';
+const BIDBOT_BRIDGE_STORAGE_KEY = 'bidvolt_portal_bidbot_bridge_url_v1';
+
+const DEFAULT_BIDBOT_BRIDGE_URL = 'http://127.0.0.1:58910';
 
 // 与 ukey-client/ukey_login.py:351 保持一致的默认 proID
 const DEFAULT_PRO_ID =
@@ -23,16 +28,12 @@ export function getSavedUKeyDaemonUrl(fallback = 'http://127.0.0.1:58902/UTCDaem
   }
 }
 
-export function saveUKeyDaemonUrl(url: string): void {
+export function getSavedBidbotBridgeUrl(fallback = DEFAULT_BIDBOT_BRIDGE_URL): string {
   try {
-    const trimmed = url.trim();
-    if (!trimmed) {
-      window.localStorage.removeItem(UKEY_ENDPOINT_STORAGE_KEY);
-    } else {
-      window.localStorage.setItem(UKEY_ENDPOINT_STORAGE_KEY, trimmed);
-    }
+    const raw = window.localStorage.getItem(BIDBOT_BRIDGE_STORAGE_KEY);
+    return (raw || fallback).trim().replace(/\/+$/, '');
   } catch {
-    // ignore storage errors
+    return fallback;
   }
 }
 
@@ -55,6 +56,96 @@ export function saveWorkbenchUrl(url: string): void {
   } catch {
     // ignore storage errors
   }
+}
+
+export function createOfflineBidbotStatus(): BidbotBridgeStatus {
+  return {
+    reachable: false,
+    running: false,
+    version: '',
+    configured: false,
+    enterprise_name: '',
+    user_name: '',
+    display_name: '',
+    credit_code_masked: '',
+  };
+}
+
+export async function fetchBidbotStatus(timeoutMs = 1800): Promise<BidbotBridgeStatus> {
+  const base = getSavedBidbotBridgeUrl();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(`${base}/status`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!resp.ok) {
+      return createOfflineBidbotStatus();
+    }
+    const data = (await resp.json()) as Partial<BidbotBridgeStatus> & { ok?: boolean };
+    if (!data || !data.ok) {
+      return createOfflineBidbotStatus();
+    }
+    return {
+      reachable: true,
+      running: Boolean(data.running ?? true),
+      version: String(data.version || ''),
+      configured: Boolean(data.configured),
+      enterprise_name: String(data.enterprise_name || ''),
+      user_name: String(data.user_name || ''),
+      display_name: String(data.display_name || data.enterprise_name || data.user_name || ''),
+      credit_code_masked: String(data.credit_code_masked || ''),
+    };
+  } catch {
+    return createOfflineBidbotStatus();
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export function triggerBidbotProtocolWake(): void {
+  try {
+    const iframe = document.createElement('iframe');
+    iframe.style.display = 'none';
+    iframe.src = 'bidbot://settings';
+    document.body.appendChild(iframe);
+    window.setTimeout(() => {
+      iframe.remove();
+    }, 1500);
+  } catch {
+    // ignore protocol errors
+  }
+}
+
+export async function openBidbotSettings(
+  timeoutMs = 2200,
+): Promise<{ ok: boolean; viaProtocol?: boolean }> {
+  const base = getSavedBidbotBridgeUrl();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(`${base}/open-settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+      signal: controller.signal,
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as { ok?: boolean; opened?: boolean };
+      if (data?.ok) {
+        return { ok: true };
+      }
+    }
+  } catch {
+    // fallback to bidbot:// protocol below
+  } finally {
+    window.clearTimeout(timer);
+  }
+
+  triggerBidbotProtocolWake();
+  return { ok: false, viaProtocol: true };
 }
 
 function randomHexToken(bytes = 16): string {
@@ -174,52 +265,4 @@ export async function probeLocalUKey(endpoint: string, timeoutMs = 4000): Promis
   } finally {
     window.clearTimeout(timer);
   }
-}
-
-export function generateBidbotConfigTemplate(opts: {
-  serverBaseUrl: string;
-  webUsername?: string;
-  ecpUsername?: string;
-  enterpriseName?: string;
-  userName?: string;
-  mobile?: string;
-  email?: string;
-  orgAddr?: string;
-  pollIntervalSec?: number;
-}): string {
-  const esc = (s?: string) => (s || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-  return [
-    '# 弈举标书下载助手 (bidbot v1.0.4) 配置文件',
-    '# 请保存为 ukey-client/config.toml 后启动桌面客户端，密码与 PIN 建议在客户端界面中填写。',
-    '',
-    '[server]',
-    `base_url = "${esc(opts.serverBaseUrl)}"`,
-    `web_username = "${esc(opts.webUsername)}"`,
-    'web_password = ""',
-    '',
-    '[account]',
-    `ecp_username = "${esc(opts.ecpUsername)}"`,
-    'ecp_password = ""',
-    'ukey_pin = ""',
-    '',
-    '[runtime]',
-    `poll_interval_sec = ${Math.max(1, opts.pollIntervalSec || 10)}`,
-    'page_click_delay_sec = 1',
-    'poll_batch_limit = 20',
-    'popup_batch_max = 25',
-    'download_dir = "./download"',
-    'ecp_headless = true',
-    'minimize_to_tray = true',
-    '',
-    '[settlement]',
-    `enterprise_credit_code = "${esc(opts.ecpUsername)}"`,
-    `enterprise_name = "${esc(opts.enterpriseName)}"`,
-    `user_name = "${esc(opts.userName)}"`,
-    `mobile = "${esc(opts.mobile)}"`,
-    `org_addr = "${esc(opts.orgAddr)}"`,
-    'zip = ""',
-    'tel = ""',
-    `email = "${esc(opts.email)}"`,
-    '',
-  ].join('\n');
 }

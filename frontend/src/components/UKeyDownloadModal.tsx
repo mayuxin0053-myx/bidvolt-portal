@@ -3,6 +3,7 @@ import { ApiError } from '../api/client';
 import { createBidDownloadTask, createBidDownloadTasksBatch } from '../api/portal';
 import { ProtoIcon } from './ProtoIcons';
 import type {
+  BidbotBridgeStatus,
   BidDownloadTask,
   PortalConfig,
   PortalUser,
@@ -28,10 +29,11 @@ interface UKeyDownloadModalProps {
   user: PortalUser | null;
   config: PortalConfig | null;
   ukeyProbe: UKeyProbeResult | null;
+  bidbotStatus: BidbotBridgeStatus;
   probing: boolean;
   onRecheckUKey: () => void;
   onOpenLogin: (hint: string) => void;
-  onOpenUKeySettings: () => void;
+  onOpenBidbotSettings: () => void;
   onClose: () => void;
   onCreated: (count: number, firstTask?: BidDownloadTask) => void;
 }
@@ -42,10 +44,11 @@ export const UKeyDownloadModal: React.FC<UKeyDownloadModalProps> = ({
   user,
   config,
   ukeyProbe,
+  bidbotStatus,
   probing,
   onRecheckUKey,
   onOpenLogin,
-  onOpenUKeySettings,
+  onOpenBidbotSettings,
   onClose,
   onCreated,
 }) => {
@@ -63,17 +66,20 @@ export const UKeyDownloadModal: React.FC<UKeyDownloadModalProps> = ({
 
   if (!open || !target) return null;
 
-  const version = config?.latest_client?.version || '1.0.4';
-  const installerUrl = config?.latest_client?.download_url || '';
-  const installerAvailable = Boolean(config?.latest_client?.file_available && installerUrl);
+  const version = bidbotStatus.version || config?.latest_client?.version || '1.0.4';
   const daemonOk = Boolean(ukeyProbe?.daemonReachable);
   const keyOk = Boolean(ukeyProbe?.ukeyDetected);
-  const canCreate = Boolean(user) && !user?.is_super_admin;
+  const helperReady = bidbotStatus.reachable && bidbotStatus.configured;
+  const canCreate = Boolean(user) && !user?.is_super_admin && helperReady;
 
   const handleSubmit = async () => {
     setErrorMsg('');
+    if (!helperReady) {
+      onOpenBidbotSettings();
+      return;
+    }
     if (!user) {
-      onOpenLogin('创建国网标书下载任务前，请先登录企业账号');
+      onOpenLogin('创建标书下载任务至平台队列需先登录弈举工作台账号（不影响本机 UKey 配置）');
       return;
     }
     if (user.is_super_admin) {
@@ -148,53 +154,37 @@ export const UKeyDownloadModal: React.FC<UKeyDownloadModalProps> = ({
             <div className="bv261-step-hd">
               <span className="bv261-step-title">
                 <span className="bv261-step-num">步骤 1</span>
-                环境与硬件只读检测（127.0.0.1:58902）
+                本机投标助手与硬件状态检测
               </span>
             </div>
 
-            <div className={`bv261-chk ${daemonOk ? 'is-ok' : 'is-warn'}`}>
+            <div className={`bv261-chk ${helperReady ? 'is-ok' : 'is-warn'}`}>
               <div className="bv261-chk-main">
                 <span className="bv261-chk-lbl">
-                  <ProtoIcon name={daemonOk ? 'checkCircle' : 'alert'} size={14} />
+                  <ProtoIcon name={helperReady ? 'checkCircle' : 'alert'} size={14} />
                   <span>
                     弈举标书下载助手（Windows v{version}） ·{' '}
-                    {probing
-                      ? '正在检测本机 UTCDaemon…'
-                      : daemonOk
-                        ? '本机 UTCDaemon 服务已就绪'
-                        : '未检测到本机 UTCDaemon 服务'}
+                    {helperReady
+                      ? `已配置就绪（${bidbotStatus.enterprise_name || bidbotStatus.user_name}）`
+                      : bidbotStatus.reachable
+                        ? '已运行但尚未完成 UKey 与企业结算配置'
+                        : '未检测到运行中的本地投标助手'}
                   </span>
                 </span>
               </div>
-              {!daemonOk && (
-                <div className="bv261-chk-acts">
-                  <button
-                    type="button"
-                    className="bv261-mini-btn"
-                    onClick={() => {
-                      if (installerAvailable) {
-                        window.open(installerUrl, '_blank', 'noopener,noreferrer');
-                      } else {
-                        onOpenUKeySettings();
-                      }
-                    }}
-                  >
-                    <ProtoIcon name="download" size={12} />
-                    <span>下载安装包 (.exe)</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="bv261-mini-btn bv261-mini-btn--accent"
-                    disabled={probing}
-                    onClick={onRecheckUKey}
-                  >
-                    重新检测
-                  </button>
-                </div>
-              )}
+              <div className="bv261-chk-acts">
+                <button
+                  type="button"
+                  className="bv261-mini-btn bv261-mini-btn--accent"
+                  onClick={onOpenBidbotSettings}
+                >
+                  <ProtoIcon name="settings" size={12} />
+                  <span>{helperReady ? '重新配置 UKey 信息' : '打开配置窗口'}</span>
+                </button>
+              </div>
             </div>
 
-            <div className={`bv261-chk ${keyOk ? 'is-ok' : 'is-missing'}`}>
+            <div className={`bv261-chk ${keyOk ? 'is-ok' : daemonOk ? 'is-warn' : 'is-missing'}`}>
               <div className="bv261-chk-main">
                 <span className="bv261-chk-lbl">
                   <ProtoIcon name={keyOk ? 'checkCircle' : 'alert'} size={14} />
@@ -224,21 +214,20 @@ export const UKeyDownloadModal: React.FC<UKeyDownloadModalProps> = ({
             <div className="bv261-step-hd">
               <span className="bv261-step-title">
                 <span className="bv261-step-num">步骤 2</span>
-                安全派发至本机下载助手（网页不收集 PIN / 密码）
+                安全派发至本机下载助手（凭据仅存本机）
               </span>
             </div>
             <div className="bv-ukey-sec-note" style={{ marginTop: 4 }}>
               <ProtoIcon name="shieldCheck" size={16} />
               <span>
-                为防止锁卡与口令泄露，网页端仅调用只读 <code>GetCertList</code> 并在后端创建待领任务；
-                ECP 登录密码与 UKey PIN 码均仅在本机 <code>bidbot</code> 桌面助手内填写，由助手轮询领取、自动拉取并回传递归解压。
+                国网 ECP 密码与 UKey PIN 码仅保存在本机 <code>bidbot</code> 桌面助手内，网页端绝不收集或存储明文口令；确认派发后由本机助手自动拉取并回传递归解压。
               </span>
             </div>
           </div>
 
           {!user && (
             <div className="bv261-alert is-show" role="alert">
-              尚未登录企业账号，请先登录后再创建企业标书下载任务。
+              本机 UKey 与结算信息已配置就绪；提交下载任务到平台队列需先登录弈举投标工作台账号（登录不影响本机 UKey 配置）。
             </div>
           )}
 
@@ -254,9 +243,9 @@ export const UKeyDownloadModal: React.FC<UKeyDownloadModalProps> = ({
             <button
               type="button"
               className="bv261-pill"
-              onClick={onOpenUKeySettings}
+              onClick={onOpenBidbotSettings}
             >
-              配置助手与 UTCDaemon 地址
+              重新配置 UKey 信息
             </button>
           </div>
           <div className="bv261-foot-btns">
@@ -273,10 +262,10 @@ export const UKeyDownloadModal: React.FC<UKeyDownloadModalProps> = ({
                 className="bv260-btn bv260-btn--bid"
                 style={{ padding: '0 14px' }}
                 onClick={() =>
-                  onOpenLogin('创建国网标书下载任务前，请先登录企业账号')
+                  onOpenLogin('创建标书下载任务至平台队列需先登录弈举工作台账号（不影响本机 UKey 配置）')
                 }
               >
-                去登录企业账号
+                登录弈举投标工作台
               </button>
             ) : (
               <button

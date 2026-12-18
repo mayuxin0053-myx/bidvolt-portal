@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchBidDownloadTasks,
   fetchPortalConfig,
@@ -8,17 +8,20 @@ import {
   logoutPortal,
 } from './api/portal';
 import {
+  createOfflineBidbotStatus,
+  fetchBidbotStatus,
   getSavedUKeyDaemonUrl,
   getSavedWorkbenchUrl,
+  openBidbotSettings,
   probeLocalUKey,
 } from './api/ukey';
+import { BidbotGateModal, type BidbotGateMode } from './components/BidbotGateModal';
 import { DownloadBucketDrawer } from './components/DownloadBucketDrawer';
 import { FilePreviewModal, type PreviewTarget } from './components/FilePreviewModal';
 import { HandoffModal } from './components/HandoffModal';
 import { LoginModal } from './components/LoginModal';
 import { Navbar } from './components/Navbar';
 import { UKeyDownloadModal, type UKeyDownloadTarget } from './components/UKeyDownloadModal';
-import { UKeySettingsDrawer } from './components/UKeySettingsDrawer';
 import { DownloadExtractPage } from './pages/DownloadExtractPage';
 import { HomePage } from './pages/HomePage';
 import { NoticeDetailPage } from './pages/NoticeDetailPage';
@@ -27,6 +30,7 @@ import { ProductPage } from './pages/ProductPage';
 import { SupportPage } from './pages/SupportPage';
 import { WorkbenchPage } from './pages/WorkbenchPage';
 import type {
+  BidbotBridgeStatus,
   BidDownloadTask,
   Enterprise,
   NoticeSummary,
@@ -86,6 +90,17 @@ export const App: React.FC = () => {
   const [ukeyProbe, setUKeyProbe] = useState<UKeyProbeResult | null>(null);
   const [probingUKey, setProbingUKey] = useState(false);
 
+  // 本机 bidbot 桌面端脱敏状态（仅来自 GET http://127.0.0.1:58910/status）
+  const [bidbotStatus, setBidbotStatus] = useState<BidbotBridgeStatus>(
+    createOfflineBidbotStatus,
+  );
+  const [gateModal, setGateModal] = useState<{
+    open: boolean;
+    mode: BidbotGateMode;
+    reasonText: string;
+  }>({ open: false, mode: 'not_running', reasonText: '' });
+  const pendingActionRef = useRef<(() => void) | null>(null);
+
   const [bidTasks, setBidTasks] = useState<BidDownloadTask[]>([]);
   const [unzipTasks, setUnzipTasks] = useState<UnzipTask[]>([]);
   const [loadingTasks, setLoadingTasks] = useState(false);
@@ -94,7 +109,6 @@ export const App: React.FC = () => {
   const [loginOpen, setLoginOpen] = useState(false);
   const [loginHint, setLoginHint] = useState('');
   const [bucketOpen, setBucketOpen] = useState(false);
-  const [ukeySettingsOpen, setUKeySettingsOpen] = useState(false);
   const [downloadTarget, setDownloadTarget] = useState<UKeyDownloadTarget | null>(null);
   const [handoffPayload, setHandoffPayload] = useState<WorkbenchHandoffRequest | null>(null);
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
@@ -142,6 +156,37 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
+  const refreshBidbotStatus = useCallback(async (): Promise<BidbotBridgeStatus> => {
+    const st = await fetchBidbotStatus();
+    setBidbotStatus(st);
+    return st;
+  }, []);
+
+  // 启动时 + 窗口聚焦/可见时 + 5秒轻轮询同步本机 bidbot 脱敏状态
+  useEffect(() => {
+    void refreshBidbotStatus();
+    const onFocus = () => {
+      void refreshBidbotStatus();
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshBidbotStatus();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVis);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshBidbotStatus();
+      }
+    }, 5000);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVis);
+      window.clearInterval(timer);
+    };
+  }, [refreshBidbotStatus]);
+
   const refreshTasks = useCallback(async () => {
     setLoadingTasks(true);
     try {
@@ -162,13 +207,89 @@ export const App: React.FC = () => {
     async (overrideUrl?: string) => {
       setProbingUKey(true);
       try {
-        const res = await probeLocalUKey(overrideUrl || ukeyDaemonUrl);
+        const [res] = await Promise.all([
+          probeLocalUKey(overrideUrl || ukeyDaemonUrl),
+          refreshBidbotStatus(),
+        ]);
         setUKeyProbe(res);
       } finally {
         setProbingUKey(false);
       }
     },
-    [ukeyDaemonUrl],
+    [ukeyDaemonUrl, refreshBidbotStatus],
+  );
+
+  // 点击「打开账号与 PIN 设置」/「重新配置 UKey 信息」：直接唤起 bidbot 精简合一配置窗
+  const handleOpenBidbotSettings = useCallback(async () => {
+    const res = await openBidbotSettings();
+    if (res.ok) {
+      showToast('已唤起本机「弈举标书助手」UKey 与企业结算配置窗口', 'success');
+      void refreshBidbotStatus();
+      return;
+    }
+    pendingActionRef.current = null;
+    setGateModal({
+      open: true,
+      mode: 'not_running',
+      reasonText:
+        '未检测到运行中的本地投标助手，请先下载/启动投标助手，打开后将自动弹出配置窗口。',
+    });
+  }, [refreshBidbotStatus, showToast]);
+
+  // 点击「下载助手安装包」：若本机已运行直接唤起配置窗，否则触发下载或打开安装引导
+  const handleInstallOrConfigureBidbot = useCallback(async () => {
+    const st = await refreshBidbotStatus();
+    if (st.reachable) {
+      const wake = await openBidbotSettings();
+      if (wake.ok) {
+        showToast('已检测到本机投标助手正在运行，已为您唤起 UKey 与企业结算配置窗口', 'success');
+        return;
+      }
+    }
+    const installerUrl = config?.latest_client?.download_url || '';
+    if (config?.latest_client?.file_available && installerUrl) {
+      window.open(installerUrl, '_blank', 'noopener,noreferrer');
+      showToast('正在下载弈举标书下载助手，安装并打开后将自动弹出配置窗口', 'info');
+    } else {
+      pendingActionRef.current = null;
+      setGateModal({
+        open: true,
+        mode: 'not_running',
+        reasonText:
+          '未检测到运行中的本地投标助手，请先下载/启动投标助手，打开后将自动弹出配置窗口，保存后即可下载和解压标书。',
+      });
+    }
+  }, [config, refreshBidbotStatus, showToast]);
+
+  // 前置配置门禁：下载/解压标书前实时校验 bidbot 运行态与 configured 状态
+  const ensureBidbotConfigured = useCallback(
+    async (onReady: () => void) => {
+      const st = await refreshBidbotStatus();
+      if (st.reachable && st.configured) {
+        onReady();
+        return;
+      }
+      pendingActionRef.current = onReady;
+      if (!st.reachable) {
+        void openBidbotSettings();
+        setGateModal({
+          open: true,
+          mode: 'not_running',
+          reasonText:
+            '未检测到运行中的本地投标助手，请先下载/启动投标助手并完成 UKey 与企业结算配置，保存后即可下载和解压标书。',
+        });
+        return;
+      }
+      // 已运行但未配置：自动唤起 bidbot 精简合一配置窗并等待保存完成
+      await openBidbotSettings();
+      setGateModal({
+        open: true,
+        mode: 'not_configured',
+        reasonText:
+          '请先在弹出的窗口中完成国网 ECP 与企业结算信息填写并保存，保存后即可下载和解压标书。',
+      });
+    },
+    [refreshBidbotStatus],
   );
 
   useEffect(() => {
@@ -243,22 +364,35 @@ export const App: React.FC = () => {
     setEnterprise(null);
     setBidTasks([]);
     setUnzipTasks([]);
-    showToast('已安全退出登录，当前为访客模式', 'info');
+    void refreshBidbotStatus();
+    showToast('已退出弈举投标工作台登录（本机 UKey 配置不受影响）', 'info');
   };
 
-  const openDownloadFromSummary = (n: NoticeSummary) => {
-    setDownloadTarget({
-      notice_id: n.notice_id,
-      project_code: n.project_code,
-      project_name: n.project_name,
-      notice_type_name: n.notice_type_name,
-      ended: n.ended,
-      lot_id: n.first_lot?.id ?? null,
-      lot_code: n.first_lot?.lot_code || '',
-      lot_name: n.first_lot?.lot_name || '',
-      batch_all_lots: !n.first_lot,
-    });
-  };
+  const openDownloadTargetWithGate = useCallback(
+    (target: UKeyDownloadTarget) => {
+      void ensureBidbotConfigured(() => {
+        setDownloadTarget(target);
+      });
+    },
+    [ensureBidbotConfigured],
+  );
+
+  const openDownloadFromSummary = useCallback(
+    (n: NoticeSummary) => {
+      openDownloadTargetWithGate({
+        notice_id: n.notice_id,
+        project_code: n.project_code,
+        project_name: n.project_name,
+        notice_type_name: n.notice_type_name,
+        ended: n.ended,
+        lot_id: n.first_lot?.id ?? null,
+        lot_code: n.first_lot?.lot_code || '',
+        lot_name: n.first_lot?.lot_name || '',
+        batch_all_lots: !n.first_lot,
+      });
+    },
+    [openDownloadTargetWithGate],
+  );
 
   const openHandoffFromSummary = (n: NoticeSummary) => {
     setHandoffPayload({
@@ -277,6 +411,7 @@ export const App: React.FC = () => {
         currentRoute={route}
         user={user}
         enterprise={enterprise}
+        bidbotStatus={bidbotStatus}
         bucketCount={bucketCount}
         onNavigate={(r) => navigate(r)}
         onOpenBucket={() => {
@@ -287,10 +422,7 @@ export const App: React.FC = () => {
           setLoginHint('');
           setLoginOpen(true);
         }}
-        onOpenUKeySettings={() => {
-          setUKeySettingsOpen(true);
-          void runUKeyProbe();
-        }}
+        onOpenBidbotSettings={() => void handleOpenBidbotSettings()}
         onLogout={() => void handleLogout()}
       />
 
@@ -325,7 +457,7 @@ export const App: React.FC = () => {
               user={user}
               config={config}
               onNavigate={(r) => navigate(r)}
-              onOpenDownloadModal={(target) => setDownloadTarget(target)}
+              onOpenDownloadModal={openDownloadTargetWithGate}
               onOpenHandoffModal={(payload) => setHandoffPayload(payload)}
               onOpenPreview={(target) => setPreviewTarget(target)}
             />
@@ -336,6 +468,7 @@ export const App: React.FC = () => {
               user={user}
               config={config}
               ukeyProbe={ukeyProbe}
+              bidbotStatus={bidbotStatus}
               probing={probingUKey}
               bidTasks={bidTasks}
               unzipTasks={unzipTasks}
@@ -346,7 +479,9 @@ export const App: React.FC = () => {
                 setLoginHint('');
                 setLoginOpen(true);
               }}
-              onOpenUKeySettings={() => setUKeySettingsOpen(true)}
+              onOpenBidbotSettings={() => void handleOpenBidbotSettings()}
+              onInstallOrConfigureBidbot={() => void handleInstallOrConfigureBidbot()}
+              onEnsureBidbotConfigured={(cb) => void ensureBidbotConfigured(cb)}
               onOpenHandoff={(payload) => setHandoffPayload(payload)}
               onOpenPreview={(target) => setPreviewTarget(target)}
               onNotify={showToast}
@@ -357,9 +492,11 @@ export const App: React.FC = () => {
             <SupportPage
               config={config}
               ukeyProbe={ukeyProbe}
+              bidbotStatus={bidbotStatus}
               probing={probingUKey}
               onRecheckUKey={() => void runUKeyProbe()}
-              onOpenUKeySettings={() => setUKeySettingsOpen(true)}
+              onOpenBidbotSettings={() => void handleOpenBidbotSettings()}
+              onInstallOrConfigureBidbot={() => void handleInstallOrConfigureBidbot()}
               onOpenBuy={handleOpenBuy}
               onNavigate={(r) => navigate(r)}
               onNotify={showToast}
@@ -398,13 +535,14 @@ export const App: React.FC = () => {
         user={user}
         config={config}
         ukeyProbe={ukeyProbe}
+        bidbotStatus={bidbotStatus}
         probing={probingUKey}
         onRecheckUKey={() => void runUKeyProbe()}
         onOpenLogin={(hint) => {
           setLoginHint(hint);
           setLoginOpen(true);
         }}
-        onOpenUKeySettings={() => setUKeySettingsOpen(true)}
+        onOpenBidbotSettings={() => void handleOpenBidbotSettings()}
         onClose={() => setDownloadTarget(null)}
         onCreated={(count, firstTask) => {
           setDownloadTarget(null);
@@ -419,18 +557,29 @@ export const App: React.FC = () => {
         }}
       />
 
-      <UKeySettingsDrawer
-        open={ukeySettingsOpen}
-        ukeyDaemonUrl={ukeyDaemonUrl}
-        ukeyProbe={ukeyProbe}
-        probing={probingUKey}
-        user={user}
-        enterprise={enterprise}
+      <BidbotGateModal
+        open={gateModal.open}
+        mode={gateModal.mode}
+        reasonText={gateModal.reasonText}
         config={config}
-        onChangeDaemonUrl={setUKeyDaemonUrl}
-        onRecheck={(url) => void runUKeyProbe(url)}
-        onClose={() => setUKeySettingsOpen(false)}
-        onNotify={showToast}
+        bidbotStatus={bidbotStatus}
+        onPollStatus={refreshBidbotStatus}
+        onWakeSettings={() => void openBidbotSettings()}
+        onConfiguredReady={(st) => {
+          setBidbotStatus(st);
+          setGateModal((prev) => ({ ...prev, open: false }));
+          showToast(
+            `UKey 与企业结算配置已就绪（${st.enterprise_name || st.user_name}）`,
+            'success',
+          );
+          const pending = pendingActionRef.current;
+          pendingActionRef.current = null;
+          if (pending) pending();
+        }}
+        onClose={() => {
+          pendingActionRef.current = null;
+          setGateModal((prev) => ({ ...prev, open: false }));
+        }}
       />
 
       <DownloadBucketDrawer
@@ -447,7 +596,7 @@ export const App: React.FC = () => {
         onNavigateDownloads={() => navigate('download_extract')}
         onOpenUKeySettings={() => {
           setBucketOpen(false);
-          setUKeySettingsOpen(true);
+          void handleOpenBidbotSettings();
         }}
         onStartBidFromBidTask={(t) =>
           setHandoffPayload({

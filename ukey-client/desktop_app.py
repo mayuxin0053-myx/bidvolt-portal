@@ -44,6 +44,13 @@ from logging_setup import setup_logging
 from server_client import TaskExecutionService
 from task_runner import CycleResult, RunnerEvents, TaskRunner
 from ukey_login import UKeyClient
+from portal_settings_dialog import (
+    PortalBridgeServer,
+    PortalSettingsDialog,
+    is_portal_configured,
+    register_bidbot_url_protocol,
+    try_wake_existing_instance,
+)
 
 try:
     import pystray
@@ -59,8 +66,11 @@ logger = logging.getLogger(__name__)
 
 
 class DesktopClientApp:
-    def __init__(self, root: tk.Tk):
+    def __init__(self, root: tk.Tk, auto_open_settings: bool = False):
         self.root = root
+        self._auto_open_portal_settings = bool(auto_open_settings)
+        self._portal_settings_dlg: PortalSettingsDialog | None = None
+        self._portal_bridge: PortalBridgeServer | None = None
         self.root.title(f"{APP_NAME_CN} v{APP_VERSION}")
         self.root.minsize(980, 640)
         self.root.resizable(True, True)
@@ -118,7 +128,14 @@ class DesktopClientApp:
         self.root.bind("<Unmap>", self._on_window_unmap)
         self._is_minimized = False
 
-        # 启动流程：空配置 → 打开配置页；已有配置 → 自动登录；自动登录失败 → 配置页
+        # 本机环回官网桥接服务（仅 127.0.0.1:58910）+ 当前用户 bidbot:// 协议注册
+        register_bidbot_url_protocol()
+        self._portal_bridge = PortalBridgeServer(
+            on_open_settings=lambda: self.root.after(0, self.open_portal_settings_dialog)
+        )
+        self._portal_bridge.start()
+
+        # 启动流程：空配置 → 打开精简合一配置窗；已有配置 → 自动登录；自动登录失败 → 配置页
         self.root.after(200, self._run_startup_flow)
 
         # 启动时清理过期下载文件，之后每小时执行一次
@@ -2254,6 +2271,12 @@ class DesktopClientApp:
 
         cfg = self.get_runtime_config()
 
+        if self._auto_open_portal_settings or not is_portal_configured(cfg):
+            logger.info("首次运行或未完成 UKey/结算配置，自动弹出精简合一配置窗")
+            self.open_portal_settings_dialog()
+            if not self._is_config_ready(cfg):
+                return
+
         # 不再自动打开配置对话框，用户手动点击配置按钮
         if not self._is_config_ready(cfg):
             logger.info("首次运行或配置不完整，请点击配置按钮填写信息")
@@ -2355,8 +2378,33 @@ class DesktopClientApp:
                 return
         self._shutdown_app()
 
+    def open_portal_settings_dialog(self):
+        """弹出官网同款墨绿风「UKey 与企业结算」精简合一配置窗（单例置顶复用）。"""
+        if self._portal_settings_dlg is not None and self._portal_settings_dlg.is_alive():
+            self._portal_settings_dlg.reload_from_disk()
+            self._portal_settings_dlg.bring_to_front()
+            return
+
+        def _on_saved(_saved_cfg: dict[str, Any]):
+            self._reload_config_from_disk()
+
+        def _on_closed():
+            self._portal_settings_dlg = None
+
+        self._portal_settings_dlg = PortalSettingsDialog(
+            self.root,
+            on_saved=_on_saved,
+            on_closed=_on_closed,
+        )
+
     def _shutdown_app(self):
         self.polling_enabled = False
+        if self._portal_bridge is not None:
+            try:
+                self._portal_bridge.stop()
+            except Exception:
+                pass
+            self._portal_bridge = None
         if self._poll_after_id is not None:
             try:
                 self.root.after_cancel(self._poll_after_id)
@@ -2402,6 +2450,14 @@ class DesktopClientApp:
 
 
 def main():
+    args_lower = [str(a).strip().lower() for a in sys.argv[1:]]
+    want_open_settings = any(
+        a == "--open-settings" or a.startswith("bidbot://settings")
+        for a in args_lower
+    )
+    if want_open_settings and try_wake_existing_instance():
+        return
+
     # Windows DPI 感知：让 tkinter 在高 DPI 屏幕上渲染清晰图标和文字
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)  # PROCESS_PER_MONITOR_DPI_AWARE
@@ -2421,7 +2477,7 @@ def main():
             root = tk.Tk()
     else:
         root = tk.Tk()
-    DesktopClientApp(root)
+    DesktopClientApp(root, auto_open_settings=want_open_settings)
     root.mainloop()
 
 

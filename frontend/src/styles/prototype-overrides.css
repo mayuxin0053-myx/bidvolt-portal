@@ -106,3 +106,26 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* 保障右上角双态用户名称（含 UKey 企业/联系人名）在 1440/1280 宽度下单行省略不换行 */
+.user-dropdown-toggle .user-name {
+  display: inline-block;
+  max-width: 168px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.bvp-ukey-status-tag {
+  display: inline-block;
+  margin-top: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e6f4f1;
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
