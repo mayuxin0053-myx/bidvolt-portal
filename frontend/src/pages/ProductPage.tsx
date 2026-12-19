@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import type { BVBox3DHandle } from '../types/prototypeGlobals';
 
 interface ProductPageProps {
   onOpenBuy: (model: 'both' | 'mini' | 'pro') => void;
@@ -6,7 +7,6 @@ interface ProductPageProps {
 }
 
 type StageKey = 'step1' | 'step2' | 'step3' | 'step4';
-type DeviceFace = 'Front' | 'Back';
 
 const STAGES: Array<{
   key: StageKey;
@@ -73,32 +73,69 @@ const ARCH_NODES: Array<[string, string, string, string]> = [
 const DEVICE_SPECS = {
   mini: {
     name: 'Mini',
-    subtitle: '大圆角机身 · 环形底栅 · Y2 弧页浅凹顶标 · 齐平开机键',
-    size: '12 × 12 × 7 cm',
-    storage: '64GB 统一内存 · 1TB 固态硬盘',
-    capacity: '1–2 份标书并发',
-    team: '1–5 人小微投标团队',
-    Front: '/assets/miniFront.webp',
-    Back: '/assets/miniBack.webp',
+    subtitle: '石墨黑尼龙 · 提前起弧大圆角 · 底部环形风口 · 顶盖同色浅凹 YIJU 横标',
+    size: '12 × 12 × 4 cm',
+    storage: '32GB 内存 / 6TB 存储',
+    capacity: '支持 10～15 份标书同时撰写',
+    team: '适合小型团队',
   },
   pro: {
     name: 'Pro',
-    subtitle: '斜切上盖 · 立体竖栅 · Y2 弧页浅凹顶标 · 齐平开机键',
+    subtitle: '石墨黑尼龙 · 整圈 228 片柔弧竖栅 · 顶盖同色浅凹 YIJU 横标',
     size: '18 × 18 × 10 cm',
-    storage: '128GB 统一内存 · 4TB 固态硬盘',
-    capacity: '4–6 份标书并发',
-    team: '5–20 人中大型投标部门',
-    Front: '/assets/proFront.webp',
-    Back: '/assets/proBack.webp',
+    storage: '64GB 内存 / 30TB 存储',
+    capacity: '支持 30～40 份标书同时撰写',
+    team: '适合中大型团队',
   },
 } as const;
 
+function DevicePreview({ id }: { id: keyof typeof DEVICE_SPECS }) {
+  const stage = useRef<HTMLDivElement>(null);
+  const viewer = useRef<BVBox3DHandle | null>(null);
+  const [face, setFace] = useState<'front' | 'back' | '3d'>('front');
+  const name = DEVICE_SPECS[id].name;
+
+  useEffect(() => {
+    if (!stage.current) return;
+    const handle = window.BVBox3D?.mount(stage.current, {
+      initialModel: id,
+      theme: 'dark',
+      compact: true,
+      onViewChange: setFace,
+    });
+    if (typeof handle === 'function') return handle;
+    viewer.current = handle ?? null;
+    return () => {
+      handle?.destroy?.();
+      viewer.current = null;
+    };
+  }, [id]);
+
+  return (
+    <>
+      <div className="bvp-box-cardhead">
+        <h3>弈举投标工作站 {name}</h3>
+        <div className="bvp-box-switch" role="group" aria-label={`${name} 视角`}>
+          {(['front', 'back'] as const).map((view) => (
+            <button
+              key={view}
+              type="button"
+              data-face={view === 'front' ? 'Front' : 'Back'}
+              aria-pressed={face === view}
+              onClick={() => viewer.current?.setView?.(view)}
+            >
+              {view === 'front' ? '正面' : '插口面'}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="bvp-box-stage" ref={stage} />
+    </>
+  );
+}
+
 export const ProductPage: React.FC<ProductPageProps> = ({ onOpenBuy, onOpenVideo }) => {
   const [activeStage, setActiveStage] = useState<StageKey>('step1');
-  const [faces, setFaces] = useState<{ mini: DeviceFace; pro: DeviceFace }>({
-    mini: 'Front',
-    pro: 'Front',
-  });
   const [lightbox, setLightbox] = useState<{ src: string; alt: string; actualSize: boolean } | null>(
     null,
   );
@@ -108,16 +145,10 @@ export const ProductPage: React.FC<ProductPageProps> = ({ onOpenBuy, onOpenVideo
   const renderDeviceCard = (id: 'mini' | 'pro') => {
     const spec = DEVICE_SPECS[id];
     const stationSpec = window.BVStationSpecs?.[id];
-    const face = faces[id];
-    const imgSrc = spec[face];
-    const imgAlt = `弈举投标工作站 ${spec.name} ${face === 'Front' ? '正面' : '插口面'}`;
     const rows: Array<[string, string]> = [
       ['内存 / 存储', stationSpec?.storage || spec.storage],
       ['并发撰写', stationSpec?.capacity || spec.capacity],
-      [
-        '机身尺寸',
-        stationSpec?.size ? `${stationSpec.size.join(' × ')} cm` : spec.size,
-      ],
+      ['机身尺寸', stationSpec ? `${stationSpec.size.join(' × ')} cm` : spec.size],
       ['适用团队', stationSpec?.team || spec.team],
       ['预装软件', '标书智能撰写 / 智能审核 / 企业资料库'],
       ['部署方式', '企业内网部署，办公电脑通过弈举投标助手获取招标文件'],
@@ -126,32 +157,7 @@ export const ProductPage: React.FC<ProductPageProps> = ({ onOpenBuy, onOpenVideo
 
     return (
       <article key={id} data-device={id}>
-        <div className="bvp-box-cardhead">
-          <h3>弈举投标工作站 {spec.name}</h3>
-          <div className="bvp-box-switch" role="group" aria-label={`${spec.name}设计图`}>
-            {(['Front', 'Back'] as const).map((f) => (
-              <button
-                key={f}
-                type="button"
-                data-face={f}
-                aria-pressed={face === f}
-                onClick={() => setFaces((prev) => ({ ...prev, [id]: f }))}
-              >
-                {f === 'Front' ? '正面' : '插口面'}
-              </button>
-            ))}
-          </div>
-        </div>
-        <figure>
-          <button
-            type="button"
-            data-zoom=""
-            className="bvp-box-photo"
-            onClick={() => setLightbox({ src: imgSrc, alt: imgAlt, actualSize: false })}
-          >
-            <img src={imgSrc} alt={imgAlt} />
-          </button>
-        </figure>
+        <DevicePreview id={id} />
         <h4>{spec.subtitle}</h4>
         <dl>
           {rows.map(([k, v]) => (

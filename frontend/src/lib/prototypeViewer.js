@@ -1,9 +1,9 @@
-// Extracted verbatim from 标讯平台官网-概念原型-20261217.html <script id="viewer">
+// Interactive viewer and dialogs adapted from the portal prototype.
 /* eslint-disable */
 ;(function (window, document) {
   'use strict';
   const specs = window.BVStationSpecs = {
-    mini: {name:'Mini', size:[12,12,7], storage:'32GB 内存 / 6TB 存储', capacity:'支持 10～15 份标书同时撰写', team:'适合小型团队'},
+    mini: {name:'Mini', size:[12,12,4], storage:'32GB 内存 / 6TB 存储', capacity:'支持 10～15 份标书同时撰写', team:'适合小型团队'},
     pro: {name:'Pro', size:[18,18,10], storage:'64GB 内存 / 30TB 存储', capacity:'支持 30～40 份标书同时撰写', team:'适合中大型团队'}
   };
   const labels = {both:'双机', mini:specs.mini.name, pro:specs.pro.name};
@@ -12,15 +12,16 @@
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
   const degrees = Math.PI / 180;
   const grain = document.createElement('canvas');
-  // Y2 master, 240 x 240. Keep the Y-shaped gap at lid height.
-  const leaf=new Path2D('M0 49C37 65 74 90 103 125V213C73 191 41 178 5 178Z');
-  const pages=new Path2D('M16 26C56 24 93 39 120 61C147 39 184 24 224 26C187 42 149 73 120 102C91 73 53 42 16 26Z');
-  pages.addPath(leaf);
-  pages.addPath(leaf,new DOMMatrix([-1,0,0,1,240,0]));
-  const stamp=new Path2D();
-  stamp.addPath(pages,new DOMMatrix([.72,0,0,.72,-86.4,-86.4]));
-  const groove=new Path2D();
-  groove.arc(0,0,117.84,0,Math.PI*2);
+  // Same horizontal YIJU outline as the recessed mark on both 2026-12-19 lids.
+  const stamp = new Path2D([
+    'M0 74 H135 L243 248 L351 74 H486 L302 348 V519 H184 V348 Z',
+    'M549 74 H667 V519 H549 Z',
+    'M730 352 H841 C844 404 872 428 921 428 C969 428 994 404 994 348 V74 H1112 V345 C1112 467 1044 526 921 526 C799 526 730 467 730 352 Z',
+    'M1175 74 H1293 V324 C1293 394 1328 428 1391 428 C1453 428 1488 394 1488 324 V74 H1606 V324 C1606 456 1530 526 1391 526 C1252 526 1175 456 1175 324 Z',
+    'M1721 0 H2666 V600 H1721 Z',
+    'M1763 31 H1952 L2066 208 L2180 31 H2369 C2299 146 2221 247 2147 352 V569 H1975 V345 Z',
+    'M2414 31 H2624 V392 C2624 490 2545 569 2447 569 H2187 L2264 423 H2406 C2437 423 2452 403 2452 368 V190 H2315 Z',
+  ].join(' '));
   let grainPattern;
   function prepareTextures() {
     if (grainPattern) return;
@@ -58,11 +59,11 @@
     return points;
   }
   function geometry(pro) {
-    const r = pro ? 26 : 56;
+    const r = pro ? 33 : 80;
     const {size} = specs[pro?'pro':'mini'];
-    const fins=outline(r,pro?3:17,pro?11.5:9.2,true);
+    const fins=pro?outline(r,3,6.6,true):[];
     const cut=p => pro ? 43 + (p.z+187)/374 * (28 + 54*Math.sin(p.x/161)) : 22;
-    const d=pro?2.8:2.2;
+    const d=1.8;
     for (const p of fins) {
       p.left={x:p.x-d*p.nz,z:p.z+d*p.nx};
       p.right={x:p.x+d*p.nz,z:p.z-d*p.nx};
@@ -70,8 +71,8 @@
     }
     return {
       // X bounds are ±200. Normalize Z and Y to the physical chassis dimensions.
-      pro, h:400 * size[2] / size[0], scale:size[0] / specs.pro.size[0],
-      shell:outline(r), bottom:outline(r,pro?6:21),
+      pro, h:400 * size[2] / size[0],
+      shell:outline(r), bottom:pro?outline(r,6):outline(186,60),
       vent:outline(r,pro?3:17), fins, cut
     };
   }
@@ -100,20 +101,39 @@
     g.restore();
   }
 
-  // Perspective and tangent visibility are shared by the casing, fins, ports and logo.
+  function contactShadow(g,pro,cx,baseline,scale,span,yaw,pitch,dpr) {
+    const angle=yaw*degrees, c=Math.cos(angle), s=Math.sin(angle);
+    const depth=Math.max(.045,Math.sin(pitch*degrees));
+    // Project the Mini's 84 mm circular plinth or Pro's rounded 180 mm base
+    // onto the floor. The contact edge rotates with the machine.
+    const half=scale*(pro ? .09 : .042);
+    const radius=pro ? .015*scale : half;
+    const extent=(half-radius)*(Math.abs(c)+Math.abs(s))+radius;
+    const y=baseline-depth*extent;
+    halo(g,cx,y,span*.62,depth*extent+span*.09,[[0,'#010405ff'],[.53,'#030607b0'],[1,'#03060900']]);
+    g.save();
+    g.transform(c,-s*depth,s,c*depth,cx,y);
+    g.beginPath();
+    g.roundRect(-half,-half,half*2,half*2,radius);
+    g.fillStyle='#010304eb';
+    g.shadowColor='#000000f5';
+    g.shadowBlur=Math.max(5,span*.032)*dpr;
+    g.fill();
+    g.restore();
+  }
+
+  // Match the WebGL camera while the model loads or WebGL is unavailable.
   function projectDevice(device, yaw, pitch) {
-    const angle = yaw*degrees, elevation = pitch*degrees;
+    const angle = -yaw*degrees, elevation = pitch*degrees;
     const c=Math.cos(angle), s=Math.sin(angle), cp=Math.cos(elevation), sp=Math.sin(elevation);
-    const f=2090, camX=f*cp*s, camZ=f*cp*c;
     function project(x,y,z) {
       z *= 200/187;
-      const depth=x*s+z*c, k=f/(f-depth*cp-y*sp);
-      return [(x*c-z*s)*k, (depth*sp-y*cp)*k];
+      return [x*c-z*s, (x*s+z*c)*sp-y*cp];
     }
-    const {shell, h, scale}=device;
+    const {shell, h}=device;
     const half = h/2;
     const at = (p,y) => project(p.x,y,p.z);
-    const visible = p => (camX-p.x)*p.nx+(camZ*187/200-p.z)*p.nz > 0;
+    const visible = p => s*p.nx+c*p.nz > 0;
     const top=[];
     let left=Infinity,right=-Infinity,up=Infinity,down=-Infinity;
     for (const p of shell) {
@@ -122,12 +142,12 @@
       left=Math.min(left,a[0],b[0]); right=Math.max(right,a[0],b[0]);
       up=Math.min(up,a[1],b[1]); down=Math.max(down,a[1],b[1]);
     }
-    return {cos:c,sin:s,device,half,project,at,visible,top,camZ,showTop:f*sp>half,showBottom:f*sp< -half,
-      left,right,up,down,width:(right-left)*scale,height:(down-up)*scale};
+    return {cos:c,sin:s,device,half,project,at,visible,top,showTop:sp>0,showBottom:sp<0,
+      left,right,up,down};
   }
 
   function paintDevice(g, scene) {
-    const {device,half,project,at,visible,top,camZ,showTop,showBottom,left,right,up,down}=scene;
+    const {device,half,project,at,visible,top,showTop,showBottom,left,right,up,down}=scene;
     const {pro,shell,vent,bottom,cut}=device;
     const fill = (path,style) => {g.fillStyle=style;g.fill(path)};
     const edge = (path,style,size) => {g.strokeStyle=style;g.lineWidth=size;g.stroke(path)};
@@ -190,14 +210,14 @@
       const shine = Math.exp(-Math.pow((normal+.79)/.18,2))*52
         + Math.exp(-Math.pow((normal-.64)/.15,2))*31;
       const k=Math.round(40+22*(1-t)**3+10*t**6+shine+9*Math.abs(normal)**6);
-      side.addColorStop(t,'rgb('+k+','+k+','+(k+1)+')');
+      side.addColorStop(t,'rgb('+k+','+(k+4)+','+(k+8)+')');
     }
     fill(body,side);
     edge(body,side,1.2);
     fill(body,gradient(g,0,up,0,down,[[0,'#e1fbff1a'],[.48,'#24242514'],[.75,'#00000038'],[1,'#9398981f']]));
     fill(body,grainPattern);
-    if (Math.abs(camZ)>187) {
-      const back=camZ<0;
+    if (Math.abs(scene.cos)>.05) {
+      const back=scene.cos<0;
       // Restrict the controls to the flat face at grazing angles.
       g.save();
       g.clip(body);
@@ -206,7 +226,7 @@
     }
     if (showTop) {
       const cap=polygon(top);
-      const lid=gradient(g,left,up,right,down,[[0,'#777879'],[.16,'#575657'],[.41,'#353435'],[.68,'#272728'],[1,'#414143']]);
+      const lid=gradient(g,left,up,right,down,[[0,'#686e73'],[.16,'#50565a'],[.41,'#33393c'],[.68,'#292d30'],[1,'#40474d']]);
       fill(cap,lid);
       fill(cap,grainPattern);
       const light=gradient(g,left,0,right,0,[[0,'#fffcf9d9'],[.27,'#e7e9ec80'],[.72,'#a3adb156'],[1,'#e3eeeab3']]);
@@ -218,18 +238,12 @@
       edge(cap,light,1.25);
       {
         const [x,y]=project(0,half,0), [u,v]=project(1,half,0), [w,h]=project(0,half,187/200);
-        const k=(pro?33:28)/120;
+        const k=400*(32/120)/2666;
         g.save();
         g.transform((u-x)*k,(v-y)*k,(w-x)*k,(h-y)*k,x,y);
-        // Project a fixed studio light into the rotating lid's local axes.
-        const dx=scene.cos+2*scene.sin, dy=2*scene.cos-scene.sin;
-        g.save();
-        g.translate(dx,dy);
-        edge(groove,'#ffffff42',4.32);
-        fill(stamp,'#ffffff52');
-        g.restore();
-        edge(groove,'#090909c0',4.32);
-        fill(stamp,gradient(g,-dx*42,-dy*42,dx*42,dy*42,[[0,'#090909d6'],[1,'#212021e6']]));
+        g.translate(-1333,-300);
+        g.fillStyle='#1a1a1a99';
+        g.fill(stamp,'evenodd');
         g.restore();
       }
     }
@@ -266,9 +280,9 @@
     }
     if (!back) {
       if (!pro) {
-        for (const x of [-132,-85]) place(x,1,()=>usbC(true));
+        for (const x of [-112,-65]) place(x,7,()=>usbC(true));
       }
-      place(pro?-160:70,pro?-54:1,()=>{
+      place(pro?-160:67,pro?-54:7,()=>{
         const r=pro?10:12;
         g.beginPath();
         g.arc(0,0,r,0,Math.PI*2);
@@ -288,7 +302,7 @@
       });
       return;
     }
-    const y=pro?21:9;
+    const y=pro?-7:10;
     if (pro) place(0,y,()=>box(-145,-26,290,52,5,'#17171864','#121213'));
     place(-119,y,()=>{
       box(-12,-12,24,24,12,black,bevel);
@@ -335,9 +349,8 @@
   const mix=(a,b,t)=>a+(b-a)*t;
   let guideSeen=false;
 
-  // Register before mounting. factory({slots,contract,invalidate}) returns a synchronous
-  // render({ctx,width,height,model,yaw,pitch}) and optional destroy(). Each call draws
-  // one device into its own translated viewport. Return true to replace the Canvas model.
+  // Optional synchronous projection and draw hooks. Until the GLB is ready, the
+  // canvas illustration uses the same physical scale, pose and contact baseline.
   let glbFactory=null;
   function registerGlbRenderer(factory) {
     if (factory!==null && typeof factory!=='function') throw new TypeError('Expected a renderer factory or null');
@@ -346,24 +359,30 @@
   function mount(host, options={}) {
     instances.get(host)?.destroy();
     const assets=window.BVBoxAssets;
-    prepareTextures();
+    const rendered=new Set();
     const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
     const events=new AbortController();
     const listen=(el,type,fn)=>el.addEventListener(type,fn,{signal:events.signal});
-    const pose=key=>({yaw:origin[key],pitch:18,targetYaw:origin[key],targetPitch:18,vx:0,vy:0});
+    const pose=key=>({yaw:origin[key],pitch:15,targetYaw:origin[key],targetPitch:15,vx:0,vy:0});
     const poses={mini:pose('mini'),pro:pose('pro')};
     let focus=validModel(options.initialModel ?? options.model);
+    const compact=options.compact && focus!=='both';
+    let turn=null;
     let selected=focus==='both'?'mini':focus;
     const amount=key=>Number(key===focus);
     const blend={mini:amount('mini'),pro:amount('pro')};
     const drags=new Map();
     let zoom=1, targetZoom=1, pinch=null;
     let transition=null, tap=null, ignoreDoubleUntil=0;
-    let width=0,height=0,raf=0,last=0,dead=false,glb=null;
+    let width=0,height=0,dpr=1,raf=0,last=0,dead=false,glb=null;
     const wrap=document.createElement('div');
     wrap.className='bvx-viewer'+(options.theme==='dark'?'':' bvx-panel');
     wrap.draggable=false;
-    wrap.innerHTML=`
+    wrap.innerHTML=compact ? `
+      <div class="bvx-scene" draggable="false">
+        <canvas draggable="false" tabindex="0" aria-label="${labels[focus]} 三维模型，拖动或按方向键旋转，Home 复位"></canvas>
+        <span class="bvx-hint">拖动可 360° 查看</span>
+      </div>` : `
       <div class="bvx-scene" draggable="false">
         <canvas draggable="false" tabindex="0" aria-label="拖动旋转，双击切换单机。按 1 或 2 选择 Mini 或 Pro，方向键旋转，回车放大，Esc 返回，Home 复位"></canvas>
         <div class="bvx-captions">${models.map(key=>
@@ -376,7 +395,7 @@
         <button type="button" aria-label="缩小" data-step="-0.1">−</button>
         <button type="button" title="重置缩放" data-step="0">100%</button>
         <button type="button" aria-label="放大" data-step="0.1">+</button>
-        <button type="button" class="bvx-back" data-bvx-back>← 返回双机</button>
+        <button type="button" class="bvx-back" data-bvx-back>← 返回双机对比</button>
       </div>`;
     host.replaceChildren(wrap);
     const scene=wrap.querySelector('.bvx-scene');
@@ -384,10 +403,15 @@
     const names=scene.querySelectorAll('.bvx-captions span');
     const lenses=scene.querySelectorAll('.bvx-lens');
     const controls=wrap.querySelector('.bvx-tools');
-    const percent=controls.querySelector('[data-step="0"]');
+    const percent=controls?.querySelector('[data-step="0"]');
     const back=wrap.querySelector('.bvx-back');
     Object.assign(host.dataset,{glbMini:assets.glbSlots.mini,glbPro:assets.glbSlots.pro,
-      glbCoord:assets.glbContract.coord,guideVisible:String(!guideSeen && focus==='both'),view:'3d'});
+      glbCoord:assets.glbContract.coord,glbLoaded:'',guideVisible:String(!guideSeen && focus==='both'),view:compact?'front':'3d'});
+    function markView(view) {
+      if (host.dataset.view===view) return;
+      host.dataset.view=view;
+      options.onViewChange?.(view);
+    }
     function dismissGuide() {
       if (host.dataset.guideVisible==='true') {
         guideSeen=true;
@@ -410,7 +434,7 @@
     }
     function syncFocus() {
       host.dataset.focus=host.dataset.model=focus;
-      controls.hidden=focus==='both';
+      if (controls) controls.hidden=focus==='both';
       for (const lens of lenses) lens.hidden=focus!=='both';
       delete scene.dataset.hover;
       syncZoom();
@@ -418,7 +442,7 @@
     }
     function syncZoom() {
       host.dataset.zoom=zoom.toFixed(2);
-      percent.textContent=Math.round(zoom*100)+'%';
+      if (percent) percent.textContent=Math.round(zoom*100)+'%';
     }
     function changeZoom(value) {
       dismissGuide();
@@ -426,20 +450,26 @@
       targetZoom=focus==='both'?clamp(value,.9,1.5):clamp(value,.85,2.25);
       invalidate();
     }
-    function renderGlb(key,x,y,w,h) {
+    function renderGlb(key,cx,baseline,bounds,scale) {
       if (!glb) return false;
-      const {yaw,pitch}=poses[key];
+      const {yaw,pitch,targetYaw,targetPitch,vx,vy}=poses[key];
+      // Supersample the fine grille once at rest. During interaction, keep
+      // the native pixel ratio for responsive dragging on standard displays.
+      const settled=!transition && !turn && zoom===targetZoom && !drags.has(key) &&
+        yaw===targetYaw && pitch===targetPitch && !vx && !vy;
+      const renderDpr=settled && bounds.width*scale<900 ? 2 : dpr;
+      // Leave an antialiasing gutter around the projected silhouette.
+      const w=bounds.width*scale+6, h=bounds.height*scale+6;
       ctx.save();
       try {
-        ctx.translate(x-w/2,y-h/2);
-        ctx.beginPath();
-        ctx.rect(0,0,w,h);
-        ctx.clip();
-        return glb.render({ctx,width:w,height:h,model:key,yaw,pitch})===true;
+        ctx.translate(cx-w/2,baseline-h+3);
+        if (renderDpr>dpr) ctx.imageSmoothingQuality='high';
+        return glb.render({ctx,width:w,height:h,model:key,yaw,pitch,zoom,focus,scale,dpr:renderDpr})===true;
       } catch (error) {
         console.warn('GLB 渲染失败，继续展示交互示意',error);
         glb.destroy?.();
         glb=null;
+        rendered.clear();
         return false;
       } finally {ctx.restore()}
     }
@@ -448,45 +478,60 @@
       ctx.setTransform(canvas.width/width,0,0,canvas.height/height,0,0);
       ctx.clearRect(0,0,width,height);
       halo(ctx,width*.5,height*.46,width*.54,height*.48,[[0,'#51988840'],[.65,'#28645f21'],[1,'#1b574c00']]);
-      // Fixed framing keeps one device completely stationary as its neighbour turns.
-      const pairScale=Math.min(width*.475/550,height*.58/410);
       const captionGap=clamp(width*.035,12,24);
-      const pairBase=Math.min(height*.425+pairScale*194,height-captionGap-78);
+      const pairBase=Math.min(height*.64,height-captionGap-78);
+      const fullBase=compact?height-40:height-captionGap-48;
+      const top=compact?14:54;
+      // Fixed metres-to-pixels ratio for both machines, even at independent angles.
+      // A 180 mm square with R15 corners spans at most 243 mm on the diagonal.
+      const pairScale=Math.max(1,Math.min(width*.47/.244,(pairBase-10)/.268));
       scene.style.setProperty('--guide-y',Math.min(height-14,pairBase+captionGap+61)+'px');
       models.forEach((key,i)=>{
         const name=names[i], t=blend[key], other=blend[models[1-i]];
         const opacity=clamp(1-other*1.65,0,1);
-        name.hidden=!opacity;
+        if (name) name.hidden=!opacity;
         if (!opacity) return;
-        const {yaw,pitch}=poses[key], side=i?1:-1;
-        const s=projectDevice(devices[key],yaw,pitch);
-        const cx=width*(.5+side*(.25*(1-t)+other*.24));
-        const pair=Math.min(pairScale*s.device.scale,width*.476*s.device.scale/s.width);
-        const fullBase=height-captionGap-48;
-        const full=Math.min(width*.9*s.device.scale/s.width,(fullBase-54)*s.device.scale/s.height,
-          width*.92/510,height*.83/355)/1.30;
+        const {yaw,pitch}=poses[key];
+        const cx=width*(.5+(i?1:-1)*.25*(1-t));
+        const projected=glb?.measure?.(key,yaw,pitch);
+        const metres=specs[key].size[0]/100/400;
+        const fallback=projected?null:projectDevice(devices[key],yaw,pitch);
+        const bounds=projected??{width:(fallback.right-fallback.left)*metres,
+          height:(fallback.down-fallback.up)*metres};
+        const fit=Math.max(1,Math.min(width*.94/bounds.width,(fullBase-top)/bounds.height));
+        // Reserve room for magnification. The final 225% step fills the available
+        // viewport without sacrificing the corners or covering the captions.
+        // Give each standalone card a stable close-up while turning. The home
+        // comparison keeps the common physical scale above.
+        const cardScale=Math.min(width*.86,(fullBase-top)*1.52)/(key==='mini' ? .17 : .205);
+        const full=compact ? Math.min(fit,cardScale)
+          : fit*(zoom<=1 ? .78*zoom : mix(.78,1,(zoom-1)/1.25));
+        const pair=pairScale*mix(1,1.04,clamp((zoom-1)/.35,0,1));
+        const scale=mix(pair,full,t)*(1-other*.2);
+        const baseline=mix(pairBase,(top+fullBase+full*bounds.height)/2,t);
+        const span=scale*bounds.width;
         const base=mix(pairBase,fullBase,t);
-        const normal=mix(pair,full,t)*(1-other*.2);
-        const scale=normal*zoom;
-        // Keep the labels still while the close-up expands around the model centre.
-        // Leave room for a 130% detail view between the tools and captions.
-        const baseline=mix(pairBase,(54+fullBase+scale*(s.down-s.up))*.5,t);
-        const radius=scale*(s.right-s.left);
-        name.style.transform='translateX(-50%) translate('+cx+'px,'+(base+captionGap)+'px)';
-        name.style.opacity=opacity;
+        if (name) {
+          name.style.transform='translateX(-50%) translate('+cx+'px,'+(base+captionGap)+'px)';
+          name.style.opacity=opacity;
+        }
         ctx.save();
         ctx.globalAlpha=opacity;
-        ctx.beginPath();
-        ctx.rect(0,0,width,base+captionGap*.85);
-        ctx.clip();
-        halo(ctx,cx,baseline-radius*.053,radius*.6,radius*.105,[[0,'#050909fd'],[.48,'#030608bc'],[1,'#03060900']]);
-        if (!renderGlb(key,cx,baseline-scale*178,scale*555,scale*413)) {
-          ctx.translate(cx-(s.left+s.right)*scale/2,baseline-s.down*scale);
-          ctx.scale(scale,scale);
+        contactShadow(ctx,key==='pro',cx,baseline,scale,span,yaw,pitch,dpr);
+        if (renderGlb(key,cx,baseline,bounds,scale)) {
+          rendered.add(key);
+        } else {
+          rendered.delete(key);
+          prepareTextures();
+          const s=fallback??projectDevice(devices[key],yaw,pitch);
+          const factor=scale*metres;
+          ctx.translate(cx-(s.left+s.right)*factor/2,baseline-s.down*factor);
+          ctx.scale(factor,factor);
           paintDevice(ctx,s);
         }
         ctx.restore();
       });
+      host.dataset.glbLoaded=models.filter(key=>rendered.has(key)).join(',');
     }
     function tick(time) {
       raf=0;
@@ -504,6 +549,16 @@
         const t=clamp((time-transition.start)/480,0,1);
         for (const key of models) blend[key]=mix(transition[key],amount(key),t*t*(3-2*t));
         if (t===1) transition=null;
+        else invalidate();
+      }
+      if (turn) {
+        const t=clamp((time-turn.start)/620,0,1);
+        const eased=t*t*(3-2*t), p=poses[focus];
+        p.yaw=t===1?turn.target:mix(turn.yaw,turn.endYaw,eased);
+        p.pitch=mix(turn.pitch,turn.endPitch,eased);
+        halt(p);
+        sync(focus);
+        if (t===1) turn=null;
         else invalidate();
       }
       for (const key of models) {
@@ -535,7 +590,7 @@
     function resize() {
       width=scene.clientWidth;
       height=scene.clientHeight;
-      const dpr=Math.min(window.devicePixelRatio||1,2);
+      dpr=Math.min(window.devicePixelRatio||1,2);
       canvas.width=Math.round(width*dpr);
       canvas.height=Math.round(height*dpr);
       invalidate();
@@ -560,6 +615,8 @@
     function reset() {
       if (dead) return;
       stop();
+      turn=null;
+      markView(compact?'front':'3d');
       targetZoom=1;
       for (const key of models) {
         if (focus==='both' || focus===key) poses[key]=pose(key);
@@ -568,7 +625,7 @@
       invalidate();
     }
     function setModel(value) {
-      if (dead) return;
+      if (dead || compact) return;
       const next=validModel(value);
       if (next===focus) return;
       stop();
@@ -586,6 +643,17 @@
       if (dead || !['front','back','3d'].includes(value)) return;
       if (value==='3d') return reset();
       stop();
+      markView(value);
+      if (compact) {
+        const {yaw,pitch}=poses[focus];
+        const target=value==='front'?origin[focus]:180;
+        // Choose the shorter arc, also when resuming from a free spin.
+        const delta=((target-yaw+540)%360)-180;
+        turn={yaw,pitch,target,endYaw:yaw+delta,endPitch:value==='front'?15:9,
+          start:performance.now()-(motion.matches?620:0)};
+        invalidate();
+        return;
+      }
       for (const key of models) if (focus==='both' || focus===key) {
         Object.assign(poses[key],{yaw:value==='front'?0:180,pitch:5});
         halt(poses[key]);
@@ -601,13 +669,13 @@
       return e.clientX<rect.left+rect.width/2?'mini':'pro';
     }
     function toggle(key) {setModel(focus==='both'?key:'both')}
-    listen(back,'click',()=>{setModel('both');canvas.focus({preventScroll:true})});
+    if (back) listen(back,'click',()=>{setModel('both');canvas.focus({preventScroll:true})});
     for (const lens of lenses) listen(lens,'click',()=>setModel(lens.dataset.device));
-    for (const button of controls.querySelectorAll('[data-step]')) {
+    for (const button of wrap.querySelectorAll('[data-step]')) {
       const step=Number(button.dataset.step);
       listen(button,'click',()=>changeZoom(step?targetZoom+step:1));
     }
-    wrap.addEventListener('wheel',e=>{
+    if (!compact) wrap.addEventListener('wheel',e=>{
       if (!e.deltaY) return;
       const both=focus==='both';
       if (both && e.deltaY>0 && targetZoom<=1) return;
@@ -618,7 +686,7 @@
       else changeZoom(both?Math.max(1,next):next);
     },{passive:false,signal:events.signal});
     listen(scene,'pointerleave',()=>delete scene.dataset.hover);
-    listen(scene,'dblclick',e=>{
+    if (!compact) listen(scene,'dblclick',e=>{
       if (e.target.closest('button')) return;
       e.preventDefault();
       if (performance.now()>=ignoreDoubleUntil) toggle(hit(e));
@@ -634,7 +702,7 @@
       const key=hit(e);
       const first=drags.get(key);
       if (first) {
-        if (focus==='both' || pinch || e.pointerType!=='touch' || !first.touch) return;
+        if (compact || focus==='both' || pinch || e.pointerType!=='touch' || !first.touch) return;
         capture(e);
         pinch={id:e.pointerId,x:e.clientX,y:e.clientY,zoom:targetZoom,
           distance:Math.max(1,Math.hypot(first.x-e.clientX,first.y-e.clientY))};
@@ -667,6 +735,8 @@
       if (!drag.moved) {
         if (Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)<(drag.touch?6:2)) return;
         drag.moved=true;
+        turn=null;
+        markView('3d');
         tap=null;
         dismissGuide();
       }
@@ -706,7 +776,7 @@
       invalidate();
     }
     for (const event of ['pointerup','pointercancel','lostpointercapture']) listen(window,event,release);
-    listen(document,'keydown',e=>{
+    if (!compact) listen(document,'keydown',e=>{
       if (e.key==='Escape' && focus!=='both' && !document.querySelector('dialog[open]')) setModel('both');
     });
     listen(canvas,'keydown',e=>{
@@ -717,6 +787,8 @@
       if (!delta) return;
       e.preventDefault();
       stop();
+      turn=null;
+      markView('3d');
       dismissGuide();
       poses[selected].yaw+=delta[0];
       poses[selected].pitch=clamp(poses[selected].pitch+delta[1],-12,55);
@@ -743,7 +815,7 @@
         observer.disconnect();
         wrap.remove();
         for (const key of ['yaw','pitch','model','view','miniYaw','miniPitch','proYaw','proPitch',
-          'focus','zoom','guideVisible','glbMini','glbPro','glbCoord']) delete host.dataset[key];
+          'focus','zoom','guideVisible','glbMini','glbPro','glbCoord','glbLoaded']) delete host.dataset[key];
         instances.delete(host);
         glb?.destroy?.();
       }
@@ -1058,8 +1130,20 @@
       delete root.dataset.playing;
       const video=root.firstChild;
       if (index) video.onloadedmetadata=()=>{video.currentTime=Math.min(video.duration,index*chapterLength)};
+      video.onerror=()=>{
+        if (theater?.dialog!==dialog || root.firstChild!==video) return;
+        const chapter=video.currentTime?Math.min(chapters.length-1,Math.floor(video.currentTime/chapterLength)):index;
+        theater.stop();
+        dialog.classList.remove('bvx-native');
+        theater.stop=startDemo(root,chapter);
+      };
+      theater.stop=()=>{
+        video.onerror=video.onloadedmetadata=null;
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      };
       video.src=videoSrc;
-      theater.stop=()=>{video.pause();video.removeAttribute('src');video.load()};
     } else theater.stop=startDemo(root,index);
     return dialog;
   }

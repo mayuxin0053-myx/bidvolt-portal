@@ -150,8 +150,22 @@
 .bvp-box-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:stretch}
 .bvp-box-grid article{display:flex;flex-direction:column}
 .bvp-box-cardhead{justify-content:space-between;margin-bottom:20px}
-.bvp-box-photo{position:relative;min-width:0;border-radius:14px;overflow:hidden;display:grid;place-items:center;height:clamp(230px,24vw,340px);background:#122f2c}
-.bvp-box-photo img{position:absolute;width:100%;height:100%;object-fit:contain}
+.bvp-box-stage {
+  height:clamp(280px,22vw,320px);
+  border-radius:14px;
+  background:radial-gradient(ellipse at 50% 45%,#163936,#091c1b 86%);
+  box-shadow:inset 0 0 0 1px #b4fff009;
+}
+.bvp-box-stage .bvx-hint {
+  position:absolute;
+  bottom:11px;
+  inset-inline:0;
+  color:#a1c3bd;
+  font-size:12px;
+  letter-spacing:.05em;
+  pointer-events:none;
+}
+.bvp-box-stage :is(.bvx-viewer,.bvx-scene,canvas) {touch-action:pan-y}
 .bvp-box-page h4{font-size:16px;margin:24px 0 6px}
 .bvp-box-grid dl{margin:22px 0;flex:1;font-size:14px}
 .bvp-box-grid dl div{display:grid;grid-template-columns:32% 1fr;gap:12px;padding:13px 0;border-top:1px solid var(--edge)}
@@ -163,6 +177,9 @@
 .bvp-box-section{padding:36px 0}
 .bvp-box-switch button{padding:6px 10px}
 .bvp-box-label{letter-spacing:.03em;font-size:12px}
+}
+@media(max-width:480px){
+  .bvp-box-grid h4{font-size:14px;text-wrap:balance}
 }
 
 .bvp-box-page :focus-visible{outline:2px solid var(--mint);outline-offset:4px}
@@ -203,7 +220,6 @@
 .bvp-product-shot:hover{border-color:var(--mint)}
 
 .bvp-box-page .bvp-box-intro{margin:-12px 0 30px}
-.bvp-box-photo{width:100%;border:0;cursor:zoom-in;padding:0;color:white}
 .bvp-box-actions button,.bvp-box-page .bvp-box-primary{border-radius:999px;padding:11px clamp(18px,2vw,32px)}
 .bvp-box-actions button[data-video]{background:#ffffff0a;border-color:#ffffff30;backdrop-filter:blur(12px)}
 .bvp-box-lightbox{position:fixed;inset:0;max-width:none;max-height:none;width:100%;height:100dvh;margin:0;padding:60px 2vw 24px;background:transparent;border:0;cursor:zoom-out;overflow:auto}
