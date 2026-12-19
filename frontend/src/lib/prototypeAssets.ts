@@ -2,7 +2,8 @@ export const logoDataUrl = '/yiju-mark.svg';
 
 /**
  * 初始化原型 3D 工作站展示器（BVBox3D）、视频弹窗（BVVideoModal）与购买咨询弹窗（BVBuyModal）
- * 所需的静态资源路径（图片已从原型完整提取至 public/assets/，避免将 1.3MB Base64 混入 JS）。
+ * 所需的静态资源路径。石墨黑尼龙机身的正面和背面图均由本站 3D 渲染器生成。
+ * GLB 保留内嵌材质与内部示意件，渲染时仅调整尼龙外壳、风口、底座和浅凹标的光泽。
  */
 export function initPrototypeAssets(): void {
   if (typeof window === 'undefined') return;
@@ -14,12 +15,12 @@ export function initPrototypeAssets(): void {
     proBack: '/assets/proBack.webp',
     supportQr: '/assets/supportQr.png',
     glbSlots: {
-      mini: 'bidvolt-box-mini.glb',
-      pro: 'bidvolt-box-pro.glb',
+      mini: '/models/bidvolt-box-mini.glb',
+      pro: '/models/bidvolt-box-pro.glb',
     },
     glbContract: {
-      coord: 'origin:center,up:+Y,front:+Z,unit:m,materials:embedded',
-      origin: 'center',
+      coord: 'origin:bottom-center,up:+Y,front:+Z,unit:m,materials:embedded',
+      origin: 'bottom-center',
       center: [0, 0, 0],
       up: '+Y',
       front: '+Z',
@@ -28,7 +29,7 @@ export function initPrototypeAssets(): void {
       materials: 'embedded',
       textures: 'embedded',
       replacement:
-        '整机几何中心为原点，内嵌材质及贴图。定版后通过 BVBox3D.registerGlbRenderer 注册本地渲染器，按 glbSlots 装载模型。',
+        '底面中心为原点，保留内嵌 PBR 材质、YIJU 浅凹横标与内部示意件。通过 BVBox3D.registerGlbRenderer 注册本地渲染器，按 glbSlots 装载模型。',
     },
     hotline: '15312065105',
     disclaimer: '',

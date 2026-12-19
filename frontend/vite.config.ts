@@ -7,6 +7,17 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('/node_modules/three/')) {
+              return id.endsWith('/three.core.js') ? 'three-core' : 'three-webgl';
+            }
+          },
+        },
+      },
+    },
     server: {
       host: '127.0.0.1',
       port: 5173,

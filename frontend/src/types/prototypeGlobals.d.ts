@@ -28,6 +28,7 @@ export interface BVProductShotsMap {
 }
 
 export interface BVBox3DHandle {
+  setView?: (view: 'front' | 'back' | '3d') => void;
   destroy?: () => void;
   dispose?: () => void;
   cleanup?: () => void;
@@ -44,7 +45,12 @@ declare global {
     BVBox3D?: {
       mount: (
         stageEl: HTMLElement,
-        opts?: { initialModel?: 'both' | 'mini' | 'pro'; theme?: 'dark' | 'light' },
+        opts?: {
+          initialModel?: 'both' | 'mini' | 'pro';
+          theme?: 'dark' | 'light';
+          compact?: boolean;
+          onViewChange?: (view: 'front' | 'back' | '3d') => void;
+        },
       ) => BVBox3DHandle | (() => void) | undefined;
     };
     BVBuyModal?: {

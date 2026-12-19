@@ -10187,7 +10187,8 @@ dialog.bvx-dialog {
 }
 .bvx-choices label:has(:checked) {background:#e4faf5; border-color:#0b7669; box-shadow:0 0 0 1px #0b7669}
 .bvx-choices input[type=radio] {position:absolute;left:12px;top:12px;width:16px;height:16px;accent-color:#086c60;z-index:1}
-.bvx-choices img, .bvx-help {width:100%;height:clamp(72px,12vh,106px);object-fit:contain; border-radius:9px; margin-bottom:4px}
+.bvx-choices img, .bvx-help {width:100%;height:clamp(100px,16vh,156px);object-fit:contain; border-radius:10px; margin-bottom:4px}
+.bvx-choices img {background:linear-gradient(#f3f6f5,#e8eeec)}
 .bvx-help {display:grid;place-items:center;font-size:38px;background:radial-gradient(circle,#d2ece7,#edf8f6); color:#3c847a}
 .bvx-choices small, .bvx-note {font-size:12px; color:#526d68}
 .bvx-fields {display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:16px 0 10px}
