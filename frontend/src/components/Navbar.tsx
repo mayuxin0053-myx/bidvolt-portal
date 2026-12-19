@@ -1,31 +1,35 @@
 import React, { useEffect, useRef, useState } from 'react';
+import lockup from '../assets/yiju-lockup.svg';
+import type { WorkbenchSession } from '../lib/workbenchSession';
 import type { BidbotBridgeStatus, PortalRoute } from '../types/api';
+import { ProtoIcon } from './ProtoIcons';
 
 interface NavbarProps {
   currentRoute: PortalRoute;
   bidbotStatus: BidbotBridgeStatus;
-  bucketCount: number;
+  workbenchSession: WorkbenchSession | null;
+  portalSignedOut: boolean;
+  onSignOut: () => void;
   onNavigate: (route: PortalRoute) => void;
-  onOpenBucket: () => void;
   onOpenBidbotSettings: () => void;
   onOpenLocalRootFolder: () => void;
 }
 
-const NAV_TABS: Array<{ route: PortalRoute; label: string; external?: boolean }> = [
+const NAV_TABS: Array<{ route: PortalRoute; label: string }> = [
   { route: 'home', label: '首页' },
+  { route: 'notices', label: '国网标讯大厅' },
   { route: 'product', label: '产品介绍' },
-  { route: 'notices', label: '标讯大厅' },
-  { route: 'download_extract', label: '下载与解压' },
   { route: 'support', label: '产品支持' },
-  { route: 'workbench', label: '弈举工作台', external: true },
+  { route: 'workbench', label: '弈举投标工作台' },
 ];
 
 export const Navbar: React.FC<NavbarProps> = ({
   currentRoute,
   bidbotStatus,
-  bucketCount,
+  workbenchSession,
+  portalSignedOut,
+  onSignOut,
   onNavigate,
-  onOpenBucket,
   onOpenBidbotSettings,
   onOpenLocalRootFolder,
 }) => {
@@ -43,23 +47,17 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, []);
 
   const activeNav = currentRoute === 'notice_detail' ? 'notices' : currentRoute;
-  const bucketLabel = `已下载招标文件 (${bucketCount})`;
-
-  // 右上角始终只展示本机 bidbot (UKey) 用户信息，彻底解除工作台账号耦合：
-  // 1) bidbot 在线且已配置：始终显示 UKey 配置的联系人 / 企业名称
-  // 2) bidbot 未运行或未配置：显示简洁的 UKey 配置入口，点击直接唤起/引导本机配置
-  const hasUKeyIdentity = bidbotStatus.reachable && bidbotStatus.configured;
-  const ukeyShortLabel = bidbotStatus.user_name
-    ? bidbotStatus.enterprise_name
-      ? `${bidbotStatus.user_name} · ${bidbotStatus.enterprise_name}`
-      : bidbotStatus.user_name
-    : bidbotStatus.enterprise_name || bidbotStatus.display_name || 'UKey 已配置';
-  const ukeyFullTitle = [bidbotStatus.enterprise_name, bidbotStatus.user_name]
-    .filter(Boolean)
-    .join(' · ');
-  const avatarChar = (bidbotStatus.user_name || bidbotStatus.enterprise_name || 'U')
-    .slice(0, 1)
-    .toUpperCase();
+  const hasAssistantIdentity = bidbotStatus.reachable && bidbotStatus.configured;
+  const hasWorkbenchIdentity = Boolean(workbenchSession?.loggedIn);
+  const showIdentity = !portalSignedOut && (hasAssistantIdentity || hasWorkbenchIdentity);
+  useEffect(() => {
+    if (!showIdentity) setMenuOpen(false);
+  }, [showIdentity]);
+  const shortLabel = hasAssistantIdentity
+    ? [bidbotStatus.user_name, bidbotStatus.enterprise_name].filter(Boolean).join(' · ')
+      || bidbotStatus.display_name || '助手已配置'
+    : workbenchSession?.account || '';
+  const avatarChar = shortLabel.slice(0, 1).toUpperCase();
   const saveDirText =
     bidbotStatus.download_dir || bidbotStatus.default_download_dir || '下载\\弈举招标文件';
 
@@ -69,17 +67,16 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="container" id="copilot-nav-container">
           <a
             href="#home"
-            className="logo"
+            className="logo yiju-brand"
+            aria-label="弈举智能投标首页"
             data-nav="home"
             onClick={(e) => {
               e.preventDefault();
               onNavigate('home');
             }}
           >
-            <img className="brand__mark bv329" alt="" src="/assets/brand-logo.png" />
-            <span className="logo-text">
-              弈举智能投标<small>BIDVOLT</small>
-            </span>
+            <img className="yiju-lockup" alt="YIJU" src={lockup} />
+            <span className="yiju-brand-name">弈举智能投标</span>
           </a>
 
           <ul className="nav-links">
@@ -98,23 +95,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     }}
                   >
                     {tab.label}
-                    {tab.external && (
-                      <svg
-                        width="11"
-                        height="11"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                        <polyline points="15 3 21 3 21 9" />
-                        <line x1="10" y1="14" x2="21" y2="3" />
-                      </svg>
-                    )}
+                    {tab.route === 'workbench' && <ProtoIcon name="external" size={14} />}
                   </a>
                 </li>
               );
@@ -122,51 +103,35 @@ export const Navbar: React.FC<NavbarProps> = ({
           </ul>
 
           <div className="nav-right">
-            <button
-              type="button"
-              className="bv-nav-bucket-btn"
-              id="nav-download-bucket-btn"
-              title={bucketLabel}
-              aria-label={bucketLabel}
-              aria-controls="bv-download-bucket-drawer"
-              onClick={onOpenBucket}
+            <a
+              className="yiju-downloads"
+              href="#download_extract"
+              data-nav="download_extract"
+              aria-label="下载招标文件并解压"
+              aria-current={activeNav === 'download_extract' ? 'page' : undefined}
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('download_extract');
+              }}
             >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                fill="none"
-                strokeWidth="1.7"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M2 6a2 2 0 0 1 2-2h5l2.5 2.5H20a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM12 10v6m-3-3 3 3 3-3" />
-              </svg>
-              <span
-                className="bv-bucket-count-badge"
-                id="nav-download-bucket-count"
-                hidden={!bucketCount}
-              >
-                {bucketCount}
-              </span>
-            </button>
-
-            {hasUKeyIdentity ? (
+              <ProtoIcon name="folder" size={16} />
+              <span>下载招标文件并解压</span>
+            </a>
+            {showIdentity ? (
               <div className={`user-dropdown ${menuOpen ? 'open' : ''}`} ref={dropdownRef}>
                 <button
                   type="button"
                   className="user-dropdown-toggle"
                   id="copilot-user-dropdown-btn"
-                  title={ukeyFullTitle || 'UKey 已配置'}
+                  title={shortLabel}
+                  aria-expanded={menuOpen}
                   onClick={(e) => {
                     e.stopPropagation();
                     setMenuOpen((prev) => !prev);
                   }}
                 >
                   <span className="user-avatar">{avatarChar}</span>
-                  <span className="user-name">{ukeyShortLabel}</span>
+                  <span className="user-name">{shortLabel}</span>
                   <span className="dropdown-arrow">
                     <svg
                       width="14"
@@ -186,24 +151,25 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                 <div className="user-dropdown-menu">
                   <div id="home-logged-user-pill" className="b196-company">
-                    <strong>{bidbotStatus.enterprise_name || '本地 UKey 企业'}</strong>
-                    {bidbotStatus.user_name && (
-                      <>
-                        <br />
-                        联系人：{bidbotStatus.user_name}
-                      </>
-                    )}
+                    <strong>{hasAssistantIdentity ? bidbotStatus.enterprise_name || '本机企业' : '弈举投标工作台'}</strong>
+                    <br />
+                    {hasAssistantIdentity ? `联系人：${bidbotStatus.user_name || '未填写'}` : `账号：${workbenchSession?.account}`}
                     <div>
-                      <span className="bvp-ukey-status-tag">UKey 已配置 · 本机直连</span>
+                      <span className="bvp-ukey-status-tag">
+                        {hasAssistantIdentity ? '助手已配置 · 本机直连' : '工作台已登录'}
+                      </span>
                     </div>
                   </div>
 
                   <a
-                    href="#open-save-dir"
+                    href={bidbotStatus.reachable ? '#open-save-dir' : undefined}
+                    aria-disabled={!bidbotStatus.reachable}
+                    style={bidbotStatus.reachable ? undefined : { opacity: 0.5, cursor: 'not-allowed' }}
                     id="dropdown-open-save-dir-link"
-                    title={saveDirText}
+                    title={bidbotStatus.reachable ? saveDirText : '请先启动弈举投标助手'}
                     onClick={(e) => {
                       e.preventDefault();
+                      if (!bidbotStatus.reachable) return;
                       setMenuOpen(false);
                       onOpenLocalRootFolder();
                     }}
@@ -244,40 +210,30 @@ export const Navbar: React.FC<NavbarProps> = ({
                       strokeLinejoin="round"
                       aria-hidden="true"
                     >
-                      <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
+                      <path d="M10 2h4l.6 2.6 2.1 1.2 2.6-.8 2 3.5-2 1.8v3.4l2 1.8-2 3.5-2.6-.8-2.1 1.2L14 22h-4l-.6-2.6-2.1-1.2-2.6.8-2-3.5 2-1.8v-3.4l-2-1.8 2-3.5 2.6.8 2.1-1.2z" />
+                      <circle cx="12" cy="12" r="3.5" />
                     </svg>
-                    <span>重新配置 UKey 信息</span>
+                    <span>打开弈举投标助手设置</span>
                   </a>
-
-                  <a
-                    href="#download_extract"
-                    id="dropdown-open-bucket-link"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setMenuOpen(false);
-                      onOpenBucket();
-                    }}
-                  >
-                    <svg
-                      width="15"
-                      height="15"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
-                      <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+                  <hr className="portal-signout-divider" />
+                  <a href="#sign-out" className="portal-signout" onClick={(e) => {
+                    e.preventDefault();
+                    setMenuOpen(false);
+                    onSignOut();
+                  }}>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5M9 12h12m-5-5 5 5-5 5" />
                     </svg>
-                    <span>
-                      已下载招标文件{bucketCount > 0 ? ` (${bucketCount})` : ''}
-                    </span>
+                    <span>退出登录</span>
                   </a>
                 </div>
               </div>
+            ) : portalSignedOut ? (
+              <a href="#workbench" data-nav="login" onClick={(e) => {
+                e.preventDefault();
+                onNavigate('workbench');
+              }}>登录</a>
             ) : (
               <a
                 href="#ukey-settings"
@@ -285,15 +241,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                 id="nav-ukey-config-btn"
                 title={
                   bidbotStatus.reachable
-                    ? '点击打开本机投标助手配置 UKey 与企业结算信息'
-                    : '未检测到本地投标助手，点击下载或启动后配置 UKey'
+                    ? '打开弈举投标助手设置'
+                    : '下载或启动弈举投标助手'
                 }
                 onClick={(e) => {
                   e.preventDefault();
                   onOpenBidbotSettings();
                 }}
               >
-                {bidbotStatus.reachable ? '配置 UKey' : '未配置 UKey'}
+                {bidbotStatus.reachable ? '配置助手' : '获取助手'}
               </a>
             )}
           </div>

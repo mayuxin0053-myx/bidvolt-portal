@@ -1,3 +1,5 @@
+export const logoDataUrl = '/yiju-mark.svg';
+
 /**
  * 初始化原型 3D 工作站展示器（BVBox3D）、视频弹窗（BVVideoModal）与购买咨询弹窗（BVBuyModal）
  * 所需的静态资源路径（图片已从原型完整提取至 public/assets/，避免将 1.3MB Base64 混入 JS）。
@@ -29,7 +31,7 @@ export function initPrototypeAssets(): void {
         '整机几何中心为原点，内嵌材质及贴图。定版后通过 BVBox3D.registerGlbRenderer 注册本地渲染器，按 glbSlots 装载模型。',
     },
     hotline: '15312065105',
-    disclaimer: '外观与接口为设计示意，具体配置以交付机型为准',
+    disclaimer: '',
   };
 
   window.BVProductShots = {

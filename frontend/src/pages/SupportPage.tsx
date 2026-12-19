@@ -1,50 +1,52 @@
 import React, { useState } from 'react';
 import { isNewerVersion } from '../api/ukey';
-import type { BidbotBridgeStatus, PortalConfig, PortalRoute, UKeyProbeResult } from '../types/api';
+import type { BidbotBridgeStatus, PortalConfig, PortalRoute } from '../types/api';
 
 interface SupportPageProps {
   config: PortalConfig | null;
-  ukeyProbe: UKeyProbeResult | null;
   bidbotStatus: BidbotBridgeStatus;
-  probing: boolean;
-  onRecheckUKey: () => void;
-  onOpenBidbotSettings: () => void;
   onInstallOrConfigureBidbot: () => void;
   onOpenBuy: (model: 'both' | 'mini' | 'pro') => void;
   onNavigate: (route: PortalRoute) => void;
   onNotify: (msg: string, type?: 'success' | 'info' | 'error') => void;
 }
 
+const STEPS = [
+  ['安装弈举投标助手', 'Windows 桌面端自动配置'],
+  ['标讯大厅下载解压', '自动多层拆包落盘本地'],
+  ['登录企业内网工作台', '局域网安全编审标书'],
+];
+
 const FAQ_ITEMS: Array<[string, string]> = [
   [
-    '没有部署弈举投标工作站，可以下载招标文件吗？',
-    '可以。免费查标讯与下载解压无需部署工作站。请先核对公告中的购标条件、授权范围和截止时间，交易平台的收费要求以项目公告为准。',
+    '为什么下载招标文件前需要先安装「弈举投标助手」？',
+    '网页负责检索公告，桌面助手负责在本机下载文件、逐层解压附件并保存到指定目录。首次安装后，请启动助手并按提示完成配置，之后就能从网页发起下载。查标讯和下载文件无需部署工作站。',
   ],
   [
-    '助手已安装，为什么仍提示未检测到 UKey？',
-    '请确认助手已启动，电子钥匙已插入投标人办公电脑。重新插接后点击「检测本机助手与 UKey」，仍无法识别时请联系技术顾问。',
+    '下载并自动解压后的招标文件保存在哪里，如何修改保存目录？',
+    '进入「已下载招标文件」，在页面上方查看「当前保存路径」，点击「打开文件目录」即可查看文件。要更换目录，请点击「修改保存路径」，在助手设置中选择新目录并保存。',
   ],
   [
-    'ECP 账号、UKey PIN 和标书保存路径在哪里设置？',
-    '点击「打开账号与 PIN 设置」将直接唤起本机投标助手的统一配置窗口；填写国网 ECP 账号、UKey PIN、企业结算信息并确认标书保存路径（默认「下载\\弈举招标文件」），无需配置 Web 服务，所有凭据仅保存在本机。',
+    '下载过程中提示「连接中断」或失败该如何处理？',
+    '确认网络已恢复、助手正在运行，且保存目录有足够的可用空间。在「已下载招标文件」找到失败的任务，点击状态旁的红色刷新图标重新下载。若仍失败，请将项目编号和错误提示发给技术顾问。',
   ],
   [
-    '下载完成后文件保存在哪里？还需要再次从网页下载吗？',
-    '不需要二次下载。助手拉取国网标书后会直接在本机自动递归解压至「下载\\弈举招标文件\\<项目目录>」（也可自定义目录），在「下载与解压」页点击「打开本地文件夹」即可直接使用。',
+    '点击「去投标」时，工作站内网地址从哪里获取？',
+    '请向企业网络管理员或负责部署的技术顾问索取工作站访问地址。将电脑接入企业局域网后，在登录窗口填入完整地址，包括开头的 http:// 或 https:// 以及管理员提供的端口号。',
   ],
   [
-    '多层压缩包没有全部展开怎么办？',
-    '查看解压结果中未展开的文件。加密包需向文件提供方确认密码，文件不完整时请重新下载原包，再导入下载助手解压。',
+    '弈举投标工作台的登录账号和密码如何获取或重置？',
+    '首次使用请向企业工作台管理员申请账号和初始密码。忘记密码时，请联系管理员核实身份并重置密码，无需重新安装桌面助手。',
   ],
   [
-    '在公司外访问不了工作台怎么办？',
-    '工作台使用企业内网地址。请向管理员确认访问地址与网络权限，回到企业局域网后重试。期间仍可免费查标讯、下载和解压。',
+    '弈举投标工作站 Mini 版与 Pro 版如何选择？',
+    '先统计截标高峰期需要同时编写的标书数量，再估算历史标书和资料库占用的空间。小型团队可优先考虑 Mini 版。若多个项目常常并行、资料库较大，建议选 Pro 版。可在「产品介绍」对比两款机型的并发撰写能力和存储容量。',
   ],
 ];
 
 const CARD_ICONS = [
   'M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5',
-  'M11 13a5.5 5.5 0 1 1 2 2L7 21H3v-4zM17 7h.1',
+  'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18',
   'M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10',
   'M3 15v-4a9 9 0 0 1 18 0v6q0 4-6 4h-3M3 11h4v6H3zM21 11h-4v6h4',
 ];
@@ -53,23 +55,17 @@ const HOTLINE = '15312065105';
 
 export const SupportPage: React.FC<SupportPageProps> = ({
   config,
-  ukeyProbe,
   bidbotStatus,
-  probing,
-  onRecheckUKey,
-  onOpenBidbotSettings,
   onInstallOrConfigureBidbot,
   onOpenBuy,
   onNavigate,
   onNotify,
 }) => {
-  const [openFaq, setOpenFaq] = useState<number | null>(null);
-  const [localStatus, setLocalStatus] = useState('');
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   const latestPublishedVersion = config?.latest_client?.file_available
     ? config.latest_client.version
     : '';
-  const version = latestPublishedVersion || bidbotStatus.version || config?.latest_client?.version || '1.0.4';
   const hasUpgrade = Boolean(
     bidbotStatus.reachable &&
       bidbotStatus.version &&
@@ -77,30 +73,17 @@ export const SupportPage: React.FC<SupportPageProps> = ({
       isNewerVersion(bidbotStatus.version, latestPublishedVersion),
   );
 
-  const handleCheckEnv = () => {
-    onRecheckUKey();
-    const msg = bidbotStatus.reachable
-      ? ukeyProbe?.ukeyDetected
-        ? `检测通过：投标助手在线，${ukeyProbe.message}`
-        : '本机投标助手已在线，正在检测 UKey 电子钥匙状态'
-      : '已发起本机助手与 UTCDaemon 只读检测，请查看状态反馈';
-    setLocalStatus(msg);
-    onNotify(msg, ukeyProbe?.ukeyDetected ? 'success' : 'info');
-  };
-
   const handleCopyHotline = async () => {
     try {
       await navigator.clipboard.writeText(HOTLINE);
-      setLocalStatus('服务热线已复制');
       onNotify('服务热线已复制', 'success');
     } catch {
-      setLocalStatus(`服务热线：${HOTLINE}`);
       onNotify(`请手动复制服务热线：${HOTLINE}`, 'info');
     }
   };
 
-  const renderCardTitle = (idx: number, label: string) => (
-    <h2>
+  const renderCardTitle = (idx: number, label: string, step?: string) => (
+    <div className="bvp-support-heading">
       <svg
         aria-hidden="true"
         viewBox="0 0 24 24"
@@ -112,76 +95,42 @@ export const SupportPage: React.FC<SupportPageProps> = ({
       >
         <path d={CARD_ICONS[idx]} />
       </svg>
-      {label}
-    </h2>
+      <div>
+        {step && <small>步骤 0{idx + 1} · {step}</small>}
+        <h2>{label}</h2>
+      </div>
+    </div>
   );
 
   return (
     <div className="bvp-support-page">
       <div className="bvp-support-wrap">
-        <div className="bvp-support-top">
+        <section className="bvp-support-top">
           <div>
-            <small>BIDVOLT　/　SUPPORT</small>
+            <small>yijutoubiao · 产品支持中心</small>
             <h1>产品支持中心</h1>
+            <p>三步完成弈举投标助手安装、国网招标文件下载解压和企业内网工作站连接。遇到问题，可直接联系专属技术顾问。</p>
           </div>
-          <div className="bvp-support-actions">
-            <button
-              type="button"
-              className="bvp-support-primary"
-              data-action="install"
-              onClick={onInstallOrConfigureBidbot}
-            >
-              下载助手
-            </button>
-            <button
-              type="button"
-              className="bvp-support-outline"
-              data-action="buy"
-              onClick={() => onOpenBuy('both')}
-            >
-              预约部署顾问
-            </button>
-          </div>
-        </div>
+          <ol className="bvp-support-steps" aria-label="三步上手">
+            {STEPS.map(([title, detail], idx) => (
+              <li key={title}>
+                <span aria-hidden="true">0{idx + 1}</span>
+                <strong>{title}</strong>
+                {detail}
+              </li>
+            ))}
+          </ol>
+        </section>
 
         <div className="bvp-support-grid">
           <article>
-            {renderCardTitle(0, '下载助手安装与环境检测')}
-            <p>
-              <strong>Windows v{version}</strong>　适用于 Windows 办公电脑
-              {hasUpgrade && (
-                <span
-                  className="bvp-ukey-status-tag"
-                  style={{ marginTop: 0, marginLeft: 8 }}
-                >
-                  发现新版本 v{latestPublishedVersion}（支持覆盖升级，保留本机配置）
-                </span>
-              )}
-              {bidbotStatus.reachable && (
-                <>
-                  <br />
-                  <span style={{ color: bidbotStatus.configured ? '#0f766e' : '#b45309', fontSize: 12 }}>
-                    本机投标助手已运行 ·{' '}
-                    {bidbotStatus.configured
-                      ? `已完成配置（${bidbotStatus.enterprise_name || bidbotStatus.user_name}）`
-                      : '待填写 UKey 与企业结算配置'}
-                  </span>
-                </>
-              )}
-              {ukeyProbe && (
-                <>
-                  <br />
-                  <span style={{ color: ukeyProbe.ukeyDetected ? '#0f766e' : '#b45309', fontSize: 12 }}>
-                    最近检测：{ukeyProbe.message}
-                  </span>
-                </>
-              )}
-            </p>
-            <ol>
-              <li>下载安装弈举下载助手，启动后检测本机环境（无需配置 Web 服务）。</li>
-              <li>将企业 UKey 插入投标人办公电脑 USB 口，并确认标书保存路径（默认「下载\弈举招标文件」）。</li>
-              <li>在标讯大厅选定项目，一键直推本机拉取并自动递归解压到本地文件夹。</li>
-            </ol>
+            {renderCardTitle(0, '安装弈举投标助手', '桌面端')}
+            <p>在 Windows 办公电脑上安装桌面助手，安全下载并自动解压国网招标文件。</p>
+            <ul>
+              <li>支持 Windows 10 / 11（64 位）。双击安装包，按默认向导完成安装。</li>
+              <li>首次启动时可设置本地保存目录。助手常驻系统托盘，自动响应网页下载请求。</li>
+              <li>重装或升级助手时，自动保留原有本地配置与已下载任务记录。</li>
+            </ul>
             <div className="bvp-support-actions">
               <button
                 type="button"
@@ -189,121 +138,104 @@ export const SupportPage: React.FC<SupportPageProps> = ({
                 data-action="install"
                 onClick={onInstallOrConfigureBidbot}
               >
-                {hasUpgrade
-                  ? `下载新版安装包 v${latestPublishedVersion} (.exe)`
-                  : '下载助手安装包 (.exe)'}
+                {hasUpgrade ? '下载新版弈举投标助手' : '下载弈举投标助手'}
               </button>
-              <button
-                type="button"
-                className="bvp-support-outline"
-                data-action="check"
-                disabled={probing}
-                onClick={handleCheckEnv}
-              >
-                {probing ? '检测中…' : '检测本机助手与 UKey'}
-              </button>
-              <button
-                type="button"
-                className="bvp-support-link"
-                data-action="downloads"
-                onClick={() => onNavigate('download_extract')}
-              >
-                前往下载与解压 →
-              </button>
+              <small>当前推荐 v{latestPublishedVersion || '1.0.4'} · Windows</small>
             </div>
           </article>
 
           <article>
-            {renderCardTitle(1, 'UKey 电子钥匙登录与排障')}
-            <p>
-              请将 UKey 插入<strong>投标人办公电脑 USB 口</strong>
-              ，点击下方按钮直接唤起本机投标助手统一配置窗口，填写 ECP 账号、PIN 口令与企业结算信息（仅存本机，不上传云端）。
-            </p>
-            <dl>
-              <div>
-                <dt>未识别钥匙</dt>
-                <dd>重新插接，确认助手已启动后重检。</dd>
-              </div>
-              <div>
-                <dt>PIN 校验失败</dt>
-                <dd>暂停尝试，核对账号与钥匙是否匹配。</dd>
-              </div>
-              <div>
-                <dt>多层压缩包</dt>
-                <dd>助手自动逐层解压，加密文件需确认密码。</dd>
-              </div>
-            </dl>
+            {renderCardTitle(1, '下载与查找招标文件', '自动解压')}
+            <p>在国网标讯大厅检索公告并免费下载文件，助手会逐层解压压缩包与嵌套附件。</p>
+            <ul>
+              <li>在「国网标讯大厅」按项目编号、招标人或采购类型检索公告，查看标包要求。</li>
+              <li>点击「下载并解压」，在「已下载招标文件」实时查看进度，展开任务查看子文件。</li>
+              <li>可一键打开本地目录或修改保存路径。网络中断后，点击红色刷新图标重试。</li>
+            </ul>
             <div className="bvp-support-actions">
               <button
                 type="button"
                 className="bvp-support-primary"
-                data-action="settings"
-                onClick={onOpenBidbotSettings}
+                data-action="downloads"
+                onClick={() => onNavigate('download_extract')}
               >
-                打开账号与 PIN 设置
+                查看已下载招标文件
+              </button>
+              <button
+                type="button"
+                className="bvp-support-link"
+                onClick={() => onNavigate('notices')}
+              >
+                前往国网标讯大厅
               </button>
             </div>
           </article>
 
           <article>
-            {renderCardTitle(2, '弈举投标工作站部署与工作台连接')}
-            <ol>
-              <li>为弈举投标工作站接通电源，接入企业局域网。</li>
-              <li>向企业管理员获取本企业的内网访问地址。</li>
-              <li>在同网段办公电脑上通过浏览器登录工作台。</li>
-            </ol>
-            <p>不在公司内网时，网页会提示检查网络。您仍可免费查标讯、下载和解压。</p>
+            {renderCardTitle(2, '登录弈举投标工作台', '企业内网')}
+            <p>将办公电脑接入企业局域网，连接已部署的弈举投标工作站，开始智能编审标书。</p>
+            <ul>
+              <li>企业资料库、历史标书和编审记录均保存在企业内网工作站本地，保障数据安全。</li>
+              <li>进入「弈举投标工作台」或点击「去投标」，用企业提供的工作站地址、账号和密码登录。</li>
+              <li>在同一浏览器中，从标讯大厅或已下载列表点击「去投标」，所选项目将自动带入工作台。</li>
+            </ul>
             <div className="bvp-support-actions">
-              <button
-                type="button"
-                className="bvp-support-outline"
-                data-action="box"
-                onClick={() => onNavigate('product')}
-              >
-                查看弈举投标工作站机型
-              </button>
               <button
                 type="button"
                 className="bvp-support-primary"
                 data-action="work"
                 onClick={() => onNavigate('workbench')}
               >
-                前往弈举工作台
+                登录弈举投标工作台
               </button>
             </div>
           </article>
-
-          <article>
-            {renderCardTitle(3, '官方人工技术支持')}
-            <div className="bvp-support-contact">
-              <figure>
-                <img src="/assets/supportQr.png" alt="官方微信客服二维码" />
-                <figcaption>微信扫码联系专属技术顾问</figcaption>
-              </figure>
-              <div>
-                服务热线
-                <a href={`tel:${HOTLINE}`}>{HOTLINE}</a>
-                <button
-                  type="button"
-                  className="bvp-support-link"
-                  data-action="copy"
-                  onClick={() => void handleCopyHotline()}
-                >
-                  一键复制号码
-                </button>
-                <p>工作日 09:00–18:30</p>
-                <button
-                  type="button"
-                  className="bvp-support-primary"
-                  data-action="buy"
-                  onClick={() => onOpenBuy('both')}
-                >
-                  预约现场/远程部署咨询
-                </button>
-              </div>
-            </div>
-          </article>
         </div>
+
+        <section className="bvp-support-contact">
+          <div>
+            {renderCardTitle(3, '联系专属技术支持')}
+            <p>从一体机上架配网、工作站局域网地址配置，到助手安装与标书工作台上手培训，专属技术顾问提供一对一支持。</p>
+            <ul className="bvp-support-services">
+              <li>工作站部署与配网</li>
+              <li>内网连接排查</li>
+              <li>助手安装协助</li>
+              <li>产品演示与采购</li>
+            </ul>
+            <div className="bvp-support-hotline">
+              <div>
+                <div className="bvp-support-number">
+                  服务热线
+                  <a href={`tel:${HOTLINE}`}>{HOTLINE}</a>
+                  <button
+                    type="button"
+                    className="bvp-support-link"
+                    data-action="copy"
+                    onClick={() => void handleCopyHotline()}
+                  >
+                    一键复制号码
+                  </button>
+                </div>
+                <small>服务时间：工作日 09:00–18:30</small>
+              </div>
+              <button
+                type="button"
+                className="bvp-support-primary"
+                data-action="buy"
+                onClick={() => onOpenBuy('both')}
+              >
+                预约部署咨询
+              </button>
+            </div>
+          </div>
+          <figure>
+            <img src="/assets/supportQr.png" alt="官方微信客服二维码" />
+            <figcaption>
+              <strong>微信扫码添加专属技术顾问</strong>
+              添加请备注企业名称，快速对接
+            </figcaption>
+          </figure>
+        </section>
 
         <section className="bvp-support-faq">
           <h2>常见问题</h2>
@@ -314,24 +246,19 @@ export const SupportPage: React.FC<SupportPageProps> = ({
                 <button
                   type="button"
                   aria-expanded={expanded}
+                  aria-controls={`support-answer-${idx}`}
                   onClick={() => setOpenFaq(expanded ? null : idx)}
                 >
+                  <span aria-hidden="true">0{idx + 1}</span>
                   {q}
                 </button>
-                <div aria-hidden={!expanded}>
+                <div id={`support-answer-${idx}`} aria-hidden={!expanded}>
                   <p>{a}</p>
                 </div>
               </div>
             );
           })}
         </section>
-
-        <p className="bvp-support-tip">
-          国网 UKey 只读检测直连本机 UTCDaemon（默认 127.0.0.1:58902），所有账号与结算配置统一在本机投标助手完成。
-        </p>
-        <div className="bvp-support-toast" role="status">
-          {localStatus}
-        </div>
       </div>
     </div>
   );

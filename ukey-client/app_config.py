@@ -116,15 +116,15 @@ def _load_version_cfg() -> dict[str, str]:
     """从 version.cfg 读取应用元数据；缺失时返回默认值。"""
     defaults = {
         "app_name_en": "BidCopilot",
-        "app_name_cn": "投标助手",
+        "app_name_cn": "弈举投标助手",
         "version": "0.0.0",
-        "publisher": "BidBot",
-        "copyright": "Copyright (C) 2026 BidBot",
-        "description": "ECP标书下载客户端",
+        "publisher": "南京东弈未来科技有限公司",
+        "copyright": "Copyright (C) 2026 南京东弈未来科技有限公司",
+        "description": "弈举投标助手",
     }
-    cfg_path = app_dir() / "version.cfg"
+    cfg_path = resource_dir() / "version.cfg"
     if not cfg_path.exists():
-        cfg_path = resource_dir() / "version.cfg"
+        cfg_path = app_dir() / "version.cfg"
     if not cfg_path.exists():
         return defaults
     try:

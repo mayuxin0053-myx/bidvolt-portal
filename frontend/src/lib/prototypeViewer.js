@@ -767,9 +767,9 @@
   function receipt(dialog,record,saved,assets) {
     const form=dialog.querySelector('form');
     form.innerHTML=[
-      '<div class="bvx-result" role="status"><span class="bvx-check">✓</span><h2 tabindex="-1">预约已提交</h2>',
-      '<p>预约编号 <strong>'+record.id+'</strong></p>',
-      '<p>'+(saved?'意向已保存在本机。':'浏览器无法保存，本次意向仅在当前窗口显示。')+'离线原型未向顾问发送信息，请扫码或致电确认预约。</p>',
+      '<div class="bvx-result" role="status"><span class="bvx-check">✓</span><h2 tabindex="-1">请联系顾问确认预约</h2>',
+      '<p>意向编号 <strong>'+record.id+'</strong></p>',
+      '<p>'+(saved?'意向仅保存在本机，请联系顾问确认':'本机保存失败，请联系顾问确认')+'</p>',
       '<img alt="官方微信客服码"><div>官方微信客服码</div>',
       '<a href="tel:'+assets.hotline+'">'+assets.hotline+'</a>',
       '<button class="bvx-primary" type="button">复制联系方式</button><span aria-live="polite"></span></div>'
@@ -807,16 +807,15 @@
     }).join('');
     const dialog=dialogBox('buy','立即购买 / 预约部署咨询',[
       '<form><div class="bvx-kicker">弈举投标工作站</div><h2>立即购买 / 预约部署咨询</h2>',
-      '<p>报价待核对 · 联系专属顾问获取</p>',
+      '<p>联系顾问获取报价</p>',
       '<div class="bvx-choices" role="radiogroup" aria-label="意向机型">'+choices+'</div>',
-      '<div class="bvx-note">'+assets.disclaimer+'</div>',
       '<div class="bvx-fields"><label>企业名称 <em>*</em><input name="company" autocomplete="organization" required maxlength="120" placeholder="请输入企业名称"></label>',
       '<label>联系人 <em>*</em><input name="contact" autocomplete="name" required maxlength="50" placeholder="您的称呼"></label>',
       '<label>联系电话 <em>*</em><input name="phone" type="tel" autocomplete="tel" required maxlength="32" placeholder="手机或固定电话"></label>',
       '<label>预计使用人数 / 场景备注（选填）<textarea name="notes" maxlength="500" rows="2" placeholder="例如，约 10 人协同编审标书"></textarea></label></div>',
-      '<div class="bvx-note">离线演示仅在本机保存意向，不会自动发送给顾问。</div>',
+      '<div class="bvx-note">意向仅保存在本机，请联系顾问确认</div>',
       '<div class="bvx-actions"><a href="tel:'+assets.hotline+'">官方咨询热线 <b>'+assets.hotline+'</b></a>',
-      '<button type="submit" class="bvx-primary">提交购买 / 部署咨询</button></div></form>'
+      '<button type="submit" class="bvx-primary">保存购买 / 部署意向</button></div></form>'
     ].join(''));
     currentDialog=dialog;
     dialog.addEventListener('close',()=>{if (currentDialog===dialog) currentDialog=null},{once:true});
@@ -843,7 +842,7 @@
   // The demo is a function of playback time, so seeking and pausing also control
   // the animations inside the product, including the file list and typed response.
   const chapters=[
-    ['标讯与解压','免费查标讯 & UKey 一键解压'],
+    ['标讯与解压','免费查标 & 助手自动拆包'],
     ['招标解析','招标解析 & 否决项自动预警'],
     ['选材核稿','6 步选材 & 目录智能核稿'],
     ['智能撰写','标书智能撰写 & 原文同屏对照']
@@ -859,7 +858,7 @@
     switch (index) {
       case 0: return `
         <div class="bvx-market">
-          <strong>标讯大厅</strong>
+          <strong>国网标讯大厅</strong>
           <div class="bvx-query"><span>482613</span><b>搜索标讯</b></div>
           <div data-at="1.4"><small>招标公告　 /　 482613</small>
             <strong>国网信通中心 2026 年第五次物资公开招标采购</strong>
@@ -868,7 +867,7 @@
           </div>
         </div>
         <div class="bvx-extract">
-          <strong>UKey 下载助手 <small>办公电脑端</small></strong>
+          <strong>弈举投标助手 <small>办公电脑端</small></strong>
           <div class="bvx-status"><b data-count></b><div class="bvx-meter"><i></i></div></div>
           <b>⌄　包 16.zip　/　采购文件</b>
           ${files.map((f,i)=>`<div class="bvx-file" data-at="${4.7+i*1.18}"><span>✓</span>${f}</div>`).join('')}
@@ -928,7 +927,7 @@
     if (index===0) {
       const done=clamp(Math.floor((local-4.7)/1.18)+1,0,5);
       find('.bvx-query span').textContent='482613'.slice(0,Math.min(6,1+Math.floor(local*5)));
-      find('[data-count]').textContent=local<2.4?'请在电脑端插入 UKey':local<4.7?'UKey 已认证　·　下载中':
+      find('[data-count]').textContent=local<2.4?'正在连接弈举投标助手':local<4.7?'助手已连接　·　下载中':
         done===5?'多层解压完成　·　5 份文件':'多层解压中　·　'+done+' / 5';
       find('.bvx-meter i').style.transform='scaleX('+unit((local-2.4)/7)+')';
     } else if (index===1) {
@@ -949,7 +948,7 @@
     const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
     root.innerHTML=`
       <div class="bvx-film">
-        <div class="bvx-stamp">弈举投标工作站　/　产品功能演示</div>
+        <div class="bvx-stamp">弈举投标工作站　/　产品介绍视频</div>
         <div class="bvx-frame"></div>
       </div>
       <div class="bvx-transport">
@@ -1039,7 +1038,7 @@
   function openVideo(startChapter=0) {
     const index=clamp(Math.trunc(Number(startChapter))||0,0,chapters.length-1);
     if (!theater?.dialog.open) {
-      const dialog=dialogBox('video','弈举投标工作站产品演示',
+      const dialog=dialogBox('video','产品介绍视频',
         '<div class="bvx-player"></div><button type="button" class="bvx-purchase">立即购买</button>');
       const session={dialog,stop:()=>{}};
       theater=session;
@@ -1054,7 +1053,7 @@
     const root=dialog.querySelector('.bvx-player');
     dialog.classList.toggle('bvx-native',!!videoSrc);
     if (videoSrc) {
-      root.innerHTML='<video controls autoplay playsinline aria-label="弈举投标工作站产品演示"></video>';
+      root.innerHTML='<video controls autoplay playsinline aria-label="产品介绍视频"></video>';
       delete root.dataset.activeChapter;
       delete root.dataset.playing;
       const video=root.firstChild;

@@ -74,18 +74,18 @@ export const BidbotGateModal: React.FC<BidbotGateModalProps> = ({
         <div className="bv261-head">
           <div className="bv261-head-left">
             <span className="bv261-head-ic">
-              <ProtoIcon name="key" size={18} />
+              <ProtoIcon name="download" size={18} />
             </span>
             <div>
               <h3 className="bv261-title" id="bv261-gate-title">
                 {isWaitingConfig
-                  ? '请先完成 UKey 与企业结算配置'
-                  : '未检测到运行中的本地投标助手'}
+                  ? '请完成弈举投标助手的本机配置'
+                  : '请安装或启动弈举投标助手'}
               </h3>
               <p className="bv261-sub">
                 {isWaitingConfig
-                  ? '凭据仅保存在本机投标助手，不上传云端'
-                  : `弈举标书下载助手（Windows v${version}）`}
+                  ? '在配置窗口中确认保存路径并保存设置'
+                  : `弈举投标助手（Windows v${version}）`}
               </p>
             </div>
           </div>
@@ -100,11 +100,9 @@ export const BidbotGateModal: React.FC<BidbotGateModalProps> = ({
               <span className="bv261-chk-lbl">
                 <ProtoIcon name="alert" size={14} />
                 <span>
-                  {isWaitingConfig
-                    ? reasonText ||
-                      '请先在弹出的窗口中完成国网 ECP 与企业结算信息填写并保存，保存后即可下载和解压标书。'
-                    : reasonText ||
-                      '未检测到运行中的本地投标助手，请先下载/启动投标助手，打开后将自动弹出配置窗口。'}
+                  {reasonText || (isWaitingConfig
+                    ? '请在配置窗口中填写国网 ECP 账号和企业结算信息。'
+                    : '首次使用请下载安装包并安装。已安装时，直接启动弈举投标助手即可。')}
                 </span>
               </span>
             </div>
@@ -113,9 +111,7 @@ export const BidbotGateModal: React.FC<BidbotGateModalProps> = ({
           <div className="bv-ukey-sec-note" style={{ marginTop: 12 }}>
             <ProtoIcon name="shieldCheck" size={16} />
             <span>
-              {isWaitingConfig
-                ? '无需配置 Web 服务或服务器地址；在弹窗中填写国网 ECP 账号、UKey PIN、企业结算信息并确认标书保存路径（默认「下载\\弈举招标文件」，可随时修改），保存后网页会自动放行并直推本机下载解压。'
-                : '首次安装并启动「弈举标书下载助手」后会自动弹出配置窗口，填写国网 ECP 账号、UKey PIN、企业结算信息并确认标书保存路径（默认「下载\\弈举招标文件」）后即可本机直连下载，无需配置 Web 服务。'}
+              完成本机配置后，弈举投标助手会自动下载招标文件并解压至本地保存目录。
             </span>
           </div>
         </div>
@@ -130,7 +126,7 @@ export const BidbotGateModal: React.FC<BidbotGateModalProps> = ({
                 style={{ textDecoration: 'none' }}
               >
                 <ProtoIcon name="download" size={12} />
-                <span>下载助手安装包 (.exe)</span>
+                <span>下载弈举投标助手</span>
               </a>
             )}
           </div>
@@ -161,8 +157,8 @@ export const BidbotGateModal: React.FC<BidbotGateModalProps> = ({
                 }
               }}
             >
-              <ProtoIcon name={isWaitingConfig ? 'key' : 'refresh'} size={13} />
-              <span>{isWaitingConfig ? '再次置顶配置窗口' : '重新检测 / 唤起助手'}</span>
+              <ProtoIcon name={isWaitingConfig ? 'settings' : 'refresh'} size={13} />
+              <span>{isWaitingConfig ? '打开配置窗口' : '重新检测'}</span>
             </button>
           </div>
         </div>

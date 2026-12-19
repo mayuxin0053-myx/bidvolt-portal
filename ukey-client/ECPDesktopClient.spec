@@ -2,9 +2,6 @@
 
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
-# ttkbootstrap 的主题定义位于 ttkbootstrap.themes.standard（Python 模块）；
-# 用 collect_all 把包内 Python 子模块/数据文件全部打进 bundle，避免打包后无法加载主题。
-_tb_datas, _tb_binaries, _tb_hiddenimports = collect_all('ttkbootstrap')
 _wdm_datas, _wdm_binaries, _wdm_hiddenimports = collect_all('webdriver_manager')
 _certifi_datas, _certifi_binaries, _certifi_hiddenimports = collect_all('certifi')
 _gmssl_datas, _gmssl_binaries, _gmssl_hiddenimports = collect_all('gmssl')
@@ -22,11 +19,12 @@ _app_datas = [
 a = Analysis(
     ['desktop_app.py'],
     pathex=['.'],
-    binaries=_tb_binaries + _wdm_binaries + _certifi_binaries + _gmssl_binaries,
-    datas=_app_datas + _tb_datas + _wdm_datas + _certifi_datas + _gmssl_datas,
+    binaries=_wdm_binaries + _certifi_binaries + _gmssl_binaries,
+    datas=_app_datas + _wdm_datas + _certifi_datas + _gmssl_datas,
     hiddenimports=[
         # 本地核心模块（含官网直连桥接、精简配置窗、本机递归解压与直推任务队列）
         'app_config',
+        'carbon_ui',
         'logging_setup',
         'portal_settings_dialog',
         'local_extractor',
@@ -64,7 +62,6 @@ a = Analysis(
         'selenium.webdriver.remote.webelement',
         'selenium.common.exceptions',
     ]
-    + _tb_hiddenimports
     + _wdm_hiddenimports
     + _certifi_hiddenimports
     + _gmssl_hiddenimports

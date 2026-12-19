@@ -17,10 +17,10 @@ const STAGES: Array<{
 }> = [
   {
     key: 'step1',
-    title: '免费查标 & UKey 自动拆包',
+    title: '免费查标 & 助手自动拆包',
     detail:
-      '办公电脑插接企业 UKey，经下载助手一键拉取招标包并自动多层解压。省去手工逐层翻找与乱码拆包。',
-    caption: '下载与解压（UKey 下载助手与招标文件预览）',
+      '在国网标讯大厅选择公告，弈举投标助手会下载招标文件并自动逐层解压。',
+    caption: '已下载招标文件（弈举投标助手与招标文件预览）',
     src: '/assets/step1.webp',
   },
   {
@@ -53,14 +53,14 @@ const ARCH_NODES: Array<[string, string, string, string]> = [
   [
     'M2 12h20M12 2c6 5 6 15 0 20C6 17 6 7 12 2M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
     '公网标讯源',
-    '标讯大厅',
-    '免费检索全网招采公告，按分标、分包快速核对资格门槛。',
+    '国网标讯大厅',
+    '免费检索国网招标公告，按分标、分包快速核对资格门槛。',
   ],
   [
     'M2 4h20v13H2zM12 17v4m-5 0h10M9 10h6m-2-2 2 2-2 2',
     '投标人办公电脑',
-    'UKey 端',
-    '在投标人办公电脑上插接企业电子钥匙（UKey），经弈举下载助手认证后拉取招标文件，自动逐层解压。',
+    '弈举投标助手',
+    '在投标人办公电脑上使用弈举投标助手拉取国网招标文件并自动逐层解压。',
   ],
   [
     'M2 7l10-5 10 5v10l-10 5-10-5zM2 7l10 5 10-5M12 12v10',
@@ -120,8 +120,8 @@ export const ProductPage: React.FC<ProductPageProps> = ({ onOpenBuy, onOpenVideo
       ],
       ['适用团队', stationSpec?.team || spec.team],
       ['预装软件', '标书智能撰写 / 智能审核 / 企业资料库'],
-      ['部署方式', '企业内网部署，办公电脑通过 UKey 获取招标文件'],
-      ['参考报价', '待核对 · 联系专属顾问获取'],
+      ['部署方式', '企业内网部署，办公电脑通过弈举投标助手获取招标文件'],
+      ['参考报价', '联系顾问获取报价'],
     ];
 
     return (
@@ -184,7 +184,7 @@ export const ProductPage: React.FC<ProductPageProps> = ({ onOpenBuy, onOpenVideo
               <br />
               <span>软硬一体把标书做稳</span>
             </h1>
-            <p>公网免费找标讯与 UKey 解压，搭配企业内网弈举投标工作站完成标书编审。</p>
+            <p>免费查询国网标讯，用弈举投标助手下载并解压招标文件，搭配企业内网弈举投标工作站完成标书编审。</p>
           </header>
 
           <div className="bvp-product-tour">
@@ -223,7 +223,7 @@ export const ProductPage: React.FC<ProductPageProps> = ({ onOpenBuy, onOpenVideo
                   立即购买
                 </button>
                 <button type="button" data-video="" onClick={onOpenVideo}>
-                  ▶ 观看产品视频
+                  ▶ 产品介绍视频
                 </button>
               </div>
             </div>
@@ -299,7 +299,6 @@ export const ProductPage: React.FC<ProductPageProps> = ({ onOpenBuy, onOpenVideo
             {renderDeviceCard('mini')}
             {renderDeviceCard('pro')}
           </div>
-          <div className="bvp-box-foot">外观与接口为设计示意，具体配置以交付机型为准</div>
         </section>
       </div>
 

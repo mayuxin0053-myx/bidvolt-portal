@@ -425,10 +425,10 @@ export async function probeLocalUKey(endpoint: string, timeoutMs = 4000): Promis
       if (certs.length > 0) {
         const cert = certs[0];
         const subject = cert.SubjectName || '';
-        const cn = subject ? subject.split(',')[0].trim() : '国网 UKey 数字证书';
+        const cn = subject ? subject.split(',')[0].trim() : '国网数字证书';
         const notBefore = cert.NotBefore || '';
         const notAfter = cert.NotAfter || '';
-        const detail = notAfter ? `UKey 已就绪（${cn}，有效期至 ${notAfter}）` : `UKey 已就绪（${cn}）`;
+        const detail = notAfter ? `电子钥匙已就绪（${cn}，有效期至 ${notAfter}）` : `电子钥匙已就绪（${cn}）`;
         return {
           daemonReachable: true,
           ukeyDetected: true,
@@ -446,7 +446,7 @@ export async function probeLocalUKey(endpoint: string, timeoutMs = 4000): Promis
         certSubject: '',
         certNotBefore: '',
         certNotAfter: '',
-        message: '已连接本机 UTCDaemon，但未读取到电子钥匙证书（请插入国网 UKey）',
+        message: '未读取到数字证书，请插入国网电子钥匙',
         checkedAt,
         endpoint: target,
       };
@@ -458,7 +458,7 @@ export async function probeLocalUKey(endpoint: string, timeoutMs = 4000): Promis
       certSubject: '',
       certNotBefore: '',
       certNotAfter: '',
-      message: `UKey 不可用：${data.errormsg || `错误码 ${data.code ?? '未知'}`}`,
+      message: `电子钥匙不可用：${data.errormsg || `错误码 ${data.code ?? '未知'}`}`,
       checkedAt,
       endpoint: target,
     };
@@ -471,8 +471,8 @@ export async function probeLocalUKey(endpoint: string, timeoutMs = 4000): Promis
       certNotBefore: '',
       certNotAfter: '',
       message: isAbort
-        ? '本机 UTCDaemon 检测超时，请确认优泰中间件与弈举下载助手已启动'
-        : '未检测到本机 UTCDaemon 服务（127.0.0.1:58902），请确认已安装国网 UKey 中间件及下载助手',
+        ? '本机检测超时，请确认优泰中间件与弈举投标助手已启动'
+        : '未检测到本机证书服务，请确认已安装优泰中间件及弈举投标助手',
       checkedAt,
       endpoint: target,
     };

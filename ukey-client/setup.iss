@@ -1,4 +1,4 @@
-﻿; 弈举标书下载助手 Inno Setup 6 中文标准安装脚本
+﻿; 弈举投标助手 Inno Setup 6 中文标准安装脚本
 ; 用法：由 build.cmd 自动调用 ISCC.exe 传入 /DAppVersion 等参数编译
 ; 特性：中文安装向导、默认免 UAC 当前用户安装、覆盖升级自动关闭旧实例且保留 %APPDATA%\BidCopilot 配置、注册 bidbot:// 协议
 
@@ -9,13 +9,13 @@
   #define AppName "BidCopilot"
 #endif
 #ifndef AppDisplayName
-  #define AppDisplayName "弈举标书下载助手"
+  #define AppDisplayName "弈举投标助手"
 #endif
 #ifndef AppPublisher
-  #define AppPublisher "弈举智能投标"
+  #define AppPublisher "南京东弈未来科技有限公司"
 #endif
 #ifndef AppCopyright
-  #define AppCopyright "Copyright (C) 2026 BidVolt"
+  #define AppCopyright "Copyright (C) 2026 南京东弈未来科技有限公司"
 #endif
 #define AppExeName "BidCopilot.exe"
 
@@ -45,6 +45,7 @@ CloseApplicationsFilter=*.exe
 RestartApplications=no
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
+UsePreviousGroup=no
 
 [Languages]
 Name: "chinesesimplified"; MessagesFile: "compiler:Default.isl,ChineseSimplified.isl"
@@ -56,9 +57,16 @@ Name: "desktopicon"; Description: "创建桌面快捷方式(&D)"; GroupDescripti
 Source: "dist\BidCopilot\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "logo.ico"; DestDir: "{app}"; Flags: ignoreversion
 
+[InstallDelete]
+; 只清理指向本安装目录的旧版快捷方式。新桌面图标仍取决于 desktopicon 选项。
+Type: files; Name: "{autodesktop}\弈举标书下载助手.lnk"; Check: IsOldShortcut('{autodesktop}\弈举标书下载助手.lnk', False)
+Type: files; Name: "{autoprograms}\弈举标书下载助手\弈举标书下载助手.lnk"; Check: IsOldShortcut('{autoprograms}\弈举标书下载助手\弈举标书下载助手.lnk', False)
+Type: files; Name: "{autoprograms}\弈举标书下载助手\卸载 弈举标书下载助手.lnk"; Check: IsOldShortcut('{autoprograms}\弈举标书下载助手\卸载 弈举标书下载助手.lnk', True)
+Type: dirifempty; Name: "{autoprograms}\弈举标书下载助手"
+
 [Icons]
 Name: "{group}\{#AppDisplayName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\logo.ico"
-Name: "{group}\卸载 {#AppDisplayName}"; Filename: "{uninstallexe}"
+Name: "{group}\卸载 {#AppDisplayName}"; Filename: "{uninstallexe}"; IconFilename: "{app}\logo.ico"
 Name: "{autodesktop}\{#AppDisplayName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\logo.ico"; Tasks: desktopicon
 
 [Registry]
@@ -74,3 +82,27 @@ Filename: "{app}\{#AppExeName}"; Description: "立即启动{#AppDisplayName}（�
 [UninstallDelete]
 ; 仅清理安装目录内的旧日志，绝对保留 %APPDATA%\BidCopilot\config.toml 与 local_tasks.json
 Type: filesandordirs; Name: "{app}\logs"
+
+[Code]
+function IsOldShortcut(LinkName: String; IsUninstaller: Boolean): Boolean;
+var
+  Shell, Link: Variant;
+  Target: String;
+begin
+  Result := False;
+  LinkName := ExpandConstant(LinkName);
+  if not FileExists(LinkName) then Exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Link := Shell.CreateShortcut(LinkName);
+    Target := Link.TargetPath;
+    if IsUninstaller then
+      Result := (CompareText(ExtractFileDir(Target), ExpandConstant('{app}')) = 0) and
+                (CompareText(Copy(ExtractFileName(Target), 1, 5), 'unins') = 0) and
+                (CompareText(ExtractFileExt(Target), '.exe') = 0)
+    else
+      Result := CompareText(Target, ExpandConstant('{app}\{#AppExeName}')) = 0;
+  except
+    Log('保留无法验证目标的快捷方式 ' + LinkName);
+  end;
+end;

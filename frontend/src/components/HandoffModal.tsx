@@ -1,184 +1,91 @@
-import React, { useEffect, useState } from 'react';
-import { ApiError } from '../api/client';
-import { requestWorkbenchHandoff } from '../api/portal';
-import { saveWorkbenchUrl } from '../api/ukey';
-import type {
-  UKeyProbeResult,
-  WorkbenchHandoffRequest,
-  WorkbenchHandoffResponse,
-} from '../types/api';
+import React, { useEffect, useRef } from 'react';
+import { WorkbenchLoginForm, WorkbenchLogo } from '../pages/WorkbenchPage';
+import type { Handoff, WorkbenchSession } from '../lib/workbenchSession';
+import '../styles/handoff-modal.css';
 
 interface HandoffModalProps {
-  open: boolean;
-  requestPayload: WorkbenchHandoffRequest | null;
+  handoff: Handoff | 'loading';
   workbenchUrl: string;
-  ukeyProbe: UKeyProbeResult | null;
-  onChangeWorkbenchUrl: (url: string) => void;
+  onLogin: (session: WorkbenchSession, handoff: Handoff) => void;
   onGoDownloadFirst: (noticeId: number) => void;
-  onGoWorkbenchPage: () => void;
   onClose: () => void;
 }
 
 export const HandoffModal: React.FC<HandoffModalProps> = ({
-  open,
-  requestPayload,
+  handoff,
   workbenchUrl,
-  ukeyProbe,
-  onChangeWorkbenchUrl,
+  onLogin,
   onGoDownloadFirst,
-  onGoWorkbenchPage,
   onClose,
 }) => {
-  const [urlInput, setUrlInput] = useState(workbenchUrl);
-  const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<WorkbenchHandoffResponse | null>(null);
-  const [errorMsg, setErrorMsg] = useState('');
-
+  const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    setUrlInput(workbenchUrl);
-  }, [workbenchUrl]);
+    const node = dialog.current!;
+    node.showModal();
+    node.querySelector<HTMLInputElement>('input[name=account]')?.focus();
+    return () => node.close();
+  }, []);
 
-  useEffect(() => {
-    if (!open || !requestPayload) {
-      setResult(null);
-      setErrorMsg('');
-      return;
-    }
-    let active = true;
-    setLoading(true);
-    setErrorMsg('');
-    requestWorkbenchHandoff({ ...requestPayload, workbench_url: workbenchUrl })
-      .then((res) => {
-        if (active) setResult(res);
-      })
-      .catch((err) => {
-        if (active) {
-          setErrorMsg(err instanceof ApiError ? err.message : '生成一键投标交接参数失败');
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [open, requestPayload, workbenchUrl]);
-
-  if (!open || !requestPayload) return null;
-
-  const h = result?.handoff;
-  const infoRows: Array<[string, string]> = [];
-  if (h?.project_name) infoRows.push(['项目', h.project_name]);
-  if (h?.project_code) infoRows.push(['编号', h.project_code]);
-  if (h?.lot_name || h?.lot_code) {
-    infoRows.push(['分标', [h.lot_code, h.lot_name].filter(Boolean).join(' ')]);
-  }
-  if (h?.package_name) infoRows.push(['标包', h.package_name]);
-  if (h) {
-    infoRows.push([
-      '文件',
-      h.download_ready
-        ? `已就绪（解压 ${h.extracted_file_count} 份文件）`
-        : '尚未完成下载解压（可先前往下载或直接打开工作台）',
-    ]);
-  }
-  if (ukeyProbe) {
-    infoRows.push([
-      'UKey',
-      ukeyProbe.ukeyDetected
-        ? `已检测到证书（${ukeyProbe.certSubject.split(',')[0]}）`
-        : '未检测到本机 UKey（不影响跳转工作台）',
-    ]);
-  }
-
-  const handleConfirmOpen = () => {
-    const cleanUrl = urlInput.trim();
-    if (cleanUrl && cleanUrl !== workbenchUrl) {
-      saveWorkbenchUrl(cleanUrl);
-      onChangeWorkbenchUrl(cleanUrl);
-    }
-    if (h?.handoff_url) {
-      window.open(h.handoff_url, '_blank', 'noopener,noreferrer');
-    } else {
-      onGoWorkbenchPage();
-    }
-    onClose();
-  };
+  const project = handoff === 'loading' ? null : handoff;
+  const lot = [project?.lot_code, project?.lot_name].filter(Boolean).join(' ');
+  const noticeId = project?.notice_id;
 
   return (
-    <div className="bvp-react-dialog-backdrop" onClick={onClose}>
-      <dialog
-        open
-        className="bv-308h-confirm bvp-wbl-dialog"
-        aria-label="弈举投标工作台"
-        style={{ maxWidth: 480, width: 'calc(100vw - 32px)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <strong>弈举投标工作台 · 一键投标交接</strong>
-        <p>
-          确认工作站内网地址后，将携带当前招标公告与分标分包参数跳转至 BidVolt 投标工作台开始编写标书。
-        </p>
-
-        {loading && <p>正在核验公告分标与下载解压状态…</p>}
-        {errorMsg && <p style={{ color: '#b91c1c' }}>{errorMsg}</p>}
-
-        {!loading && infoRows.length > 0 && (
-          <section style={{ margin: '10px 0', fontSize: 13 }}>
-            {infoRows.map(([label, value]) => (
-              <p key={label} style={{ margin: '4px 0', color: '#142120' }}>
-                {label}　{value}
-              </p>
-            ))}
-          </section>
-        )}
-
-        <div style={{ margin: '12px 0' }}>
-          <label
-            htmlFor="handoff-workbench-url"
-            style={{ display: 'block', fontSize: 12, color: '#4e605e', marginBottom: 4 }}
-          >
-            企业内网工作站地址（可按企业盒子 LAN IP 修改）
-          </label>
-          <input
-            id="handoff-workbench-url"
-            type="text"
-            value={urlInput}
-            onChange={(e) => setUrlInput(e.target.value)}
-            style={{
-              width: '100%',
-              height: 36,
-              padding: '0 10px',
-              borderRadius: 6,
-              border: '1px solid #dce4e3',
-              fontSize: 13,
-            }}
-          />
+    <dialog
+      ref={dialog}
+      className="bvp-handoff bvp-wbl-page"
+      aria-labelledby="handoff-heading"
+      aria-describedby="handoff-guide"
+      onCancel={onClose}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="bvp-handoff-body">
+        <div className="bvp-handoff-heading">
+          <WorkbenchLogo />
+          <h2 id="handoff-heading">登录弈举投标工作台</h2>
+          <button className="bvp-handoff-close" type="button" aria-label="关闭" onClick={onClose}>×</button>
         </div>
+        <p id="handoff-guide">请先登录企业内网投标工作台，登录成功后将自动携带本项目进入编审</p>
 
-        <form
-          method="dialog"
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleConfirmOpen();
-          }}
-        >
-          <button type="button" onClick={onClose}>
-            返回门户
-          </button>
-          {h && !h.download_ready && h.notice_id && (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onGoDownloadFirst(h.notice_id!);
-              }}
-            >
-              先下载标书
-            </button>
-          )}
-          <button type="submit">前往工作台</button>
-        </form>
-      </dialog>
-    </div>
+        <section className="bvp-workbench-info" aria-live="polite">
+          {project ? (
+            <>
+              <div className="bvp-handoff-project">
+                <strong>{project.project_name || project.project_code || lot || '当前投标项目'}</strong>
+                <span className="bvp-workbench-badge" data-pending={!project.download_ready || undefined}>
+                  {project.download_ready ? '招标文件已就绪' : '尚未下载招标文件'}
+                </span>
+              </div>
+              <div className="bvp-handoff-meta">
+                {project.project_code && <span>编号：{project.project_code}</span>}
+                {lot && <span>分标：{lot}</span>}
+                {project.package_name && <span>标包：{project.package_name}</span>}
+              </div>
+              {!project.download_ready && noticeId && (
+                <div className="bvp-handoff-download">
+                  可先下载文件，也可直接进入工作台。
+                  <button type="button" onClick={() => {
+                    onClose();
+                    onGoDownloadFirst(noticeId);
+                  }}>先去下载招标文件</button>
+                </div>
+              )}
+            </>
+          ) : '正在核验公告分标与下载解压状态…'}
+        </section>
+
+        <WorkbenchLoginForm workbenchUrl={workbenchUrl} onLogin={(session) => {
+          if (project) onLogin(session, project);
+        }}>
+          <div className="bvp-handoff-actions">
+            <button className="bvp-workbench-secondary" type="button" onClick={onClose}>取消</button>
+            <button className="bvp-wbl-submit" type="submit" disabled={!project}>登录并前往工作台</button>
+          </div>
+        </WorkbenchLoginForm>
+        <p className="bvp-handoff-trust">密码仅在企业内网认证，不会上传至公网或写入链接</p>
+      </div>
+    </dialog>
   );
 };

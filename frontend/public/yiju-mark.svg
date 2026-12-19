@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="1721 -172.5 945 945" width="256" height="256" role="img" aria-label="YJ">
+  <path id="field" fill="#006B58" fill-rule="evenodd" d="M1721 0 H2666 V600 H1721 Z"/>
+  <path id="symbol-Y" fill="#FFFFFF" fill-rule="evenodd" d="M1763 31 H1952 L2066 208 L2180 31 H2369 C2299 146 2221 247 2147 352 V569 H1975 V345 Z"/>
+  <path id="symbol-J" fill="#FFFFFF" fill-rule="evenodd" d="M2414 31 H2624 V392 C2624 490 2545 569 2447 569 H2187 L2264 423 H2406 C2437 423 2452 403 2452 368 V190 H2315 Z"/>
+</svg>

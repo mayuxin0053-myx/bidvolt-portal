@@ -153,7 +153,7 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
             }}
           >
             <ProtoIcon name="arrowLeft" size={14} />
-            <span>返回公告列表</span>
+            <span>返回国网标讯大厅</span>
           </a>
         </div>
         <div className="empty-state" style={{ padding: 48, color: '#b91c1c' }}>
@@ -215,7 +215,7 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
           }}
         >
           <ProtoIcon name="arrowLeft" size={14} />
-          <span>返回公告列表</span>
+          <span>返回国网标讯大厅</span>
         </a>
       </div>
 
@@ -541,7 +541,7 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
                   {lots.length === 0 ? (
                     <tr>
                       <td colSpan={5} style={{ textAlign: 'center', color: '#5b6e72', padding: 24 }}>
-                        该公告暂未提取结构化分标分包数据，您仍可直接下载公开附件或通过 UKey 发起全量标书下载。
+                        该公告暂未提取结构化分标分包数据，您仍可直接下载公开附件或使用弈举投标助手下载完整招标文件。
                       </td>
                     </tr>
                   ) : (
@@ -904,7 +904,7 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
                     <ProtoIcon name="notice" size={15} />
                     <span>公开招标公告文件（已同步爬取 &middot; 免插钥匙）</span>
                   </span>
-                  <span className="bv-file-group-sub">免插电子钥匙，随时在线预览或直接下载</span>
+                  <span className="bv-file-group-sub">随时在线预览或直接下载</span>
                 </div>
                 <ul className="bv-file-rows" id="bv-public-file-list">
                   {filteredPublicFiles.length === 0 ? (
@@ -963,11 +963,11 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
                 <div className="bv-file-group" data-file-entry="ecp-ukey">
                   <div className="bv-file-group-head">
                     <span className="bv-file-group-title">
-                      <ProtoIcon name="key" size={15} />
-                      <span>国网 ECP 完整采购/招标文件包（需电子钥匙 UKey）</span>
+                      <ProtoIcon name="download" size={15} />
+                      <span>国网采购/招标文件包</span>
                     </span>
                     <span className="bv-file-group-sub">
-                      含全套招标主文、专用技术规范书、分项报价明细表与合同包
+                      使用弈举投标助手拉取完整国网采购/招标文件包
                     </span>
                   </div>
                   <ul className="bv-file-rows" id="bv-ecp-file-list">
@@ -982,8 +982,8 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
                       </div>
                       <div className="bv-file-row-meta">
                         <span className="bv-file-badge bv-file-badge--ukey">
-                          <ProtoIcon name="key" size={12} />
-                          <span>采购文件包 &middot; 需 UKey</span>
+                          <ProtoIcon name="download" size={12} />
+                          <span>采购文件包</span>
                         </span>
                         {canBidNotice ? (
                           <button

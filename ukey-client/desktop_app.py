@@ -14,28 +14,16 @@ from pathlib import Path
 from typing import Any
 
 import tkinter as tk
-import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
 
-# 可选的 ttkbootstrap：提供现代化 ttk 主题（Scrollbar/Entry/Combobox 视觉升级）；
-# 未安装时无缝回退到经典 tk.Tk + clam 主题。
-try:
-    import ttkbootstrap as ttk_boot  # type: ignore
-except Exception:  # pragma: no cover - 仅在缺依赖时触发
-    ttk_boot = None  # type: ignore[assignment]
-
+import carbon_ui as ui
 from app_config import (
     CONFIG_FILE,
     POLL_INTERVAL_SECONDS,
-    APP_NAME_EN,
     APP_NAME_CN,
     APP_VERSION,
-    APP_PUBLISHER,
     APP_COPYRIGHT,
-    APP_DESCRIPTION,
-    app_dir as _app_dir,
     default_download_dir,
-    resource_dir as _resource_dir,
     resolve_effective_download_dir,
     user_data_dir,
     is_truthy,
@@ -57,12 +45,8 @@ from portal_settings_dialog import (
 
 try:
     import pystray
-    from PIL import Image, ImageDraw, ImageTk
 except Exception:
     pystray = None
-    Image = None
-    ImageDraw = None
-    ImageTk = None
 
 
 logger = logging.getLogger(__name__)
@@ -75,7 +59,7 @@ class DesktopClientApp:
         self._portal_settings_dlg: PortalSettingsDialog | None = None
         self._portal_bridge: PortalBridgeServer | None = None
         self.root.title(f"{APP_NAME_CN} v{APP_VERSION}")
-        self.root.minsize(980, 640)
+        self.scale = ui.dpi_scale(self.root)
         self.root.resizable(True, True)
         self._poll_after_id = None  # 轮询 after 定时器 ID
 
@@ -91,7 +75,6 @@ class DesktopClientApp:
         self.monitor_success_count = 0
         self.monitor_failure_count = 0
         self.logo_image = None       # 顶栏 40x40 logo
-        self.logo_icon_image = None  # 窗口 iconphoto 用（高分辨率）
 
         self.config = self.load_config()
         self.task_service = TaskExecutionService()
@@ -188,9 +171,7 @@ class DesktopClientApp:
         self._log_line_count = 0
         self._refresh_ui_summary()
 
-        # 顶栏 logo（40x40 显示）与窗口 iconphoto（128x128 高分辨率）
-        self.logo_image = self._load_logo_image((40, 40))
-        self.logo_icon_image = self._load_logo_image((128, 128))
+        self.logo_image = ui.logo_photo(self.root, round(40 * ui.dpi_scale(self.root)))
 
         shell = ttk.Frame(self.root, style="App.TFrame", padding=(14, 12))
         shell.pack(fill=tk.BOTH, expand=True)
@@ -205,29 +186,22 @@ class DesktopClientApp:
         brand.grid(row=0, column=0, sticky="w")
 
         if self.logo_image is not None:
-            tk.Label(brand, image=self.logo_image, bg="#ffffff", bd=0, highlightthickness=0).pack(side=tk.LEFT, padx=(0, 10))
+            tk.Label(brand, image=self.logo_image, bg=ui.CARD, bd=0, highlightthickness=0).pack(side=tk.LEFT, padx=(0, 10))
 
         brand_text = ttk.Frame(brand, style="Topbar.TFrame")
         brand_text.pack(side=tk.LEFT)
         ttk.Label(brand_text, text=f"{APP_NAME_CN}", style="AppTitle.TLabel").pack(anchor="w")
-        ttk.Label(brand_text, text=APP_DESCRIPTION, style="AppSubtitle.TLabel").pack(anchor="w", pady=(2, 0))
+        ttk.Label(brand_text, text="国网 ECP 标书下载与自动解压", style="AppSubtitle.TLabel").pack(anchor="w", pady=(2, 0))
 
         toolbar = ttk.Frame(topbar, style="Topbar.TFrame")
         toolbar.grid(row=0, column=1, sticky="e")
 
-        self.website_btn = self._create_icon_button(
-            toolbar,
-            "🌐",
-            "打开智能投标网站",
-            self.open_website,
-            style="IconWebsite.TButton",
-        )
-        self.website_btn.pack(side=tk.LEFT, padx=(0, 4))
+        self.website_btn = ttk.Button(toolbar, text="打开官网", style="Ghost.TButton", command=self.open_website)
+        self.website_btn.pack(side=tk.LEFT, padx=(0, 8))
+        self.config_btn = ttk.Button(toolbar, text="配置中心", command=self.open_config_dialog)
+        self.config_btn.pack(side=tk.LEFT, padx=(0, 2))
 
-        self.config_btn = self._create_icon_button(toolbar, "🛠", "打开配置中心", self.open_config_dialog)
-        self.config_btn.pack(side=tk.LEFT, padx=(0, 4))
-
-        self.login_toggle_btn = ttk.Button(toolbar, style="AppSecondary.TButton", command=self._on_login_toggle, width=10)
+        self.login_toggle_btn = ttk.Button(toolbar, style="Primary.TButton", command=self._on_login_toggle, width=10)
         self.login_toggle_btn.pack(side=tk.LEFT, padx=(6, 0))
         self._add_tooltip(self.login_toggle_btn, "登录或退出 Web 账号")
 
@@ -237,8 +211,7 @@ class DesktopClientApp:
 
         poll_actions = ttk.Frame(status_strip, style="App.TFrame")
         poll_actions.pack(side=tk.RIGHT, padx=(10, 0))
-        # 图标按钮：红色⏸=运行中(可暂停)、蓝色▶=已暂停(可恢复)
-        self.toggle_btn = ttk.Button(poll_actions, command=self.toggle_polling, style="IconDanger.TButton", width=3)
+        self.toggle_btn = ttk.Button(poll_actions, command=self.toggle_polling)
         self.toggle_btn.pack(side=tk.LEFT)
         self._add_tooltip(self.toggle_btn, "暂停或恢复自动轮询")
         self._refresh_polling_controls()
@@ -268,37 +241,26 @@ class DesktopClientApp:
     def _build_main_content(self, parent: ttk.Frame):
         workspace = ttk.Frame(parent, style="App.TFrame")
         workspace.pack(fill=tk.BOTH, expand=True)
-        workspace.columnconfigure(0, weight=8)
-        workspace.columnconfigure(1, weight=3)
+        workspace.columnconfigure(0, weight=7, uniform="workspace")
+        workspace.columnconfigure(1, weight=3, uniform="workspace")
         workspace.rowconfigure(0, weight=1)
 
         # ─── 3. 运行日志 ───
         log_card_outer, log_card = self._make_bordered_card(workspace, padding=(14, 12))
         log_card_outer.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
 
-        # 第一行：标题 + X 条日志 + 清空日志(🗑)     |     自动滚动 ✓ (最右)
         log_header = ttk.Frame(log_card, style="Panel.TFrame")
         log_header.pack(fill=tk.X)
 
         ttk.Label(log_header, text="运行日志", style="PanelTitle.TLabel").pack(side=tk.LEFT)
         ttk.Label(log_header, textvariable=self.log_line_count_var, style="PanelCaption.TLabel").pack(side=tk.LEFT, padx=(10, 6))
-        # 清空日志：用 tk.Label 模拟点击，完全融入背景（无 ttk Button 的默认内边距/焦点框）
-        clear_btn = tk.Label(
-            log_header, text="🗑",
-            font=("Segoe UI Emoji", 10),
-            bg="#ffffff", fg="#94a3b8",
-            bd=0, highlightthickness=0, cursor="hand2",
-        )
-        clear_btn.pack(side=tk.LEFT, padx=(0, 2))
-        clear_btn.bind("<Button-1>", lambda _e: self.clear_log())
-        clear_btn.bind("<Enter>", lambda _e: clear_btn.config(fg="#0f172a"))
-        clear_btn.bind("<Leave>", lambda _e: clear_btn.config(fg="#94a3b8"))
-        self._add_tooltip(clear_btn, "清空日志")
+        ttk.Button(log_header, text="清空日志", command=self.clear_log,
+                   style="GhostSmall.TButton").pack(side=tk.LEFT, padx=(6, 0))
 
         self.auto_scroll_toggle = tk.Label(
             log_header,
-            bg="#ffffff",
-            fg="#475569",
+            bg=ui.CARD,
+            fg=ui.SUB,
             font=("Microsoft YaHei UI", 9),
             cursor="hand2",
             padx=6,
@@ -315,17 +277,17 @@ class DesktopClientApp:
         self._create_inline_info(meta_row, "轮询时间", self.last_poll_var)
         self._create_inline_info(meta_row, "当前任务", self.last_task_var, width=0)
 
-        log_panel = tk.Frame(log_card, bg="#f8fafc", highlightthickness=1, highlightbackground="#e2e8f0", bd=0)
+        log_panel = tk.Frame(log_card, bg=ui.BG, highlightthickness=1, highlightbackground=ui.BORDER, bd=0)
         log_panel.pack(fill=tk.BOTH, expand=True, pady=(10, 0))
 
         self.log_text = tk.Text(
             log_panel,
             wrap=tk.WORD,
             font=("Consolas", 9),
-            bg="#f8fafc",
-            fg="#0f172a",
-            insertbackground="#0f172a",
-            selectbackground="#bfdbfe",
+            bg=ui.BG,
+            fg=ui.TEXT,
+            insertbackground=ui.TEXT,
+            selectbackground=ui.TINT_BORDER,
             relief=tk.FLAT,
             bd=0,
             padx=10,
@@ -343,7 +305,8 @@ class DesktopClientApp:
         sidebar.columnconfigure(0, weight=1)
         sidebar.rowconfigure(0, weight=1)
 
-        enterprise_card_outer, enterprise_card = self._make_bordered_card(sidebar, padding=(14, 12))
+        enterprise_card_outer, summary = self._make_bordered_card(sidebar, padding=(14, 12))
+        enterprise_card = ui.scroll_panel(summary, white=True)
         enterprise_card_outer.grid(row=0, column=0, sticky="nsew")
 
         # —— 基本信息（登录后由平台同步） ——
@@ -366,7 +329,7 @@ class DesktopClientApp:
 
         def _grid_settle_field(row: int, col: int, caption: str,
                                 var: tk.StringVar, columnspan: int = 1) -> None:
-            cell = tk.Frame(settle_box, bg="#ffffff")
+            cell = tk.Frame(settle_box, bg=ui.CARD)
             cell.grid(
                 row=row, column=col, columnspan=columnspan,
                 sticky="nsew",
@@ -374,16 +337,16 @@ class DesktopClientApp:
                 pady=(0, 6),
             )
             tk.Label(
-                cell, text=caption, bg="#ffffff", fg="#64748b",
+                cell, text=caption, bg=ui.CARD, fg=ui.SUB,
                 font=("Microsoft YaHei UI", 8), anchor="w",
             ).pack(anchor="w", fill=tk.X)
-            # 半列 wraplength 放宽到 140，全列恢复 240
-            wrap = 240 if columnspan == 2 else 140
-            tk.Label(
-                cell, textvariable=var, bg="#ffffff", fg="#0f172a",
+            value = tk.Label(
+                cell, textvariable=var, bg=ui.CARD, fg=ui.TEXT,
                 font=("Microsoft YaHei UI", 9, "bold"),
-                wraplength=wrap, justify=tk.LEFT, anchor="w",
-            ).pack(anchor="w", pady=(1, 0), fill=tk.X)
+                wraplength=140, justify=tk.LEFT, anchor="w",
+            )
+            value.pack(anchor="w", pady=(1, 0), fill=tk.X)
+            value.bind("<Configure>", lambda e: value.configure(wraplength=max(1, e.width)))
 
         _grid_settle_field(0, 0, "联系人", self.settlement_user_name_display_var)
         _grid_settle_field(0, 1, "电子邮箱", self.settlement_email_display_var)
@@ -429,8 +392,12 @@ class DesktopClientApp:
 
     def open_config_dialog(self):
         dlg = tk.Toplevel(self.root)
-        dlg.title("配置中心")
-        dlg.minsize(900, 560)
+        dlg.title(f"{APP_NAME_CN} · 配置中心")
+        ui.apply_window_icon(dlg)
+        left, top, right, bottom = ui.work_area(self.root)
+        dlg_w = min(round(980 * self.scale), right - left - 20)
+        dlg_h = min(round(700 * self.scale), bottom - top - round(58 * self.scale))
+        dlg.minsize(min(round(880 * self.scale), dlg_w), min(560, dlg_h))
         dlg.transient(self.root)
         dlg.grab_set()  # 模态对话框
         # 跟踪 grab 状态：最小化时释放，恢复时重新 grab
@@ -438,11 +405,12 @@ class DesktopClientApp:
         dlg.bind("<Unmap>", lambda e, d=dlg: self._on_modal_unmap(d, e))
         dlg.bind("<Map>", lambda e, d=dlg: self._on_modal_map(d, e))
         # 居中于主窗口
-        dlg_w, dlg_h = 980, 700
         px = self.root.winfo_x() + (self.root.winfo_width() - dlg_w) // 2
         py = self.root.winfo_y() + (self.root.winfo_height() - dlg_h) // 2
-        dlg.geometry(f"{dlg_w}x{dlg_h}+{max(0, px)}+{max(0, py)}")
-        dlg.configure(bg="#f3f3f3")
+        px = max(left, min(px, right - dlg_w - 10))
+        py = max(top, min(py, bottom - dlg_h - round(48 * self.scale)))
+        dlg.geometry(f"{dlg_w}x{dlg_h}+{px}+{py}")
+        dlg.configure(bg=ui.BG)
         dlg.protocol("WM_DELETE_WINDOW", lambda: self._cancel_config_dialog(dlg))
         dlg.bind("<Escape>", lambda _event: self._cancel_config_dialog(dlg))
         dlg.bind("<Control-s>", lambda _event: self._save_and_close_dialog(dlg))
@@ -453,47 +421,43 @@ class DesktopClientApp:
         dialog_head_outer, dialog_head = self._make_bordered_card(container, padding=(16, 14))
         dialog_head_outer.pack(fill=tk.X, pady=(0, 12))
         title_row = ttk.Frame(dialog_head, style="Panel.TFrame")
-        title_row.pack(anchor="w")
-        ttk.Label(title_row, text="客户端配置中心", style="DialogTitle.TLabel").pack(side=tk.LEFT)
-        _open_lbl = tk.Label(title_row, text="\U0001F4C4", font=("Segoe UI Emoji", 13), bg="#ffffff", bd=0, highlightthickness=0, cursor="hand2")
-        _open_lbl.pack(side=tk.LEFT, padx=(10, 0))
-        _open_lbl.bind("<ButtonPress>", lambda _e: self._open_config_file())
-        self._add_tooltip(_open_lbl, "打开配置文件")
-        _reload_lbl = tk.Label(title_row, text="\U0001F504", font=("Segoe UI Emoji", 13), bg="#ffffff", bd=0, highlightthickness=0, cursor="hand2")
-        _reload_lbl.pack(side=tk.LEFT, padx=(6, 0))
-        _reload_lbl.bind("<ButtonPress>", lambda _e: self._reload_config_from_disk())
-        self._add_tooltip(_reload_lbl, "重新加载配置")
-        ttk.Label(dialog_head, text="按分组维护 Web 登录、ECP 账号、运行方式与结算信息，保存后会立即应用到主界面与后续轮询。", style="DialogHint.TLabel", wraplength=900, justify=tk.LEFT).pack(anchor="w", pady=(6, 0))
+        title_row.pack(fill=tk.X)
+        tk.Label(title_row, image=self.logo_image, bg=ui.CARD, bd=0).pack(side=tk.LEFT, padx=(0, 12))
+        ttk.Label(title_row, text=APP_NAME_CN, style="DialogTitle.TLabel").pack(side=tk.LEFT)
+        tk.Frame(title_row, width=1, height=22, bg=ui.BORDER).pack(side=tk.LEFT, padx=12)
+        ttk.Label(title_row, text="配置中心", style="PanelTitle.TLabel").pack(side=tk.LEFT)
+        ttk.Button(title_row, text="重新加载", command=self._reload_config_from_disk).pack(side=tk.RIGHT)
+        ttk.Button(title_row, text="打开配置文件", style="Ghost.TButton",
+                   command=self._open_config_file).pack(side=tk.RIGHT, padx=(0, 8))
 
         notebook = ttk.Notebook(container, style="App.TNotebook")
         notebook.pack(fill=tk.BOTH, expand=True)
 
-        server_tab = ttk.Frame(notebook, style="DialogPage.TFrame", padding=(14, 14))
-        account_tab = ttk.Frame(notebook, style="DialogPage.TFrame", padding=(14, 14))
-        runtime_tab = ttk.Frame(notebook, style="DialogPage.TFrame", padding=(14, 14))
-        settlement_tab = ttk.Frame(notebook, style="DialogPage.TFrame", padding=(14, 14))
-        env_tab = ttk.Frame(notebook, style="DialogPage.TFrame", padding=(14, 14))
-        about_tab = ttk.Frame(notebook, style="DialogPage.TFrame", padding=(14, 14))
+        def page(title: str) -> ttk.Frame:
+            frame = ttk.Frame(notebook, style="DialogPage.TFrame", padding=12)
+            notebook.add(frame, text=title)
+            return ui.scroll_panel(frame)
 
-        notebook.add(server_tab, text="Web 服务")
-        notebook.add(account_tab, text="ECP 账号")
-        notebook.add(settlement_tab, text="结算 / 企业信息")
-        notebook.add(runtime_tab, text="运行选项")
-        notebook.add(env_tab, text="环境检测")
-        notebook.add(about_tab, text="关于")
+        server_tab = page("Web 服务")
+        account_tab = page("ECP 账号")
+        settlement_tab = page("结算 / 企业信息")
+        runtime_tab = page("运行选项")
+        env_tab = page("环境检测")
+        about_tab = page("关于")
 
         # ─── 关于选项卡 ───
-        about_center = ttk.Frame(about_tab, style="DialogPage.TFrame")
-        about_center.pack(fill=tk.BOTH, expand=True)
-        about_center.place(relx=0.5, rely=0.5, anchor=tk.CENTER)
-
-        if self.logo_image is not None:
-            tk.Label(about_center, image=self.logo_image, bg="#f3f6fb", bd=0, highlightthickness=0).pack(pady=(0, 8))
-        tk.Label(about_center, text=f"{APP_NAME_CN}", font=("Microsoft YaHei UI", 16, "bold"), bg="#f3f6fb", fg="#1f2328").pack()
-        tk.Label(about_center, text=f"v{APP_VERSION}", font=("Microsoft YaHei UI", 10), bg="#f3f6fb", fg="#6b7280").pack(pady=(2, 8))
-        tk.Label(about_center, text=APP_DESCRIPTION, font=("Microsoft YaHei UI", 9), bg="#f3f6fb", fg="#6b7280", wraplength=360, justify=tk.CENTER).pack(pady=(0, 12))
-        tk.Label(about_center, text=APP_COPYRIGHT, font=("Microsoft YaHei UI", 8), bg="#f3f6fb", fg="#9ca3af").pack()
-        ttk.Button(about_center, text="检查更新", style="TButton", command=self._check_update_from_about).pack(pady=(16, 0))
+        about_card, about = self._make_bordered_card(about_tab)
+        about_card.pack(fill=tk.BOTH, expand=True)
+        about_center = ttk.Frame(about, style="Panel.TFrame")
+        about_center.pack(expand=True, pady=12)
+        about_center.logo = ui.logo_photo(dlg, round(64 * ui.dpi_scale(dlg)))
+        tk.Label(about_center, image=about_center.logo, bg=ui.CARD, bd=0).pack(pady=(0, 12))
+        ttk.Label(about_center, text=APP_NAME_CN, style="AppTitle.TLabel").pack()
+        ttk.Label(about_center, text=f"v{APP_VERSION}", style="AppSubtitle.TLabel").pack(pady=(2, 10))
+        ttk.Label(about_center, text="国网 ECP 标书下载与自动解压", style="DialogHint.TLabel").pack()
+        ttk.Label(about_center, text=APP_COPYRIGHT, style="PanelCaption.TLabel").pack(pady=(4, 18))
+        ttk.Button(about_center, text="检查更新", style="Primary.TButton",
+                   command=self._check_update_from_about).pack()
 
         server_box_outer, server_box = self._make_section_card(server_tab, "平台连接与接口")
         server_box_outer.pack(fill=tk.X)
@@ -587,11 +551,13 @@ class DesktopClientApp:
         ttk.Button(env_hardware_box, text="检测电子钥匙", style="TButton", command=self._env_check_ukey).grid(row=2, column=0, columnspan=2, pady=(8, 0))
 
         btn_row = ttk.Frame(container, style="App.TFrame")
-        btn_row.pack(fill=tk.X, pady=(12, 0))
-        ttk.Label(btn_row, text="保存后会同步更新主界面摘要，并应用到下一次自动轮询。", style="Footnote.TLabel").pack(side=tk.LEFT)
-        ttk.Button(btn_row, text="取消", style="TButton", command=lambda: self._cancel_config_dialog(dlg)).pack(side=tk.RIGHT)
-        ttk.Button(btn_row, text="保存并关闭", style="TButton", command=lambda: self._save_and_close_dialog(dlg)).pack(side=tk.RIGHT, padx=(0, 6))
-        ttk.Button(btn_row, text="保存并立即轮询", style="Primary.TButton", command=lambda: self._save_poll_and_close_dialog(dlg)).pack(side=tk.RIGHT, padx=(0, 6))
+        btn_row.pack(side=tk.BOTTOM, fill=tk.X, pady=(12, 0), before=notebook)
+        ttk.Button(btn_row, text="保存并立即轮询", style="Primary.TButton",
+                   command=lambda: self._save_poll_and_close_dialog(dlg)).pack(side=tk.RIGHT)
+        ttk.Button(btn_row, text="保存并关闭", command=lambda: self._save_and_close_dialog(dlg)).pack(side=tk.RIGHT, padx=8)
+        ttk.Button(btn_row, text="取消", style="Ghost.TButton",
+                   command=lambda: self._cancel_config_dialog(dlg)).pack(side=tk.RIGHT)
+        ttk.Label(btn_row, text="保存后将同步更新主界面摘要。", style="Footnote.TLabel").pack(side=tk.LEFT)
         dlg.after(80, server_entry.focus_set)
 
     def _capture_config_var_values(self) -> dict[str, str]:
@@ -712,7 +678,7 @@ class DesktopClientApp:
         row_panel.grid(row=row, column=1, sticky="ew", pady=6, padx=(12, 0))
         row_panel.columnconfigure(0, weight=1)
 
-        entry = ttk.Entry(row_panel, textvariable=self.download_dir_var, style="Form.TEntry")
+        entry = ttk.Entry(row_panel, textvariable=self.download_dir_var, font=("Consolas", 10), style="Form.TEntry")
         entry.grid(row=0, column=0, sticky="ew", ipady=2)
         ttk.Button(row_panel, text="选择目录", style="GhostSmall.TButton", command=self._browse_download_dir).grid(row=0, column=1, padx=(6, 0))
         ttk.Button(row_panel, text="打开目录", style="GhostSmall.TButton", command=self._open_download_dir).grid(row=0, column=2, padx=(6, 0))
@@ -743,39 +709,37 @@ class DesktopClientApp:
 
     def _create_stacked_field(self, parent: tk.Widget, caption: str, value_var: tk.StringVar):
         """企业信息卡用的紧凑字段：上行 caption（小灰），下行 value（加粗）。父容器应为白底。"""
-        item = tk.Frame(parent, bg="#ffffff")
+        item = tk.Frame(parent, bg=ui.CARD)
         item.pack(fill=tk.X, pady=(0, 6))
-        tk.Label(item, text=caption, bg="#ffffff", fg="#64748b",
+        tk.Label(item, text=caption, bg=ui.CARD, fg=ui.SUB,
                  font=("Microsoft YaHei UI", 8), anchor="w").pack(anchor="w", fill=tk.X)
-        tk.Label(item, textvariable=value_var, bg="#ffffff", fg="#0f172a",
+        value = tk.Label(item, textvariable=value_var, bg=ui.CARD, fg=ui.TEXT,
                  font=("Microsoft YaHei UI", 9, "bold"),
-                 wraplength=240, justify=tk.LEFT, anchor="w").pack(anchor="w", pady=(1, 0), fill=tk.X)
+                 wraplength=240, justify=tk.LEFT, anchor="w")
+        value.pack(anchor="w", pady=(1, 0), fill=tk.X)
+        value.bind("<Configure>", lambda e: value.configure(wraplength=max(1, e.width)))
 
     def _create_section_box(self, parent: tk.Widget, title: str) -> tk.Frame:
-        """创建一个带边框 + 标题 的分组外框；返回内部内容区 Frame（白底）。"""
-        outer = tk.Frame(parent, bg="#ffffff",
-                         highlightthickness=1, highlightbackground="#e2e8f0",
-                         highlightcolor="#e2e8f0", bd=0)
-        outer.pack(fill=tk.X, pady=(0, 10))
-        inner = tk.Frame(outer, bg="#ffffff", padx=12, pady=10)
-        inner.pack(fill=tk.X)
-        tk.Label(inner, text=title, bg="#ffffff", fg="#0f172a",
-                 font=("Microsoft YaHei UI", 10, "bold")).pack(anchor="w", pady=(0, 8))
-        content = tk.Frame(inner, bg="#ffffff")
+        """企业摘要卡片内的分组，共用外层边框。"""
+        inner = tk.Frame(parent, bg=ui.CARD)
+        inner.pack(fill=tk.X, pady=(0, 12))
+        tk.Label(inner, text=title, bg=ui.CARD, fg=ui.BRAND,
+                 font=(ui.FONT, 10, "bold")).pack(anchor="w", pady=(0, 8))
+        content = tk.Frame(inner, bg=ui.CARD)
         content.pack(fill=tk.X)
         return content
 
     def _make_bordered_card(self, parent: tk.Widget, padding: tuple[int, int] = (14, 12)):
-        """统一的扁平卡片工厂：白底 + 灰线细边框（#e2e8f0）。
+        """统一的扁平卡片工厂：白底 + 灰线细边框。
 
         用 tk.Frame + highlightthickness 而非 ttk relief=solid，
         原因：ttk relief 在 ttkbootstrap 等第三方主题下经常被元素布局覆盖，边框实际渲染不出来。
         返回 (outer, inner)：outer 定位用（grid/pack 到父容器），inner 白底 ttk.Frame 放内容。
         """
         outer = tk.Frame(
-            parent, bg="#ffffff",
-            highlightthickness=1, highlightbackground="#e2e8f0",
-            highlightcolor="#e2e8f0", bd=0,
+            parent, bg=ui.CARD,
+            highlightthickness=1, highlightbackground=ui.BORDER,
+            highlightcolor=ui.BORDER, bd=0,
         )
         inner = ttk.Frame(outer, style="Panel.TFrame", padding=padding)
         inner.pack(fill=tk.BOTH, expand=True)
@@ -792,19 +756,19 @@ class DesktopClientApp:
         返回 (outer, content)：outer 用于 pack/grid，content 用于放 Entry/Label 等。
         """
         outer = tk.Frame(
-            parent, bg="#ffffff",
-            highlightthickness=1, highlightbackground="#e2e8f0",
-            highlightcolor="#e2e8f0", bd=0,
+            parent, bg=ui.CARD,
+            highlightthickness=1, highlightbackground=ui.BORDER,
+            highlightcolor=ui.BORDER, bd=0,
         )
         # 标题条
-        header = tk.Frame(outer, bg="#ffffff")
+        header = tk.Frame(outer, bg=ui.CARD)
         header.pack(fill=tk.X, padx=padding[0], pady=(8, 6))
         tk.Label(
-            header, text=title, bg="#ffffff", fg="#0f172a",
+            header, text=title, bg=ui.CARD, fg=ui.BRAND,
             font=("Microsoft YaHei UI", 10, "bold"),
         ).pack(anchor="w")
         # 1px 分隔线
-        tk.Frame(outer, bg="#e2e8f0", height=1).pack(fill=tk.X)
+        tk.Frame(outer, bg=ui.BORDER, height=1).pack(fill=tk.X)
         # 内容区（白底 ttk.Frame 以便放置 ttk widgets）
         content = ttk.Frame(outer, style="Panel.TFrame", padding=padding)
         content.pack(fill=tk.BOTH, expand=True)
@@ -819,7 +783,7 @@ class DesktopClientApp:
             return
         checked = bool(self.auto_scroll_var.get())
         symbol = "✓" if checked else "◻"
-        fg = "#1d4ed8" if checked else "#94a3b8"
+        fg = ui.BRAND if checked else ui.MUTED
         self.auto_scroll_toggle.config(text=f"{symbol}  自动滚动", fg=fg)
 
     def _create_header_metric(self, parent: ttk.Widget, column: int, title: str, value_var: tk.StringVar, total: int = 1):
@@ -828,24 +792,21 @@ class DesktopClientApp:
         padx = (0, 8) if column < total - 1 else (0, 0)
         # tk.Frame + highlightthickness 保证灰线边框在任何 ttk 主题下都稳定可见
         outer = tk.Frame(
-            parent, bg="#ffffff",
-            highlightthickness=1, highlightbackground="#e2e8f0",
-            highlightcolor="#e2e8f0", bd=0,
+            parent, bg=ui.CARD,
+            highlightthickness=1, highlightbackground=ui.BORDER,
+            highlightcolor=ui.BORDER, bd=0,
         )
         outer.grid(row=0, column=column, sticky="nsew", padx=padx)
         card = ttk.Frame(outer, style="StatusTile.TFrame", padding=(12, 9))
         card.pack(fill=tk.BOTH, expand=True)
         ttk.Label(card, text=title, style="StatusTileTitle.TLabel").pack(anchor="w")
-        value_label = ttk.Label(card, textvariable=value_var, style="StatusTileValue.TLabel", anchor="w")
+        value_label = ttk.Label(card, textvariable=value_var, style="StatusTileValue.TLabel", anchor="w", width=1)
+        if title == "登录用户":
+            self._add_tooltip(value_label, value_var)
         value_label.pack(anchor="w", pady=(2, 0), fill=tk.X)
         return value_label
 
-    def _create_icon_button(self, parent: ttk.Widget, icon: str, tooltip: str, command, style: str = "Icon.TButton"):
-        btn = ttk.Button(parent, text=icon, style=style, command=command, width=3)
-        self._add_tooltip(btn, tooltip)
-        return btn
-
-    def _add_tooltip(self, widget: tk.Widget, text: str):
+    def _add_tooltip(self, widget: tk.Widget, text: str | tk.StringVar):
         tip = {"win": None}
 
         def show(_event=None):
@@ -854,6 +815,7 @@ class DesktopClientApp:
             x = widget.winfo_rootx() + widget.winfo_width() // 2
             y = widget.winfo_rooty() + widget.winfo_height() + 4
             win = tk.Toplevel(widget)
+            ui.apply_window_icon(win)
             win.wm_overrideredirect(True)
             win.wm_geometry(f"+{x}+{y}")
             try:
@@ -862,9 +824,9 @@ class DesktopClientApp:
                 pass
             tk.Label(
                 win,
-                text=text,
-                bg="#1f2937",
-                fg="#f8fafc",
+                text=text.get() if isinstance(text, tk.StringVar) else text,
+                bg=ui.TEXT,
+                fg=ui.BG,
                 font=("Microsoft YaHei UI", 8),
                 padx=8,
                 pady=4,
@@ -890,48 +852,6 @@ class DesktopClientApp:
             self.do_logout()
         else:
             self.do_login()
-
-    def _resolve_icon_path(self, names: tuple[str, ...]) -> Path | None:
-        """按优先级解析图标文件：先 app_dir（便于外部覆盖），再 resource_dir（打包内置）。"""
-        seen: set[Path] = set()
-        for base in (_app_dir(), _resource_dir()):
-            try:
-                normalized = base.resolve()
-            except Exception:
-                normalized = base
-            if normalized in seen:
-                continue
-            seen.add(normalized)
-            for name in names:
-                candidate = normalized / name
-                if candidate.exists():
-                    return candidate
-        return None
-
-    def _load_logo_image(self, size: tuple[int, int]):
-        logo_path = self._resolve_icon_path(("logo.png", "logo.ico"))
-        if logo_path is None:
-            return None
-
-        try:
-            if Image is not None and ImageTk is not None:
-                source = Image.open(logo_path).convert("RGBA")
-                if hasattr(Image, "Resampling"):
-                    source = source.resize(size, Image.Resampling.LANCZOS)
-                else:
-                    source = source.resize(size, Image.LANCZOS)
-                return ImageTk.PhotoImage(source)
-            image = tk.PhotoImage(file=str(logo_path))
-            width = max(1, image.width())
-            height = max(1, image.height())
-            x_factor = max(1, round(width / max(1, size[0])))
-            y_factor = max(1, round(height / max(1, size[1])))
-            factor = max(x_factor, y_factor)
-            if factor > 1:
-                image = image.subsample(factor, factor)
-            return image
-        except Exception:
-            return None
 
     def _bind_status_var_traces(self):
         if getattr(self, "_status_traces_bound", False):
@@ -1555,10 +1475,10 @@ class DesktopClientApp:
 
         if self.polling_enabled:
             self.polling_mode_var.set("自动轮询中")
-            self.toggle_btn.configure(text="⏸", style="IconDanger.TButton")
+            self.toggle_btn.configure(text="暂停轮询", style="TButton")
         else:
             self.polling_mode_var.set("已暂停")
-            self.toggle_btn.configure(text="▶", style="IconPrimary.TButton")
+            self.toggle_btn.configure(text="恢复轮询", style="Primary.TButton")
 
     def _refresh_login_toggle(self):
         if not hasattr(self, "login_toggle_btn"):
@@ -1567,7 +1487,7 @@ class DesktopClientApp:
         if "已登录" in status:
             self.login_toggle_btn.configure(text="退出登录", style="Ghost.TButton")
         else:
-            self.login_toggle_btn.configure(text="登录", style="AppSecondary.TButton")
+            self.login_toggle_btn.configure(text="登录", style="Primary.TButton")
 
     def _reset_download_dir(self):
         """将下载目录重置为默认值（下载\\弈举招标文件）。"""
@@ -1597,130 +1517,76 @@ class DesktopClientApp:
             messagebox.showerror("打开失败", str(e))
 
     def _setup_styles(self):
+        # 独立使用 clam 的可着色元素，避免系统主题改写按钮颜色和输入框边线。
         style = ttk.Style(self.root)
-        # 若 ttkbootstrap 已在 main() 装好主题，这里不要再 theme_use("clam") 覆盖。
-        # 没装 ttkbootstrap 才退回 clam，保证原有外观。
-        if ttk_boot is None:
-            try:
-                style.theme_use("clam")
-            except tk.TclError:
-                pass
+        style.theme_use("clam")
+        self.root.configure(bg=ui.BG)
+        style.configure(".", font=(ui.FONT, 10), foreground=ui.TEXT, background=ui.BG)
+        self.root.option_add("*TEntry*Font", (ui.FONT, 10))
+        self.root.option_add("*TCombobox*Font", (ui.FONT, 10))
+        for name in ("Topbar", "Panel", "StatusTile"):
+            style.configure(f"{name}.TFrame", background=ui.CARD, borderwidth=0)
+        for name in ("App", "DialogPage"):
+            style.configure(f"{name}.TFrame", background=ui.BG)
 
-        self.root.configure(bg="#f3f3f3")
+        for name, size, color, weight in (
+            ("AppTitle", 15, ui.TEXT, "bold"),
+            ("AppSubtitle", 9, ui.SUB, "normal"),
+            ("PanelTitle", 11, ui.TEXT, "bold"),
+            ("PanelCaption", 9, ui.SUB, "normal"),
+            ("InlineLabel", 9, ui.SUB, "normal"),
+            ("InlineValue", 9, ui.TEXT, "bold"),
+            ("DialogTitle", 13, ui.TEXT, "bold"),
+            ("DialogHint", 9, ui.SUB, "normal"),
+            ("Footnote", 9, ui.SUB, "normal"),
+            ("StatusTileTitle", 9, ui.SUB, "normal"),
+            ("StatusTileValue", 10, ui.TEXT, "bold"),
+            ("StatusTileValueGood", 10, ui.BRAND, "bold"),
+            ("StatusTileValueBad", 10, ui.ERROR, "bold"),
+            ("StatusTileValueWarn", 10, "#A4550A", "bold"),
+            ("InfoLabel", 9, ui.SUB, "normal"),
+            ("InfoValue", 10, ui.TEXT, "bold"),
+            ("Field", 10, ui.TEXT, "normal"),
+        ):
+            style.configure(f"{name}.TLabel", background=ui.BG if name == "Footnote" else ui.CARD,
+                            foreground=color, font=(ui.FONT, size, weight))
 
-        # 命名字体：ttkbootstrap litera 主题会把 TkDefaultFont 作为 ttk 默认字体，
-        # 直接把 tuple 塞进 style.configure 的 font= 时，部分元素会被主题回退覆盖，
-        # 导致视觉上看不到尺寸/字重变化。改成注册命名字体再按名字引用，
-        # ttk 一定会吃进去（可通过后面 logger.info 的字体解析日志核对）。
-        def _named_font(name: str, size: int, weight: str = "normal") -> str:
-            try:
-                f = tkfont.nametofont(name)
-                f.configure(family="Microsoft YaHei UI", size=size, weight=weight)
-            except tk.TclError:
-                tkfont.Font(name=name, family="Microsoft YaHei UI", size=size, weight=weight)
-            return name
-
-        font_app_title = _named_font("BidAppTitleFont", 14, "bold")
-        font_app_subtitle = _named_font("BidAppSubtitleFont", 9, "bold")
-        font_panel_title = _named_font("BidPanelTitleFont", 11, "bold")
-        font_inline_label = _named_font("BidInlineLabelFont", 9, "bold")
-        font_inline_value = _named_font("BidInlineValueFont", 10, "bold")
-        font_dialog_title = _named_font("BidDialogTitleFont", 15, "bold")
-        font_tab = _named_font("BidNotebookTabFont", 10, "bold")
-
-        # ─── 全局容器 ───
-        style.configure("App.TFrame", background="#f3f3f3")
-        style.configure("Topbar.TFrame", background="#ffffff")
-        style.configure("AppTitle.TLabel", background="#ffffff", foreground="#1f2328", font=font_app_title)
-        style.configure("AppSubtitle.TLabel", background="#ffffff", foreground="#6b7280", font=font_app_subtitle)
-
-        # 白底卡片内容区：所有 _make_bordered_card / _make_section_card 的 inner 均用 Panel.TFrame
-        style.configure("Panel.TFrame", background="#ffffff", relief="flat", borderwidth=0)
-
-        # ─── 日志卡内的 Label ───
-        style.configure("PanelTitle.TLabel", background="#ffffff", foreground="#0f172a", font=font_panel_title)
-        style.configure("PanelCaption.TLabel", background="#ffffff", foreground="#64748b", font=("Microsoft YaHei UI", 8))
-        style.configure("InlineLabel.TLabel", background="#ffffff", foreground="#64748b", font=font_inline_label)
-        style.configure("InlineValue.TLabel", background="#ffffff", foreground="#0f172a", font=font_inline_value)
-
-        # ─── 配置对话框专用 Label ───
-        style.configure("DialogTitle.TLabel", background="#ffffff", foreground="#0f172a", font=font_dialog_title)
-        style.configure("DialogHint.TLabel", background="#ffffff", foreground="#475569", font=("Microsoft YaHei UI", 9))
-        # Footnote 位于 btn_row (App.TFrame)，背景与主界面灰一致
-        style.configure("Footnote.TLabel", background="#f3f3f3", foreground="#64748b", font=("Microsoft YaHei UI", 8))
-
-        # ─── 状态面板小卡 ───
-        # 内层扁平（外层 tk.Frame(highlightthickness=1) 统一负责灰线边框）
-        style.configure("StatusTile.TFrame", background="#ffffff", relief="flat", borderwidth=0)
-        style.configure("StatusTileTitle.TLabel", background="#ffffff", foreground="#6b7280", font=("Microsoft YaHei UI", 8))
-        style.configure("StatusTileValue.TLabel", background="#ffffff", foreground="#1f2328", font=("Microsoft YaHei UI", 9, "bold"))
-        # 任务状态面板：可用（绿）/ 不可用（红）/ 警告（琥珀）
-        style.configure("StatusTileValueGood.TLabel", background="#ffffff", foreground="#16a34a", font=("Microsoft YaHei UI", 9, "bold"))
-        style.configure("StatusTileValueBad.TLabel", background="#ffffff", foreground="#dc2626", font=("Microsoft YaHei UI", 9, "bold"))
-        style.configure("StatusTileValueWarn.TLabel", background="#ffffff", foreground="#d97706", font=("Microsoft YaHei UI", 9, "bold"))
-
-        # ─── 企业信息卡字段 & 表单 Label ───
-        style.configure("InfoLabel.TLabel", background="#ffffff", foreground="#64748b", font=("Microsoft YaHei UI", 8))
-        style.configure("InfoValue.TLabel", background="#ffffff", foreground="#0f172a", font=("Microsoft YaHei UI", 9, "bold"))
-        style.configure("Field.TLabel", background="#ffffff", foreground="#334155", font=("Microsoft YaHei UI", 9))
-
-        # ─── 配置对话框 Notebook：主界面同灰色调 + slate 中性 tab + 选中态 Primary 蓝 ───
-        style.configure("DialogPage.TFrame", background="#f3f3f3")
-        style.configure("App.TNotebook", background="#f3f3f3", borderwidth=0)
-        style.configure("App.TNotebook.Tab", background="#f1f5f9", foreground="#64748b", padding=(14, 7), font=font_tab)
-        style.map(
-            "App.TNotebook.Tab",
-            background=[("selected", "#ffffff"), ("active", "#f8fafc")],
-            foreground=[("selected", "#0078d4"), ("active", "#0f172a")],
-        )
-
-        # ─── 表单控件：focus 描边与 Primary 按钮同蓝 #0078d4，构建统一视觉锚点 ───
-        style.configure("Form.TEntry", fieldbackground="#f8fafc", foreground="#0f172a", bordercolor="#cbd5e1", lightcolor="#cbd5e1", darkcolor="#cbd5e1")
-        style.map("Form.TEntry", bordercolor=[("focus", "#0078d4")], lightcolor=[("focus", "#0078d4")], darkcolor=[("focus", "#0078d4")])
-        style.configure("Form.TCombobox", fieldbackground="#f8fafc", background="#ffffff", foreground="#0f172a", arrowcolor="#334155")
-        style.map("Form.TCombobox", fieldbackground=[("readonly", "#f8fafc")], bordercolor=[("focus", "#0078d4")], lightcolor=[("focus", "#0078d4")], darkcolor=[("focus", "#0078d4")])
-
-        # ─── 文本按钮 ───
-        style.configure("TButton", font=("Microsoft YaHei UI", 9), padding=(10, 5), borderwidth=1)
-        style.configure("Primary.TButton", font=("Microsoft YaHei UI", 9, "bold"), padding=(10, 5), foreground="#ffffff", background="#0078d4", borderwidth=0)
-        style.map("Primary.TButton", background=[("active", "#106ebe"), ("disabled", "#a6c8e8")], foreground=[("active", "#ffffff")])
-        # Secondary：蓝色 outline 风格（Material/Fluent 惯例），比 Primary 填充弱一级，比 Ghost 灰描边显眼
-        # 用 AppSecondary.TButton 规避 ttkbootstrap 内置 secondary 命名冲突；
-        # 同时保留 Secondary.TButton 作为兼容别名（避免遗漏引用）。
-        # 注意：ttkbootstrap 的 Button.border 元素默认 relief 为空，必须显式 relief="solid" 才会渲染边框。
-        for _secondary_style in ("AppSecondary.TButton", "Secondary.TButton"):
-            style.configure(_secondary_style, font=("Microsoft YaHei UI", 9), padding=(10, 5),
-                            foreground="#0078d4", background="#ffffff",
-                            relief="solid", borderwidth=1,
-                            bordercolor="#0078d4", lightcolor="#0078d4", darkcolor="#0078d4")
-            style.map(_secondary_style,
-                      background=[("active", "#eff6ff")],
-                      foreground=[("active", "#106ebe")],
-                      bordercolor=[("active", "#106ebe"), ("focus", "#106ebe")],
-                      lightcolor=[("active", "#106ebe"), ("focus", "#106ebe")],
-                      darkcolor=[("active", "#106ebe"), ("focus", "#106ebe")])
-        style.configure("Ghost.TButton", font=("Microsoft YaHei UI", 9), padding=(9, 5),
-                        foreground="#1f2328", background="#ffffff",
-                        relief="solid", borderwidth=1,
-                        bordercolor="#e2e8f0", lightcolor="#e2e8f0", darkcolor="#e2e8f0")
-        style.map("Ghost.TButton", background=[("active", "#f8fafc")], foreground=[("active", "#1f2328")], bordercolor=[("active", "#cbd5e1")])
-        style.configure("GhostSmall.TButton", font=("Microsoft YaHei UI", 8), padding=(8, 3),
-                        foreground="#1f2328", background="#ffffff",
-                        relief="solid", borderwidth=1,
-                        bordercolor="#e2e8f0", lightcolor="#e2e8f0", darkcolor="#e2e8f0")
-        style.map("GhostSmall.TButton", background=[("active", "#f8fafc")], foreground=[("active", "#1f2328")], bordercolor=[("active", "#cbd5e1")])
-        style.configure("Danger.TButton", font=("Microsoft YaHei UI", 9), padding=(10, 5), foreground="#ffffff", background="#c42b1c", borderwidth=0)
-        style.map("Danger.TButton", background=[("active", "#a4262c")], foreground=[("active", "#ffffff")])
-
-        # ─── 图标按钮（顶栏轮询/暂停等） ───
-        style.configure("Icon.TButton", font=("Segoe UI Emoji", 11), padding=(6, 3), foreground="#1f2328", background="#ffffff", borderwidth=1, bordercolor="#e2e8f0", lightcolor="#e2e8f0", darkcolor="#e2e8f0")
-        style.map("Icon.TButton", background=[("active", "#f1f5f9")], foreground=[("active", "#0078d4")], bordercolor=[("active", "#cbd5e1")])
-        style.configure("IconWebsite.TButton", font=("Segoe UI Emoji", 11), padding=(6, 3), foreground="#0284c7", background="#ffffff", borderwidth=1, bordercolor="#e2e8f0", lightcolor="#e2e8f0", darkcolor="#e2e8f0")
-        style.map("IconWebsite.TButton", background=[("active", "#f1f5f9")], foreground=[("active", "#0369a1")], bordercolor=[("active", "#cbd5e1")])
-        style.configure("IconPrimary.TButton", font=("Segoe UI Emoji", 11), padding=(6, 3), foreground="#ffffff", background="#0078d4", borderwidth=0)
-        style.map("IconPrimary.TButton", background=[("active", "#106ebe")], foreground=[("active", "#ffffff")])
-        style.configure("IconDanger.TButton", font=("Segoe UI Emoji", 11), padding=(6, 3), foreground="#ffffff", background="#c42b1c", borderwidth=0)
-        style.map("IconDanger.TButton", background=[("active", "#a4262c")], foreground=[("active", "#ffffff")])
+        style.configure("App.TNotebook", background=ui.BG, borderwidth=0, tabmargins=0,
+                        bordercolor=ui.BG, lightcolor=ui.BG, darkcolor=ui.BG)
+        style.configure("App.TNotebook.Tab", background=ui.BG, foreground=ui.SUB,
+                        padding=(14, 8), font=(ui.FONT, 10, "bold"),
+                        bordercolor=ui.BG, lightcolor=ui.BG, darkcolor=ui.BG)
+        style.map("App.TNotebook.Tab",
+                  padding=[("selected", (14, 8))], lightcolor=[("selected", ui.CARD)],
+                  background=[("selected", ui.CARD), ("active", ui.TINT)],
+                  foreground=[("selected", ui.BRAND), ("active", ui.HOVER)],
+                  bordercolor=[("selected", ui.TINT_BORDER)])
+        for name in ("Form.TEntry", "Form.TCombobox"):
+            style.configure(name, fieldbackground=ui.CARD, background=ui.TINT,
+                            foreground=ui.TEXT, arrowcolor=ui.BRAND, padding=(8, 5),
+                            bordercolor=ui.BORDER, lightcolor=ui.CARD, darkcolor=ui.CARD)
+            style.map(name, fieldbackground=[("readonly", ui.CARD)],
+                      bordercolor=[("focus", ui.BRAND)], lightcolor=[("focus", ui.TINT_BORDER)],
+                      darkcolor=[("focus", ui.TINT_BORDER)])
+        for name, bg, fg, line, hover in (
+            ("TButton", ui.TINT, ui.BRAND, ui.TINT_BORDER, "#DBF1ED"),
+            ("Primary.TButton", ui.BRAND, ui.CARD, ui.BRAND, ui.HOVER),
+            ("Ghost.TButton", ui.CARD, ui.SUB, ui.BORDER, ui.TINT),
+            ("GhostSmall.TButton", ui.TINT, ui.BRAND, ui.TINT_BORDER, "#DBF1ED"),
+        ):
+            primary = name == "Primary.TButton"
+            small = name == "GhostSmall.TButton"
+            style.configure(name, font=(ui.FONT, 9 if small else 10, "bold" if primary else "normal"),
+                            padding=(9, 5) if small else (14, 7), width=0,
+                            foreground=fg, background=bg, relief="flat", borderwidth=1,
+                            bordercolor=line, lightcolor=bg, darkcolor=bg, focuscolor=fg)
+            active = [("disabled", ui.BG), ("pressed", hover), ("active", hover)]
+            style.map(name, background=active, lightcolor=active, darkcolor=active,
+                      bordercolor=[("focus", ui.HOVER), ("active", ui.HOVER if primary else ui.TINT_BORDER)],
+                      foreground=[("disabled", ui.MUTED), ("active", ui.CARD if primary else ui.HOVER)])
+        style.configure("Vertical.TScrollbar", background=ui.BORDER, troughcolor=ui.BG,
+                        bordercolor=ui.BG, arrowcolor=ui.SUB, arrowsize=12, relief="flat")
+        style.map("Vertical.TScrollbar", background=[("active", ui.TINT_BORDER)])
 
         # 全局修复：Tk 在 Windows 上 ttk.Entry/Combobox 切焦点时 selection 不会自动清除，
         # 会出现"前一个输入框仍然高亮选中"的视觉残留。这里统一监听 FocusOut 清除。
@@ -1731,18 +1597,6 @@ class DesktopClientApp:
                 pass
         self.root.bind_class("TEntry", "<FocusOut>", _clear_entry_selection, add="+")
         self.root.bind_class("TCombobox", "<FocusOut>", _clear_entry_selection, add="+")
-
-        # 诊断：记录主要样式实际解析到的字体，便于排查主题覆盖
-        try:
-            logger.info(
-                "样式字体解析: AppTitle=%s | DialogTitle=%s | InlineLabel=%s | NotebookTab=%s",
-                style.lookup("AppTitle.TLabel", "font"),
-                style.lookup("DialogTitle.TLabel", "font"),
-                style.lookup("InlineLabel.TLabel", "font"),
-                style.lookup("App.TNotebook.Tab", "font"),
-            )
-        except Exception:
-            pass
 
     def clear_log(self):
         self.log_text.delete("1.0", tk.END)
@@ -2103,15 +1957,15 @@ class DesktopClientApp:
         根因：Tk 注册的窗口类未指定 hbrBackground（类背景画笔），DWM 在执行
         最小化/恢复动画时会先用系统默认画笔（黑色）填充客户区，再触发 Tk 重绘，
         因此肉眼看到几个版块瞬间闪过黑底。把类背景画笔换成与主界面一致的浅灰
-        (#f3f3f3) 后，擦底阶段就已经是目标颜色，不再有黑色过渡。
+        (#F4F7F6) 后，擦底阶段就已经是目标颜色，不再有黑色过渡。
         """
         if sys.platform != "win32":
             return
         try:
             raw_hwnd = self.root.winfo_id()
             hwnd = int(raw_hwnd, 0) if isinstance(raw_hwnd, str) else int(raw_hwnd)
-            # CreateSolidBrush 使用 BGR (0x00BBGGRR)，#f3f3f3 对称不受影响
-            brush = ctypes.windll.gdi32.CreateSolidBrush(0x00F3F3F3)
+            # CreateSolidBrush 使用 BGR (0x00BBGGRR)，#F4F7F6
+            brush = ctypes.windll.gdi32.CreateSolidBrush(0x00F6F7F4)
             if not brush:
                 return
             # GCLP_HBRBACKGROUND = -10；64 位用 SetClassLongPtrW，32 位回退
@@ -2131,62 +1985,25 @@ class DesktopClientApp:
             logger.warning("设置窗口类背景画笔失败: %s", e)
 
     def _create_tray_image(self):
-        """系统托盘图标：统一使用 logo.png（ico 兜底）；若缺失则用占位图形。"""
-        logo_path = self._resolve_icon_path(("logo.png", "logo.ico"))
-        if Image is not None and logo_path is not None:
-            try:
-                source = Image.open(logo_path).convert("RGBA")
-                if hasattr(Image, "Resampling"):
-                    return source.resize((16, 16), Image.Resampling.LANCZOS)
-                return source.resize((16, 16), Image.LANCZOS)
-            except Exception:
-                logger.warning("加载托盘图标失败，回退默认样式", exc_info=True)
-
-        image = Image.new("RGB", (64, 64), (37, 99, 235))
-        draw = ImageDraw.Draw(image)
-        draw.rectangle((12, 12, 52, 52), fill=(15, 23, 42))
-        draw.rectangle((18, 18, 46, 30), fill=(241, 245, 249))
-        draw.rectangle((18, 34, 46, 46), fill=(148, 163, 184))
-        return image
+        return ui.logo(256)
 
     def _apply_window_icon(self):
-        """直接使用固定 logo.ico 设为 Tk 窗口图标（任务栏 & 窗口左上角）。"""
         # Windows: 设置 AppUserModelID，使任务栏按应用而非 python.exe 显示图标
         try:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("BidBot.BidCopilot")
         except Exception:
             pass
 
-        # 直接使用固定 logo.ico（不再做候选查找，也不再运行时生成）
-        ico_path = _resource_dir() / "logo.ico"
-
-        # 方法1: iconbitmap（Windows 任务栏最可靠）
-        if ico_path.exists():
-            try:
-                self.root.iconbitmap(str(ico_path))
-                self.root.iconbitmap(default=str(ico_path))
-                logger.info("已设置 iconbitmap: %s", ico_path)
-            except Exception as e:
-                logger.warning("iconbitmap 设置失败: %s", e)
-        else:
-            logger.warning("未找到 logo.ico，跳过 iconbitmap 设置: %s", ico_path)
-
-        # 方法2: iconphoto（补充，确保窗口左上角也显示）
-        if self.logo_icon_image is not None:
-            try:
-                self.root.iconphoto(True, self.logo_icon_image)
-            except tk.TclError:
-                pass
+        ui.apply_window_icon(self.root)
 
     def _center_window(self):
         """把窗口居中到主显示器（略偏上）。"""
-        self.root.update_idletasks()
-        width = self.root.winfo_width() or int(self.root.winfo_reqwidth()) or 1000
-        height = self.root.winfo_height() or int(self.root.winfo_reqheight()) or 680
-        screen_w = self.root.winfo_screenwidth()
-        screen_h = self.root.winfo_screenheight()
-        x = max(0, (screen_w - width) // 2)
-        y = max(0, (screen_h - height) // 2 - 30)
+        left, top, right, bottom = ui.work_area(self.root)
+        width = min(round(1120 * self.scale), right - left - 20)
+        height = min(round(730 * self.scale), bottom - top - round(58 * self.scale))
+        self.root.minsize(min(round(980 * self.scale), width), min(640, height))
+        x = left + (right - left - width) // 2
+        y = top + (bottom - top - height - round(32 * self.scale)) // 2
         self.root.geometry(f"{width}x{height}+{x}+{y}")
 
     @staticmethod
@@ -2386,7 +2203,7 @@ class DesktopClientApp:
         threading.Thread(target=_startup, daemon=True).start()
 
     def _start_tray_icon(self):
-        if self.tray_icon is not None:
+        if self.tray_icon is not None or pystray is None:
             return
         menu = pystray.Menu(
             pystray.MenuItem("显示窗口", self._show_window_from_tray, default=True),
@@ -2395,7 +2212,7 @@ class DesktopClientApp:
             pystray.MenuItem("检查更新", self._check_update_from_tray),
             pystray.MenuItem("退出程序", self._exit_from_tray),
         )
-        self.tray_icon = pystray.Icon("ecp_desktop_client", self._create_tray_image(), "ECP 标书下载客户端", menu)
+        self.tray_icon = pystray.Icon("ecp_desktop_client", self._create_tray_image(), APP_NAME_CN, menu)
         self.tray_icon.run_detached()
 
     def _stop_tray_icon(self):
@@ -2545,16 +2362,7 @@ def main():
         except Exception:
             pass
 
-    # 优先 ttkbootstrap 现代主题（litera: 浅色 + Material 风格），失败回退经典 Tk
-    # iconphoto=None 关键：阻止 ttkbootstrap 加载它自带的默认图标覆盖我们的应用图标；
-    # 随后由 DesktopClientApp._apply_window_icon 统一设置 iconbitmap + iconphoto。
-    if ttk_boot is not None:
-        try:
-            root = ttk_boot.Window(themename="litera", iconphoto=None)
-        except Exception:
-            root = tk.Tk()
-    else:
-        root = tk.Tk()
+    root = tk.Tk()
     DesktopClientApp(root, auto_open_settings=want_open_settings)
     root.mainloop()
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import lightLockup from '../assets/yiju-lockup-light.svg';
 import { fetchPortalNotices, fetchPortalStats } from '../api/portal';
 import type { NoticeSummary, PortalRoute, PortalStats } from '../types/api';
 
@@ -14,11 +15,11 @@ const HOT_KEYWORDS = ['482613 安全软件', '配电自动化', '继电保护'];
 
 const FOOTER_NAV: Array<[PortalRoute, string]> = [
   ['home', '首页'],
+  ['notices', '国网标讯大厅'],
   ['product', '产品介绍'],
-  ['notices', '标讯大厅'],
-  ['download_extract', '下载与解压'],
   ['support', '产品支持'],
-  ['workbench', '弈举工作台'],
+  ['download_extract', '下载招标文件并解压'],
+  ['workbench', '弈举投标工作台'],
 ];
 
 function formatCountdown(n: NoticeSummary): string {
@@ -118,7 +119,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   };
 
   const statItems: Array<[number, string]> = [
-    [stats?.notice_count ?? totalNotices, '条示范公告'],
+    [stats?.notice_count ?? totalNotices, '条国网招标公告'],
     [stats?.lot_count ?? 0, '个分标'],
     [stats?.package_count ?? 0, '个标包'],
     [stats?.active_notice_count ?? 0, '条进行中'],
@@ -130,14 +131,14 @@ export const HomePage: React.FC<HomePageProps> = ({
         <div className="bvp-home-wrap">
           <div className="bvp-home-lead">
             <div className="bvp-home-copy">
-              <div className="bvp-home-kicker">BIDVOLT · 弈举智能投标</div>
+              <div className="bvp-home-kicker">yijutoubiao · 弈举智能投标</div>
               <h1>
                 免费智能查标讯，
                 <br />
                 <span>在企业内网智能写标书</span>
               </h1>
               <p>
-                在办公电脑上用 UKey 获取招标文件，下载助手自动解压。
+                查询国网招标公告，用弈举投标助手下载并自动解压招标文件。
                 <br />
                 弈举投标工作站部署在企业内网，支持标书智能编写与智能审核。
               </p>
@@ -188,7 +189,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   >
                     <path d="M2 2a1 1 0 0 1 1.52-.85l9.5 6a1 1 0 0 1 0 1.7l-9.5 6A1 1 0 0 1 2 14Z" />
                   </svg>
-                  观看视频
+                  产品介绍视频
                 </button>
               </div>
             </div>
@@ -275,7 +276,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     data-value={String(idx)}
                     onClick={() => onTriggerBid(n)}
                   >
-                    去投标 →
+                    去投标
                   </button>
                 </div>
               </div>
@@ -287,9 +288,9 @@ export const HomePage: React.FC<HomePageProps> = ({
       <div className="bvp-home-footer">
         <div className="bvp-home-wrap">
           <div className="bvp-home-footrow">
-            <strong>
-              <img className="bvp-home-logo" src="/assets/brand-logo.png" alt="" />
-              弈举智能投标
+            <strong className="yiju-brand">
+              <img className="yiju-lockup" src={lightLockup} alt="YIJU" />
+              <span className="yiju-brand-name">弈举智能投标</span>
             </strong>
             {FOOTER_NAV.map(([route, label]) => (
               <button
@@ -305,8 +306,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             <a href="tel:15312065105">服务热线　15312065105</a>
           </div>
           <div className="bvp-home-legal">
-            © 2026 弈举智能投标 · 东弈未来科技
-            <span>外观与接口为设计示意，具体配置以交付机型为准</span>
+            © 2026 yijutoubiao · 南京东弈未来科技有限公司
           </div>
         </div>
       </div>

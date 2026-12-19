@@ -1,21 +1,30 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchPortalConfig, fetchPortalStats } from './api/portal';
+import { ApiError } from './api/client';
+import { fetchPortalConfig, requestWorkbenchHandoff } from './api/portal';
 import {
   createOfflineBidbotStatus,
   fetchBidbotStatus,
   fetchLocalDownloadTasks,
-  getSavedUKeyDaemonUrl,
   getSavedWorkbenchUrl,
   openBidbotSettings,
   openLocalFolder,
-  probeLocalUKey,
 } from './api/ukey';
 import { BidbotGateModal, type BidbotGateMode } from './components/BidbotGateModal';
-import { DownloadBucketDrawer } from './components/DownloadBucketDrawer';
 import { FilePreviewModal, type PreviewTarget } from './components/FilePreviewModal';
 import { HandoffModal } from './components/HandoffModal';
 import { Navbar } from './components/Navbar';
 import { UKeyDownloadModal, type UKeyDownloadTarget } from './components/UKeyDownloadModal';
+import {
+  buildWorkstationHandoffUrl,
+  getWorkbenchSession,
+  isPortalSignedOut,
+  signOutPortalSession,
+  isWorkbenchLoggedIn,
+  normalizeWorkbenchUrl,
+  openWorkstationUrl,
+  type Handoff,
+  type WorkbenchSession,
+} from './lib/workbenchSession';
 import { DownloadExtractPage } from './pages/DownloadExtractPage';
 import { HomePage } from './pages/HomePage';
 import { NoticeDetailPage } from './pages/NoticeDetailPage';
@@ -29,8 +38,6 @@ import type {
   NoticeSummary,
   PortalConfig,
   PortalRoute,
-  PortalStats,
-  UKeyProbeResult,
   WorkbenchHandoffRequest,
 } from './types/api';
 
@@ -64,20 +71,21 @@ export const App: React.FC = () => {
   const [noticeKeyword, setNoticeKeyword] = useState('');
 
   const [config, setConfig] = useState<PortalConfig | null>(null);
-  const [stats, setStats] = useState<PortalStats | null>(null);
 
-  const [ukeyDaemonUrl, setUKeyDaemonUrl] = useState<string>(() =>
-    getSavedUKeyDaemonUrl(
-      import.meta.env.VITE_UKEY_DAEMON_URL || 'http://127.0.0.1:58902/UTCDaemon/',
-    ),
+  const [session, setSession] = useState(getWorkbenchSession);
+  const [portalSignedOut, setPortalSignedOut] = useState(isPortalSignedOut);
+  const workbenchUrl = session?.workstationUrl || getSavedWorkbenchUrl(
+    config?.workbench_default_url || import.meta.env.VITE_DEFAULT_WORKBENCH_URL || 'http://127.0.0.1:8000',
   );
-  const [workbenchUrl, setWorkbenchUrl] = useState<string>(() =>
-    getSavedWorkbenchUrl(
-      import.meta.env.VITE_DEFAULT_WORKBENCH_URL || 'http://127.0.0.1:8000',
-    ),
-  );
-  const [ukeyProbe, setUKeyProbe] = useState<UKeyProbeResult | null>(null);
-  const [probingUKey, setProbingUKey] = useState(false);
+
+  useEffect(() => {
+    const sync = () => {
+      setSession(getWorkbenchSession());
+      setPortalSignedOut(isPortalSignedOut());
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, []);
 
   // 本机 bidbot 桌面端脱敏状态（仅来自 GET http://127.0.0.1:58910/status，全站免登录）
   const [bidbotStatus, setBidbotStatus] = useState<BidbotBridgeStatus>(
@@ -94,10 +102,11 @@ export const App: React.FC = () => {
   const [localDownloadDir, setLocalDownloadDir] = useState<string>('');
   const [loadingTasks, setLoadingTasks] = useState(false);
 
-  // Modals & Drawers（零登录弹窗）
-  const [bucketOpen, setBucketOpen] = useState(false);
+  // 门户弹窗
   const [downloadTarget, setDownloadTarget] = useState<UKeyDownloadTarget | null>(null);
-  const [handoffPayload, setHandoffPayload] = useState<WorkbenchHandoffRequest | null>(null);
+  const [handoff, setHandoff] = useState<Handoff | 'loading' | null>(null);
+  const handoffSequence = useRef(0);
+  const [handoffToast, setHandoffToast] = useState<{ url: string; project: string } | null>(null);
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'info' | 'error' } | null>(
     null,
@@ -115,6 +124,12 @@ export const App: React.FC = () => {
     const t = window.setTimeout(() => setToast(null), 3500);
     return () => window.clearTimeout(t);
   }, [toast]);
+
+  useEffect(() => {
+    if (!handoffToast) return;
+    const timer = window.setTimeout(() => setHandoffToast(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [handoffToast]);
 
   const navigate = useCallback(
     (nextRoute: PortalRoute, params?: { q?: string; noticeId?: number }) => {
@@ -135,6 +150,8 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const onHashChange = () => {
+      handoffSequence.current++;
+      setHandoff(null);
       const parsed = parseHashRoute();
       setRoute(parsed.route);
       if (parsed.noticeId) setNoticeId(parsed.noticeId);
@@ -191,43 +208,32 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  const runUKeyProbe = useCallback(
-    async (overrideUrl?: string) => {
-      setProbingUKey(true);
-      try {
-        const [res] = await Promise.all([
-          probeLocalUKey(overrideUrl || ukeyDaemonUrl),
-          refreshBidbotStatus(),
-        ]);
-        setUKeyProbe(res);
-      } finally {
-        setProbingUKey(false);
-      }
-    },
-    [ukeyDaemonUrl, refreshBidbotStatus],
-  );
-
   // 点击右上角/设置按钮：直接唤起本机 bidbot 精简合一配置窗（未运行则引导下载启动）
   const handleOpenBidbotSettings = useCallback(async () => {
     const res = await openBidbotSettings();
     if (res.ok) {
-      showToast('已唤起本机「弈举标书助手」UKey 与企业结算配置窗口', 'success');
+      showToast('已打开弈举投标助手设置', 'success');
       void refreshBidbotStatus();
       return;
     }
     pendingActionRef.current = null;
+    if (downloadTarget) {
+      void refreshBidbotStatus();
+      showToast('请先启动弈举投标助手', 'info');
+      return;
+    }
     setGateModal({
       open: true,
       mode: 'not_running',
       reasonText:
-        '未检测到运行中的本地投标助手，请先下载/启动投标助手，打开后将自动弹出配置窗口。',
+        '请下载并启动弈举投标助手，启动后将自动打开设置窗口。',
     });
-  }, [refreshBidbotStatus, showToast]);
+  }, [downloadTarget, refreshBidbotStatus, showToast]);
 
   const handleOpenLocalRootFolder = useCallback(async () => {
     try {
       const res = await openLocalFolder({ open_root: true });
-      showToast(`已打开本地标书保存目录：${res.path}`, 'success');
+      showToast(`已打开本地招标文件保存目录：${res.path}`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '打开本地保存目录失败', 'error');
     }
@@ -247,19 +253,19 @@ export const App: React.FC = () => {
       link.click();
       window.setTimeout(() => link.remove(), 1000);
       showToast(
-        `正在下载弈举标书下载助手 v${ver} 安装包，双击安装后将自动启动并弹出配置窗口`,
+        `正在下载弈举投标助手 v${ver} 安装包，双击安装后将自动启动并弹出配置窗口`,
         'success',
       );
       return;
     }
 
     showToast(
-      '官网暂未发布可下载的安装包，请联系技术顾问获取最新版「弈举标书下载助手」安装包',
+      '官网暂未发布可下载的安装包，请联系技术顾问获取最新版「弈举投标助手」安装包',
       'info',
     );
   }, [config, showToast]);
 
-  // 前置配置门禁：下载/解压标书前实时校验 bidbot 运行态与 configured 状态（绝不弹登录框）
+  // 本地任务重试前检查助手配置。
   const ensureBidbotConfigured = useCallback(
     async (onReady: () => void) => {
       const st = await refreshBidbotStatus();
@@ -274,7 +280,7 @@ export const App: React.FC = () => {
           open: true,
           mode: 'not_running',
           reasonText:
-            '未检测到运行中的本地投标助手，请先下载/启动投标助手并完成 UKey 与企业结算配置，保存后即可下载和解压标书。',
+            '请先启动弈举投标助手并完成设置，即可下载和解压招标文件。',
         });
         return;
       }
@@ -283,25 +289,18 @@ export const App: React.FC = () => {
         open: true,
         mode: 'not_configured',
         reasonText:
-          '请先在弹出的窗口中完成国网 ECP 与企业结算信息填写并保存，保存后即可下载和解压标书。',
+          '请在弈举投标助手中完成设置并保存，即可下载和解压招标文件。',
       });
     },
     [refreshBidbotStatus],
   );
 
-  // 全站公开初始化：仅拉取公开 config 与 stats，不调用登录态接口
+  // 全站公开初始化：仅拉取公开 config，不调用登录态接口
   useEffect(() => {
     void (async () => {
       try {
-        const [cfg, st] = await Promise.all([fetchPortalConfig(), fetchPortalStats()]);
+        const cfg = await fetchPortalConfig();
         setConfig(cfg);
-        setStats(st);
-        if (cfg.workbench_default_url) {
-          setWorkbenchUrl((prev) => getSavedWorkbenchUrl(cfg.workbench_default_url || prev));
-        }
-        if (cfg.ukey_daemon_url) {
-          setUKeyDaemonUrl((prev) => getSavedUKeyDaemonUrl(cfg.ukey_daemon_url || prev));
-        }
       } catch {
         // handled on individual views
       }
@@ -326,7 +325,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (!bidbotStatus.reachable) return;
-    if (!hasActiveLocalTasks && route !== 'download_extract' && !bucketOpen) return;
+    if (!hasActiveLocalTasks && route !== 'download_extract') return;
     const intervalMs = hasActiveLocalTasks ? 2000 : 5000;
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
@@ -334,7 +333,7 @@ export const App: React.FC = () => {
       }
     }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [bidbotStatus.reachable, hasActiveLocalTasks, route, bucketOpen, refreshTasks]);
+  }, [bidbotStatus.reachable, hasActiveLocalTasks, route, refreshTasks]);
 
   const handleOpenBuy = useCallback(
     (model: 'both' | 'mini' | 'pro' = 'both') => {
@@ -357,11 +356,10 @@ export const App: React.FC = () => {
 
   const openDownloadTargetWithGate = useCallback(
     (target: UKeyDownloadTarget) => {
-      void ensureBidbotConfigured(() => {
-        setDownloadTarget(target);
-      });
+      void refreshBidbotStatus();
+      setDownloadTarget(target);
     },
-    [ensureBidbotConfigured],
+    [refreshBidbotStatus],
   );
 
   const openDownloadFromSummary = useCallback(
@@ -381,8 +379,66 @@ export const App: React.FC = () => {
     [openDownloadTargetWithGate],
   );
 
+  const closeHandoff = () => {
+    handoffSequence.current++;
+    setHandoff(null);
+  };
+
+  const handleSignOut = () => {
+    signOutPortalSession();
+    setSession(null);
+    setPortalSignedOut(true);
+    closeHandoff();
+    setHandoffToast(null);
+    showToast('已退出登录（本机助手配置已保留）', 'info');
+  };
+
+  const handleSessionChange = (nextSession: WorkbenchSession | null) => {
+    setSession(nextSession);
+    setPortalSignedOut(isPortalSignedOut());
+  };
+
+  const enterWorkbench = (login: WorkbenchSession, project: Handoff) => {
+    const url = buildWorkstationHandoffUrl(login.workstationUrl, project);
+    handleSessionChange(login);
+    closeHandoff();
+    openWorkstationUrl(url);
+    setHandoffToast({ url, project: project.project_name || project.project_code || project.lot_name });
+  };
+
+  const openHandoff = async (payload: WorkbenchHandoffRequest) => {
+    const sequence = ++handoffSequence.current;
+    setHandoffToast(null);
+    if (!isWorkbenchLoggedIn()) setHandoff('loading');
+    try {
+      const response = await requestWorkbenchHandoff({ ...payload, workbench_url: undefined });
+      if (sequence !== handoffSequence.current) return;
+      const project = response.handoff;
+      if (!response.ok || !project?.handoff_url || !normalizeWorkbenchUrl(project.handoff_url)) {
+        throw new Error('交接地址无效');
+      }
+      const login = getWorkbenchSession();
+      if (login) {
+        enterWorkbench(login, project);
+        return;
+      }
+      // 门户未登录时，后端无法感知本机助手完成的解压任务。
+      const ready = localTasks.some((task) =>
+        task.status === 'completed' && project.notice_id && task.notice_id === project.notice_id &&
+        (project.lot_code ? task.lot_code === project.lot_code : task.lot_name === project.lot_name) &&
+        (!project.package_name || task.package_name === project.package_name ||
+          task.packages?.includes(project.package_name)),
+      );
+      setHandoff({ ...project, download_ready: project.download_ready || ready });
+    } catch (error) {
+      if (sequence !== handoffSequence.current) return;
+      setHandoff(null);
+      showToast(error instanceof ApiError ? error.message : '生成投标交接参数失败，请重试', 'error');
+    }
+  };
+
   const openHandoffFromSummary = (n: NoticeSummary) => {
-    setHandoffPayload({
+    void openHandoff({
       notice_id: n.notice_id,
       lot_id: n.first_lot?.id ?? null,
       lot_code: n.first_lot?.lot_code || '',
@@ -390,19 +446,15 @@ export const App: React.FC = () => {
     });
   };
 
-  const bucketCount = localTasks.length;
-
   return (
     <div className="copilot-portal-shell" data-active-route={route}>
       <Navbar
         currentRoute={route}
         bidbotStatus={bidbotStatus}
-        bucketCount={bucketCount}
-        onNavigate={(r) => navigate(r)}
-        onOpenBucket={() => {
-          setBucketOpen(true);
-          void refreshTasks();
-        }}
+        workbenchSession={session}
+        portalSignedOut={portalSignedOut}
+        onSignOut={handleSignOut}
+        onNavigate={navigate}
         onOpenBidbotSettings={() => void handleOpenBidbotSettings()}
         onOpenLocalRootFolder={() => void handleOpenLocalRootFolder()}
       />
@@ -436,9 +488,9 @@ export const App: React.FC = () => {
             <NoticeDetailPage
               noticeId={noticeId}
               config={config}
-              onNavigate={(r) => navigate(r)}
+              onNavigate={navigate}
               onOpenDownloadModal={openDownloadTargetWithGate}
-              onOpenHandoffModal={(payload) => setHandoffPayload(payload)}
+              onOpenHandoffModal={openHandoff}
               onOpenPreview={(target) => setPreviewTarget(target)}
             />
           )}
@@ -446,19 +498,16 @@ export const App: React.FC = () => {
           {route === 'download_extract' && (
             <DownloadExtractPage
               config={config}
-              ukeyProbe={ukeyProbe}
               bidbotStatus={bidbotStatus}
-              probing={probingUKey}
               localTasks={localTasks}
               downloadDir={localDownloadDir}
               loading={loadingTasks}
-              onRecheckUKey={() => void runUKeyProbe()}
               onRefreshTasks={() => void refreshTasks()}
               onOpenBidbotSettings={() => void handleOpenBidbotSettings()}
               onInstallOrConfigureBidbot={() => void handleInstallOrConfigureBidbot()}
               onEnsureBidbotConfigured={(cb) => void ensureBidbotConfigured(cb)}
-              onOpenHandoff={(payload) => setHandoffPayload(payload)}
-              onNavigate={(r) => navigate(r)}
+              onOpenHandoff={openHandoff}
+              onNavigate={navigate}
               onNotify={showToast}
             />
           )}
@@ -466,28 +515,19 @@ export const App: React.FC = () => {
           {route === 'support' && (
             <SupportPage
               config={config}
-              ukeyProbe={ukeyProbe}
               bidbotStatus={bidbotStatus}
-              probing={probingUKey}
-              onRecheckUKey={() => void runUKeyProbe()}
-              onOpenBidbotSettings={() => void handleOpenBidbotSettings()}
               onInstallOrConfigureBidbot={() => void handleInstallOrConfigureBidbot()}
               onOpenBuy={handleOpenBuy}
-              onNavigate={(r) => navigate(r)}
+              onNavigate={navigate}
               onNotify={showToast}
             />
           )}
 
           {route === 'workbench' && (
             <WorkbenchPage
-              config={config}
-              bidbotStatus={bidbotStatus}
               workbenchUrl={workbenchUrl}
-              stats={stats}
-              bidTaskCount={localTasks.length}
-              onChangeWorkbenchUrl={setWorkbenchUrl}
-              onNavigate={(r) => navigate(r)}
-              onNotify={showToast}
+              session={session}
+              onSessionChange={handleSessionChange}
             />
           )}
         </div>
@@ -497,16 +537,15 @@ export const App: React.FC = () => {
         open={Boolean(downloadTarget)}
         target={downloadTarget}
         config={config}
-        ukeyProbe={ukeyProbe}
         bidbotStatus={bidbotStatus}
-        probing={probingUKey}
-        onRecheckUKey={() => void runUKeyProbe()}
+        onRefreshBidbotStatus={refreshBidbotStatus}
+        onInstallBidbot={() => void handleInstallOrConfigureBidbot()}
         onOpenBidbotSettings={() => void handleOpenBidbotSettings()}
         onClose={() => setDownloadTarget(null)}
         onCreated={(task) => {
           setDownloadTarget(null);
           showToast(
-            `已推送至本机投标助手（${task.project_code}），下载完成后将自动解压到本地文件夹`,
+            `已推送至弈举投标助手（${task.project_code}），下载完成后将自动解压到本地文件夹`,
             'success',
           );
           void refreshTasks();
@@ -526,7 +565,7 @@ export const App: React.FC = () => {
           setBidbotStatus(st);
           setGateModal((prev) => ({ ...prev, open: false }));
           showToast(
-            `UKey 与企业结算配置已就绪（${st.enterprise_name || st.user_name}）`,
+            `弈举投标助手已就绪（${st.enterprise_name || st.user_name}）`,
             'success',
           );
           const pending = pendingActionRef.current;
@@ -539,40 +578,28 @@ export const App: React.FC = () => {
         }}
       />
 
-      <DownloadBucketDrawer
-        open={bucketOpen}
-        bidbotStatus={bidbotStatus}
-        localTasks={localTasks}
-        downloadDir={localDownloadDir}
-        loading={loadingTasks}
-        onRefresh={() => void refreshTasks()}
-        onNavigateDownloads={() => navigate('download_extract')}
-        onOpenUKeySettings={() => {
-          setBucketOpen(false);
-          void handleOpenBidbotSettings();
-        }}
-        onStartBidFromLocalTask={(t) =>
-          setHandoffPayload({
-            notice_id: t.notice_id,
-            lot_code: t.lot_code,
-            lot_name: t.lot_name,
-            package_name: t.package_name,
-          })
-        }
-        onNotify={showToast}
-        onClose={() => setBucketOpen(false)}
-      />
+      {handoff && (
+        <HandoffModal
+          handoff={handoff}
+          workbenchUrl={workbenchUrl}
+          onLogin={enterWorkbench}
+          onGoDownloadFirst={(nid) => navigate('notice_detail', { noticeId: nid })}
+          onClose={closeHandoff}
+        />
+      )}
 
-      <HandoffModal
-        open={Boolean(handoffPayload)}
-        requestPayload={handoffPayload}
-        workbenchUrl={workbenchUrl}
-        ukeyProbe={ukeyProbe}
-        onChangeWorkbenchUrl={setWorkbenchUrl}
-        onGoDownloadFirst={(nid) => navigate('notice_detail', { noticeId: nid })}
-        onGoWorkbenchPage={() => navigate('workbench')}
-        onClose={() => setHandoffPayload(null)}
-      />
+      {handoffToast && (
+        <div className="bvp-handoff-toast" role="status">
+          <span className="bvp-handoff-check" aria-hidden="true">✓</span>
+          <div>
+            <strong>已为您打开弈举投标工作台</strong>
+            <span title={handoffToast.project}>{handoffToast.project}</span>
+            <a href={handoffToast.url} target="_blank" rel="noopener noreferrer">未自动打开？点此直达</a>
+          </div>
+          <button className="bvp-handoff-close" type="button" aria-label="关闭提示"
+            onClick={() => setHandoffToast(null)}>×</button>
+        </div>
+      )}
 
       <FilePreviewModal target={previewTarget} onClose={() => setPreviewTarget(null)} />
 

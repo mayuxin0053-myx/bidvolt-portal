@@ -128,8 +128,8 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
     <div className="bv-notices-page bvp-tools-page bvp-tools-notices">
       <div className="bvp-tools-heading">
         <div>
-          <h1>标讯大厅</h1>
-          <p>免费检索全网公开招标公告，查看逐包资质门槛与附件，支持电脑端 UKey 免费下载并解压</p>
+          <h1>国网标讯大厅</h1>
+          <p>免费检索国网招标公告，查看各标包资质要求和附件，支持免费下载并解压</p>
         </div>
         <div className="bvp-tools-overview">
           共 <strong>{total}</strong> 条公告
@@ -138,7 +138,7 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
             className="bvp-tools-jump"
             onClick={() => onNavigate('download_extract')}
           >
-            下载与解压
+            已下载招标文件
             <ProtoIcon name="arrowRight" size={14} />
           </button>
         </div>
@@ -344,7 +344,7 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
                           className="bv260-btn bv260-btn--bid"
                           onClick={() => onTriggerBid(n)}
                         >
-                          去投标 →
+                          去投标
                         </button>
                       </div>
                     </td>

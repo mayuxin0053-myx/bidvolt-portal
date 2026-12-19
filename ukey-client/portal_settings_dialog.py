@@ -3,7 +3,7 @@
 严格遵循安全与架构边界：
 1. 仅监听 127.0.0.1:58910（绝不绑定 0.0.0.0），仅使用 Python 标准库。
 2. GET /status 严格脱敏，绝不返回或打印 ecp_password、ukey_pin、web_password 或任何密钥/token。
-3. 保存时仅更新 10 个核心展示字段（并将统一社会信用代码同步写入 [account].ecp_username 与
+3. 保存时仅更新 11 个核心展示字段（并将统一社会信用代码同步写入 [account].ecp_username 与
    [settlement].enterprise_credit_code），完整保留 [server]、ecp_headless、page_click_delay_sec 等原配置。
 """
 from __future__ import annotations
@@ -14,34 +14,24 @@ import os
 import sys
 import tempfile
 import threading
+import tkinter as tk
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
 from typing import Any, Callable
 from urllib.parse import unquote, urlparse
 
 import tomlkit
+from PIL import Image, ImageDraw, ImageTk
 
 import app_config
+import carbon_ui as ui
 
 logger = logging.getLogger(__name__)
 
 PORTAL_BRIDGE_HOST = "127.0.0.1"
 PORTAL_BRIDGE_PORT = int(os.environ.get("BIDBOT_BRIDGE_PORT", "58910") or "58910")
-
-# 官网视觉色板（深墨绿品牌系）
-COLOR_BRAND_DARK = "#0B5D4B"
-COLOR_BRAND_PRIMARY = "#0F766E"
-COLOR_BRAND_HOVER = "#0B5D56"
-COLOR_BRAND_MINT = "#10B981"
-COLOR_BG = "#F4F7F6"
-COLOR_CARD = "#FFFFFF"
-COLOR_BORDER = "#D6E3DF"
-COLOR_TEXT = "#142120"
-COLOR_TEXT_SUB = "#4E605E"
-COLOR_TEXT_MUTED = "#7C8D8B"
-COLOR_ERROR = "#C82829"
-
 
 def resolve_config_file() -> Path:
     """动态解析当前 APPDATA 对应的 config.toml，便于运行时与隔离测试一致读取。"""
@@ -424,7 +414,7 @@ class PortalBridgeServer:
                             {
                                 "ok": False,
                                 "code": "NOT_CONFIGURED",
-                                "error": "请先在标书下载助手中完成 UKey 与企业结算配置",
+                                "error": "请先在弈举投标助手中完成 UKey 与企业结算配置",
                             },
                         )
                         return
@@ -512,10 +502,6 @@ class PortalSettingsDialog:
         on_saved: Callable[[dict[str, Any]], None] | None = None,
         on_closed: Callable[[], None] | None = None,
     ) -> None:
-        import tkinter as tk
-        from tkinter import filedialog, messagebox
-
-        self._tk = tk
         self._filedialog = filedialog
         self._messagebox = messagebox
         self.parent = parent
@@ -523,21 +509,38 @@ class PortalSettingsDialog:
         self.on_closed = on_closed
 
         self.win = tk.Toplevel(parent)
-        self.win.title("弈举标书助手 · UKey 与企业结算配置")
-        self.win.configure(bg=COLOR_BG)
+        self.win.withdraw()
+        self.win.title(f"{app_config.APP_NAME_CN} · 配置")
+        ui.apply_window_icon(self.win)
+        left, _, right, _ = ui.work_area(self.win)
+        self._scale = min(ui.dpi_scale(self.win), (right - left) / 700)
+        self.win.configure(bg=ui.BG)
         self.win.resizable(False, False)
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         self.win.bind("<Escape>", lambda _e: self.close())
         self.win.bind("<Control-s>", lambda _e: self._on_save())
 
         self._vars: dict[str, tk.StringVar] = {}
-        self._pwd_entries: dict[str, tk.Entry] = {}
+        self._entries: dict[str, tk.Entry] = {}
+        self._boxes: dict[str, tk.Canvas] = {}
+        self._eyes: dict[str, tk.Canvas] = {}
+        self._hints: dict[str, tk.Label] = {}
+        self._glyphs: dict[str, ImageTk.PhotoImage] = {}
+        self._invalid: set[str] = set()
+        self._required = {
+            "credit_code": "请填写统一社会信用代码 / 组织机构代码",
+            "ecp_password": "请填写国网 ECP 登录密码",
+            "ukey_pin": "请填写 UKey PIN 码",
+            "enterprise_name": "请填写企业名称",
+            "user_name": "请填写结算联系人姓名",
+            "mobile": "请填写结算联系人手机",
+        }
         self._pwd_visible: dict[str, bool] = {"ecp_password": False, "ukey_pin": False}
-        self._error_var = tk.StringVar(value="")
+        self._error_var = tk.StringVar(master=self.win, value="")
 
         self._build_ui()
         self.reload_from_disk()
-        self._center_on_screen(750, 710)
+        self._center_on_screen()
         self.bring_to_front()
 
     def is_alive(self) -> bool:
@@ -546,17 +549,19 @@ class PortalSettingsDialog:
         except Exception:
             return False
 
-    def _center_on_screen(self, width: int, height: int) -> None:
+    def _px(self, value: int) -> int:
+        return round(self._scale * value)
+
+    def _center_on_screen(self) -> None:
         self.win.update_idletasks()
-        req_w = self.win.winfo_reqwidth()
-        req_h = self.win.winfo_reqheight()
-        final_w = max(width, req_w)
-        final_h = max(height, req_h + 6)
-        sw = self.win.winfo_screenwidth()
-        sh = self.win.winfo_screenheight()
-        x = max(0, (sw - final_w) // 2)
-        y = max(0, (sh - final_h) // 2 - 12)
-        self.win.geometry(f"{final_w}x{final_h}+{x}+{y}")
+        left, top, right, bottom = ui.work_area(self.win)
+        width = min(self._px(680), right - left - self._px(20))
+        self._canvas.configure(width=width, height=self._body.winfo_reqheight())
+        self.win.update_idletasks()
+        height = min(self.win.winfo_reqheight(), bottom - top - self._px(60))
+        x = left + (right - left - width) // 2
+        y = top + (bottom - top - height - self._px(32)) // 2
+        self.win.geometry(f"{width}x{height}+{x}+{y}")
 
     def bring_to_front(self) -> None:
         """强力置顶聚焦，避免被浏览器窗口压在后面。"""
@@ -577,345 +582,290 @@ class PortalSettingsDialog:
         except Exception:
             pass
 
+    def _label(self, parent, text, size=13, color=ui.TEXT, *, bold=False, **options):
+        return tk.Label(
+            parent, text=text, fg=color, bg=ui.CARD, bd=0, padx=0, pady=0,
+            font=(ui.FONT, -self._px(size), "bold" if bold else "normal"), **options,
+        )
+
+    def _surface(self, parent, width, height, radius, fill, border, bg=ui.CARD):
+        """单层圆角背景。子控件保留原生输入、选区和焦点行为。"""
+        box = tk.Canvas(parent, width=self._px(width), height=self._px(height),
+                        bg=bg, highlightthickness=0, bd=0)
+        box.outline = border
+        box.fill = fill
+
+        def redraw(_event=None):
+            w, h = box.winfo_width(), box.winfo_height()
+            if min(w, h) < 2:
+                return
+            r = min(self._px(radius), w // 2, h // 2)
+            # 高倍采样圆角边缘，细边框在 Windows 的非整数缩放下仍保持平滑。
+            scale = 3 if h <= self._px(40) else 2
+            image = Image.new("RGB", (w * scale, h * scale), bg)
+            draw = ImageDraw.Draw(image)
+            draw.rounded_rectangle(
+                (0, 0, w * scale - 1, h * scale - 1), r * scale,
+                fill=box.fill, outline=box.outline, width=scale,
+            )
+            if box.outline in (ui.ERROR, ui.BRAND) and box.fill == ui.CARD:
+                draw.rounded_rectangle(
+                    (scale, scale, (w - 1) * scale - 1, (h - 1) * scale - 1), (r - 1) * scale,
+                    outline="#FDE2E2" if box.outline == ui.ERROR else ui.TINT_BORDER, width=scale,
+                )
+            box.background_image = ImageTk.PhotoImage(
+                image.resize((w, h), Image.Resampling.LANCZOS), master=box
+            )
+            box.delete("surface")
+            box.create_image(0, 0, anchor="nw", image=box.background_image, tags="surface")
+            box.tag_lower("surface")
+
+        box.bind("<Configure>", redraw)
+        box.redraw = redraw
+        return box
+
+    def _glyph(self, kind: str) -> ImageTk.PhotoImage:
+        if kind in self._glyphs:
+            return self._glyphs[kind]
+        image = Image.new("RGBA", (96, 96))
+        draw = ImageDraw.Draw(image)
+        color = ui.SUB if kind.startswith("eye") else ui.BRAND
+
+        def line(*points):
+            draw.line([v*4 for v in points], fill=color, width=7, joint="curve")
+
+        if kind == "folder":
+            line(3, 20, 3, 5, 10, 5, 12, 8, 21, 8, 21, 20, 3, 20)
+            line(3, 11, 21, 11)
+        elif kind == "lock":
+            draw.arc((32, 9, 64, 49), 180, 360, fill=color, width=7)
+            line(8, 7, 8, 10)
+            line(16, 7, 16, 10)
+            draw.rounded_rectangle((19, 36, 77, 86), 8, outline=color, width=7)
+            line(12, 14, 12, 17)
+        else:
+            line(2, 12, 5, 8, 9, 6, 15, 6, 19, 8, 22, 12, 19, 16, 15, 18, 9, 18, 5, 16, 2, 12)
+            draw.ellipse((34, 34, 62, 62), outline=color, width=7)
+            if kind == "eye-off":
+                line(4, 4, 20, 20)
+        size = self._px(18)
+        photo = ImageTk.PhotoImage(image.resize((size, size), Image.Resampling.LANCZOS), master=self.win)
+        self._glyphs[kind] = photo
+        return photo
+
+    def _button(self, parent, text, width, command, *, primary=False, glyph=None):
+        px = self._px
+        eye = not text
+        fill = ui.BRAND if primary else ui.CARD if eye or not glyph else ui.TINT
+        border = ui.BRAND if primary else ui.CARD if eye else ui.TINT_BORDER if glyph else ui.BORDER
+        height = 32 if eye else 40
+        button = self._surface(parent, width, height, 6, fill, border)
+        button.configure(cursor="hand2", takefocus=True)
+        if glyph:
+            button.create_image(px(16 if eye else 23), px(height//2), image=self._glyph(glyph), tags="glyph")
+        if text:
+            button.create_text(
+                px(width//2 + (12 if glyph else 0)), px(height//2), text=text,
+                fill=ui.CARD if primary else ui.BRAND if glyph else ui.TEXT,
+                font=(ui.FONT, -px(14), "bold" if primary else "normal"),
+            )
+
+        def paint(event):
+            focused = event.type == tk.EventType.FocusIn or (
+                event.type != tk.EventType.FocusOut and self.win.focus_get() == button
+            )
+            hover = event.type == tk.EventType.Enter
+            button.fill = (ui.HOVER if primary else "#DBF1ED") if hover or focused else fill
+            button.outline = ui.HOVER if primary and (hover or focused) else ui.BRAND if focused else border
+            button.redraw()
+            if focused:
+                self._reveal(button)
+
+        def click(event):
+            if 0 <= event.x < button.winfo_width() and 0 <= event.y < button.winfo_height():
+                command()
+
+        for event in ("<Enter>", "<Leave>", "<FocusIn>", "<FocusOut>"):
+            button.bind(event, paint)
+        button.bind("<ButtonRelease-1>", click)
+        for event in ("<Return>", "<space>"):
+            button.bind(event, lambda _event: command())
+        return button
+
     def _build_ui(self) -> None:
-        tk = self._tk
-        font_family = "Microsoft YaHei UI"
+        px = self._px
+        header = tk.Frame(self.win, bg=ui.CARD, padx=px(21), pady=px(12))
+        header.pack(fill="x")
+        self._logo = ui.logo_photo(self.win, px(34))
+        self._label(header, "", image=self._logo).pack(side="left")
+        self._label(header, app_config.APP_NAME_CN, 19, bold=True).pack(side="left", padx=px(12))
+        tk.Frame(header, bg=ui.BORDER, width=1, height=px(20)).pack(side="left")
+        self._label(header, "账号与保存路径配置", 14, ui.SUB).pack(side="left", padx=px(12))
+        badge = self._surface(header, 146, 30, 15, ui.TINT, ui.TINT)
+        badge.pack(side="right")
+        badge.create_image(px(18), px(15), image=self._glyph("lock"))
+        badge.create_text(px(82), px(15), text="凭据仅保存在本机", fill=ui.BRAND, font=(ui.FONT, -px(12)))
+        tk.Frame(self.win, bg=ui.BORDER, height=1).pack(fill="x")
 
-        # ─── 顶部深墨绿品牌标题条 ───
-        header = tk.Frame(self.win, bg=COLOR_BRAND_DARK, height=62)
-        header.pack(fill=tk.X)
-        header.pack_propagate(False)
+        viewport = tk.Frame(self.win, bg=ui.BG)
+        self._canvas = tk.Canvas(viewport, bd=0, highlightthickness=0, bg=ui.BG)
+        self._scrollbar = ttk.Scrollbar(viewport, orient="vertical", command=self._canvas.yview)
+        self._canvas.configure(yscrollcommand=self._scrollbar.set, yscrollincrement=px(4))
+        self._canvas.pack(side="left", fill="both", expand=True)
+        self._body = tk.Frame(self._canvas, bg=ui.BG, padx=px(16), pady=px(12))
+        self._body_id = self._canvas.create_window(0, 0, anchor="nw", window=self._body)
+        self._body.bind("<Configure>", self._resize_body)
+        self._canvas.bind("<Configure>", self._resize_body)
+        self.win.bind("<MouseWheel>", lambda e: self._canvas.yview_scroll(-round(e.delta / 10), "units"))
 
-        header_inner = tk.Frame(header, bg=COLOR_BRAND_DARK)
-        header_inner.pack(fill=tk.BOTH, expand=True, padx=22, pady=9)
-
-        tk.Label(
-            header_inner,
-            text="弈举标书助手 · UKey 与企业结算配置",
-            font=(font_family, 13, "bold"),
-            bg=COLOR_BRAND_DARK,
-            fg="#FFFFFF",
-            anchor="w",
-        ).pack(fill=tk.X)
-
-        tk.Label(
-            header_inner,
-            text="凭据仅保存在本机，不上传云端  ·  保存后官网标讯大厅直推本机自动下载并解压到自选目录",
-            font=(font_family, 9),
-            bg=COLOR_BRAND_DARK,
-            fg="#A7F3D0",
-            anchor="w",
-        ).pack(fill=tk.X, pady=(3, 0))
-
-        # 顶部青绿细装饰线
-        tk.Frame(self.win, bg=COLOR_BRAND_MINT, height=2).pack(fill=tk.X)
-
-        # ─── 主体卡片区 ───
-        body = tk.Frame(self.win, bg=COLOR_BG)
-        body.pack(fill=tk.BOTH, expand=True, padx=22, pady=(10, 4))
-
-        # 区块一：国网 ECP 账号与 UKey（3 个输入框）
-        card1 = self._make_card(body, "01", "国网 ECP 账号与 UKey")
-        card1.pack(fill=tk.X, pady=(0, 8))
-
-        g1 = tk.Frame(card1, bg=COLOR_CARD)
-        g1.pack(fill=tk.X, padx=16, pady=(2, 10))
-        g1.columnconfigure(0, weight=1, uniform="col")
-        g1.columnconfigure(1, weight=1, uniform="col")
-
-        self._add_field(
-            g1,
-            key="credit_code",
-            label="统一社会信用代码 / 组织机构代码",
-            required=True,
-            row=0,
-            col=0,
-            colspan=2,
-            placeholder="请输入 18 位统一社会信用代码或组织机构代码（同步用于企业结算）",
+        account = self._make_card("01", "国网 ECP 账号与 UKey")
+        self._field(account, "credit_code", "统一社会信用代码 / 组织机构代码", 1,
+                    hint="请输入 18 位统一社会信用代码或组织机构代码（同步用于企业结算）")
+        self._field(account, "ecp_password", "登录密码", 2, 0)
+        self._field(account, "ukey_pin", "UKey PIN 码", 2, 1)
+        company = self._make_card("02", "企业与结算联系人信息")
+        self._field(company, "enterprise_name", "企业名称", 1)
+        self._field(company, "user_name", "结算联系人姓名", 2, 0)
+        self._field(company, "email", "结算电子邮箱", 2, 1, "请输入电子邮箱")
+        self._field(company, "mobile", "结算联系人手机", 3, 0)
+        self._field(company, "tel", "结算固定电话", 3, 1, "请输入固定电话")
+        self._field(company, "org_addr", "结算联系人地址", 4, 0, "请输入联系人地址")
+        self._field(company, "zip", "结算邮政编码", 4, 1, "请输入邮政编码")
+        folder = self._make_card("03", "标书保存路径（自动解压落盘目录）")
+        self._field(folder, "download_dir", "", 1)
+        hint = self._label(
+            folder, r"默认保存在「下载\弈举招标文件」，下载完成后自动递归解压，打开目录即可直接使用招标文件",
+            12, ui.SUB, justify="left", anchor="w", wraplength=px(590),
         )
-        self._add_field(
-            g1,
-            key="ecp_password",
-            label="登录密码",
-            required=True,
-            row=1,
-            col=0,
-            is_password=True,
-        )
-        self._add_field(
-            g1,
-            key="ukey_pin",
-            label="UKey PIN 码",
-            required=True,
-            row=1,
-            col=1,
-            is_password=True,
-        )
+        hint.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(px(8), 0))
 
-        # 区块二：企业与结算联系人信息（7 个输入框）
-        card2 = self._make_card(body, "02", "企业与结算联系人信息")
-        card2.pack(fill=tk.X, pady=(0, 8))
+        divider = tk.Frame(self.win, bg=ui.BORDER, height=1)
+        footer = tk.Frame(self.win, bg=ui.CARD, padx=px(18), pady=px(11))
+        footer.pack(side="bottom", fill="x")
+        divider.pack(side="bottom", fill="x")
+        self._notice = tk.Frame(footer, bg=ui.CARD)
+        self._notice.pack(side="left", fill="x", expand=True)
+        self._label(self._notice, "*", 13, ui.ERROR).pack(side="left")
+        self._label(self._notice, " 为必填项 · 配置文件：", 12, ui.SUB).pack(side="left")
+        self._label(self._notice, r"%APPDATA%\BidCopilot\config.toml", 12, ui.SUB).pack(side="left")
+        self._error = self._label(self._notice, "", 13, ui.ERROR, textvariable=self._error_var, anchor="w")
+        cancel = self._button(footer, "取消", 68, self.close)
+        save = self._button(footer, "保存配置", 100, self._on_save, primary=True)
+        save.pack(side="right")
+        cancel.pack(side="right", padx=(0, px(10)))
+        viewport.pack(fill="both", expand=True)
 
-        g2 = tk.Frame(card2, bg=COLOR_CARD)
-        g2.pack(fill=tk.X, padx=16, pady=(2, 10))
-        g2.columnconfigure(0, weight=1, uniform="col")
-        g2.columnconfigure(1, weight=1, uniform="col")
+    def _resize_body(self, _event) -> None:
+        canvas = self._canvas
+        height = self._body.winfo_reqheight()
+        if height > canvas.winfo_height():
+            if not self._scrollbar.winfo_manager():
+                self._scrollbar.pack(side="right", fill="y", before=canvas)
+        elif self._scrollbar.winfo_manager():
+            self._scrollbar.pack_forget()
+        canvas.itemconfigure(self._body_id, width=canvas.winfo_width())
+        canvas.configure(scrollregion=(0, 0, canvas.winfo_width(), height))
 
-        self._add_field(g2, key="enterprise_name", label="企业名称", required=True, row=0, col=0, colspan=2)
-        self._add_field(g2, key="user_name", label="结算联系人姓名", required=True, row=1, col=0)
-        self._add_field(g2, key="email", label="结算电子邮箱", required=False, row=1, col=1)
-        self._add_field(g2, key="mobile", label="结算联系人手机", required=True, row=2, col=0)
-        self._add_field(g2, key="tel", label="结算固定电话", required=False, row=2, col=1)
-        self._add_field(g2, key="org_addr", label="结算联系人地址", required=False, row=3, col=0)
-        self._add_field(g2, key="zip", label="结算邮政编码", required=False, row=3, col=1)
+    def _reveal(self, widget) -> None:
+        if not widget.winfo_ismapped() or not str(widget).startswith(str(self._body)):
+            return
+        y = widget.winfo_rooty() - self._canvas.winfo_rooty()
+        bottom = y + widget.winfo_height() + self._px(8) - self._canvas.winfo_height()
+        delta = y - self._px(30) if y < self._px(30) else max(0, bottom)
+        if delta:
+            self._canvas.yview_moveto((self._canvas.canvasy(0) + delta) / self._body.winfo_height())
 
-        # 区块三：标书保存路径（下载完成后自动解压至此目录）
-        card3 = self._make_card(body, "03", "标书保存路径（自动解压落盘目录）")
-        card3.pack(fill=tk.X)
+    def _make_card(self, number: str, title: str):
+        px = self._px
+        card = self._surface(self._body, 1, 1, 10, ui.CARD, ui.BORDER, ui.BG)
+        card.pack(fill="x", pady=(0 if number == "01" else px(10), 0))
+        inner = tk.Frame(card, bg=ui.CARD)
+        inner.pack(fill="x", padx=px(16), pady=px(12))
+        inner.columnconfigure((0, 1), weight=1, uniform="fields")
+        heading = tk.Frame(inner, bg=ui.CARD)
+        heading.grid(row=0, column=0, columnspan=2, sticky="w")
+        pill = self._surface(heading, 34, 22, 11, ui.BRAND, ui.BRAND)
+        pill.pack(side="left", padx=(0, px(9)))
+        pill.create_text(px(17), px(11), text=number, fill=ui.CARD, font=(ui.FONT, -px(12), "bold"))
+        self._label(heading, title, 15, bold=True).pack(side="left")
+        return inner
 
-        g3 = tk.Frame(card3, bg=COLOR_CARD)
-        g3.pack(fill=tk.X, padx=16, pady=(2, 10))
-        self._add_folder_field(g3)
-
-        # 错误提示条
-        self._err_label = tk.Label(
-            body,
-            textvariable=self._error_var,
-            font=(font_family, 9),
-            bg=COLOR_BG,
-            fg=COLOR_ERROR,
-            anchor="w",
-        )
-        self._err_label.pack(fill=tk.X, pady=(4, 0))
-
-        # ─── 底部按钮栏 ───
-        tk.Frame(self.win, bg=COLOR_BORDER, height=1).pack(fill=tk.X)
-        footer = tk.Frame(self.win, bg=COLOR_CARD, height=54)
-        footer.pack(fill=tk.X)
-        footer.pack_propagate(False)
-
-        footer_inner = tk.Frame(footer, bg=COLOR_CARD)
-        footer_inner.pack(fill=tk.BOTH, expand=True, padx=22, pady=9)
-
-        tk.Label(
-            footer_inner,
-            text="* 为必填项  ·  保存路径：%APPDATA%\\BidCopilot\\config.toml",
-            font=(font_family, 8),
-            bg=COLOR_CARD,
-            fg=COLOR_TEXT_MUTED,
-        ).pack(side=tk.LEFT)
-
-        save_btn = tk.Button(
-            footer_inner,
-            text="保存配置",
-            font=(font_family, 10, "bold"),
-            bg=COLOR_BRAND_PRIMARY,
-            fg="#FFFFFF",
-            activebackground=COLOR_BRAND_HOVER,
-            activeforeground="#FFFFFF",
-            relief=tk.FLAT,
-            bd=0,
-            padx=22,
-            pady=6,
-            cursor="hand2",
-            command=self._on_save,
-        )
-        save_btn.pack(side=tk.RIGHT)
-
-        cancel_btn = tk.Button(
-            footer_inner,
-            text="取消",
-            font=(font_family, 10),
-            bg="#FFFFFF",
-            fg=COLOR_TEXT_SUB,
-            activebackground="#EEF5F3",
-            activeforeground=COLOR_TEXT,
-            relief=tk.SOLID,
-            bd=1,
-            highlightthickness=0,
-            padx=18,
-            pady=5,
-            cursor="hand2",
-            command=self.close,
-        )
-        cancel_btn.pack(side=tk.RIGHT, padx=(0, 10))
-
-    def _make_card(self, parent: Any, num: str, title: str) -> Any:
-        tk = self._tk
-        font_family = "Microsoft YaHei UI"
-        outer = tk.Frame(
-            parent,
-            bg=COLOR_CARD,
-            highlightbackground=COLOR_BORDER,
-            highlightthickness=1,
-        )
-        head = tk.Frame(outer, bg=COLOR_CARD)
-        head.pack(fill=tk.X, padx=16, pady=(9, 3))
-
-        tk.Label(
-            head,
-            text=num,
-            font=(font_family, 8, "bold"),
-            bg="#E6F4F1",
-            fg=COLOR_BRAND_PRIMARY,
-            padx=6,
-            pady=1,
-        ).pack(side=tk.LEFT, padx=(0, 8))
-
-        tk.Label(
-            head,
-            text=title,
-            font=(font_family, 10, "bold"),
-            bg=COLOR_CARD,
-            fg=COLOR_TEXT,
-        ).pack(side=tk.LEFT)
-        return outer
-
-    def _add_field(
-        self,
-        parent: Any,
-        *,
-        key: str,
-        label: str,
-        required: bool,
-        row: int,
-        col: int,
-        colspan: int = 1,
-        is_password: bool = False,
-        placeholder: str = "",
-    ) -> None:
-        tk = self._tk
-        font_family = "Microsoft YaHei UI"
-
-        cell = tk.Frame(parent, bg=COLOR_CARD)
-        padx = (0, 8) if (col == 0 and colspan == 1) else ((8, 0) if col == 1 else (0, 0))
-        cell.grid(row=row, column=col, columnspan=colspan, sticky="ew", padx=padx, pady=(5, 0))
-
-        lbl_row = tk.Frame(cell, bg=COLOR_CARD)
-        lbl_row.pack(fill=tk.X)
-        tk.Label(
-            lbl_row,
-            text=label,
-            font=(font_family, 9),
-            bg=COLOR_CARD,
-            fg=COLOR_TEXT_SUB,
-        ).pack(side=tk.LEFT)
-        if required:
-            tk.Label(
-                lbl_row,
-                text=" *",
-                font=(font_family, 9, "bold"),
-                bg=COLOR_CARD,
-                fg=COLOR_ERROR,
-            ).pack(side=tk.LEFT)
-
-        var = tk.StringVar()
-        self._vars[key] = var
-
-        inp_frame = tk.Frame(
-            cell,
-            bg="#FFFFFF",
-            highlightbackground="#CBD8D5",
-            highlightcolor=COLOR_BRAND_PRIMARY,
-            highlightthickness=1,
-        )
-        inp_frame.pack(fill=tk.X, pady=(3, 0))
-
+    def _field(self, parent, key, label, row, column=None, hint="") -> None:
+        px = self._px
+        cell = tk.Frame(parent, bg=ui.CARD)
+        cell.grid(row=row, column=column or 0, columnspan=2 if column is None else 1, sticky="ew",
+                  padx=(px(8) if column == 1 else 0, px(8) if column == 0 else 0), pady=(px(9), 0))
+        if label:
+            caption = tk.Frame(cell, bg=ui.CARD)
+            caption.pack(anchor="w", pady=(0, px(4)))
+            self._label(caption, label).pack(side="left")
+            if key in self._required:
+                self._label(caption, " *", 13, ui.ERROR).pack(side="left")
+        box = self._surface(cell, 1, 40, 6, ui.CARD, "#CBD8D8")
+        box.pack_propagate(False)
+        box.pack(side="left", fill="x", expand=True)
+        self._vars[key] = var = tk.StringVar(master=self.win)
+        secret = key in self._pwd_visible
+        font = "Consolas" if key == "download_dir" else ui.FONT
         entry = tk.Entry(
-            inp_frame,
-            textvariable=var,
-            font=(font_family, 10),
-            bg="#FFFFFF",
-            fg=COLOR_TEXT,
-            relief=tk.FLAT,
-            bd=0,
-            insertbackground=COLOR_BRAND_PRIMARY,
-            show="*" if is_password else "",
+            box, textvariable=var, show="*" if secret else "", width=1,
+            bd=0, highlightthickness=0, relief="flat", bg=ui.CARD, fg=ui.TEXT,
+            insertbackground=ui.BRAND, selectbackground=ui.TINT_BORDER, selectforeground=ui.TEXT,
+            font=(font, -px(14)),
         )
-        entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(8, 4), ipady=3)
+        self._entries[key] = entry
+        self._boxes[key] = box
+        if secret:
+            eye = self._button(box, "", 32, lambda: self._toggle_password(key), glyph="eye-off")
+            eye.pack(side="right", padx=(0, px(4)))
+            self._eyes[key] = eye
+        entry.pack(side="left", fill="x", expand=True, padx=(px(11), px(4 if secret else 11)))
+        if hint:
+            placeholder = self._label(box, hint, 13, ui.MUTED, cursor="xterm")
+            placeholder.bind("<Button-1>", lambda _e: entry.focus_set())
+            self._hints[key] = placeholder
+        if key == "download_dir":
+            chooser = self._button(cell, "选择文件夹", 128, self._choose_download_dir, glyph="folder")
+            chooser.pack(side="right", padx=(px(10), 0))
+        box.bind("<Button-1>", lambda _e: entry.focus_set())
+        entry.bind("<FocusIn>", lambda _e: self._refresh_field(key, focused=True))
+        entry.bind("<FocusOut>", lambda _e: self._refresh_field(key, focused=False))
+        var.trace_add("write", lambda *_: self._changed(key))
 
-        if is_password:
-            self._pwd_entries[key] = entry
-            btn_text = tk.StringVar(value="显示")
+    def _toggle_password(self, key: str) -> None:
+        visible = not self._pwd_visible[key]
+        self._pwd_visible[key] = visible
+        self._entries[key].configure(show="" if visible else "*")
+        self._eyes[key].itemconfigure("glyph", image=self._glyph("eye" if visible else "eye-off"))
 
-            def _toggle(k: str = key, bt: tk.StringVar = btn_text) -> None:
-                vis = not self._pwd_visible.get(k, False)
-                self._pwd_visible[k] = vis
-                self._pwd_entries[k].configure(show="" if vis else "*")
-                bt.set("隐藏" if vis else "显示")
+    def _refresh_field(self, key: str, focused: bool | None = None) -> None:
+        box = self._boxes[key]
+        if focused is None:
+            focused = self.win.focus_get() == self._entries[key]
+        if focused:
+            self._reveal(self._entries[key])
+        outline = ui.ERROR if key in self._invalid else ui.BRAND if focused else "#CBD8D8"
+        if box.outline != outline:
+            box.outline = outline
+            box.redraw()
+        if key in self._hints:
+            if focused or self._vars[key].get():
+                self._hints[key].place_forget()
+            else:
+                self._hints[key].place(x=self._px(11), rely=0.5, anchor="w")
 
-            tk.Button(
-                inp_frame,
-                textvariable=btn_text,
-                font=(font_family, 8),
-                bg="#F4F7F6",
-                fg=COLOR_TEXT_SUB,
-                activebackground="#E6F4F1",
-                activeforeground=COLOR_BRAND_PRIMARY,
-                relief=tk.FLAT,
-                bd=0,
-                padx=8,
-                pady=2,
-                cursor="hand2",
-                command=_toggle,
-            ).pack(side=tk.RIGHT, padx=4, pady=3)
+    def _changed(self, key: str) -> None:
+        if key in self._invalid and self._vars[key].get().strip():
+            self._invalid.remove(key)
+            self._show_error(next((msg for k, msg in self._required.items() if k in self._invalid), ""))
+        self._refresh_field(key)
 
-    def _add_folder_field(self, parent: Any) -> None:
-        tk = self._tk
-        font_family = "Microsoft YaHei UI"
-
-        var = tk.StringVar()
-        self._vars["download_dir"] = var
-
-        row = tk.Frame(parent, bg=COLOR_CARD)
-        row.pack(fill=tk.X, pady=(4, 0))
-
-        inp_frame = tk.Frame(
-            row,
-            bg="#FFFFFF",
-            highlightbackground="#CBD8D5",
-            highlightcolor=COLOR_BRAND_PRIMARY,
-            highlightthickness=1,
-        )
-        inp_frame.pack(side=tk.LEFT, fill=tk.X, expand=True)
-
-        entry = tk.Entry(
-            inp_frame,
-            textvariable=var,
-            font=(font_family, 10),
-            bg="#FFFFFF",
-            fg=COLOR_TEXT,
-            relief=tk.FLAT,
-            bd=0,
-            insertbackground=COLOR_BRAND_PRIMARY,
-        )
-        entry.pack(fill=tk.X, expand=True, padx=(8, 6), ipady=3)
-
-        tk.Button(
-            row,
-            text="选择文件夹",
-            font=(font_family, 9, "bold"),
-            bg="#E6F4F1",
-            fg=COLOR_BRAND_PRIMARY,
-            activebackground="#D1ECE6",
-            activeforeground=COLOR_BRAND_DARK,
-            relief=tk.SOLID,
-            bd=1,
-            highlightthickness=0,
-            padx=12,
-            pady=3,
-            cursor="hand2",
-            command=self._choose_download_dir,
-        ).pack(side=tk.LEFT, padx=(8, 0))
-
-        tk.Label(
-            parent,
-            text="默认保存在「下载\\弈举招标文件」，下载完成后自动递归解压，打开目录即可直接使用招标文件",
-            font=(font_family, 8),
-            bg=COLOR_CARD,
-            fg=COLOR_TEXT_MUTED,
-            anchor="w",
-        ).pack(fill=tk.X, pady=(4, 0))
+    def _show_error(self, message: str) -> None:
+        self._error_var.set(message)
+        if message:
+            self._error.place(x=0, y=0, relwidth=1, relheight=1)
+        else:
+            self._error.place_forget()
 
     def _choose_download_dir(self) -> None:
         current = str(self._vars.get("download_dir").get() or "").strip() if "download_dir" in self._vars else ""
@@ -952,31 +902,33 @@ class PortalSettingsDialog:
             "zip": str(cfg.get("settlement_zip") or ""),
             "download_dir": app_config.resolve_effective_download_dir(cfg.get("download_dir", "")),
         }
+        self._invalid.clear()
+        for key, visible in self._pwd_visible.items():
+            if visible:
+                self._toggle_password(key)
         for k, v in mapping.items():
             if k in self._vars:
                 self._vars[k].set(v)
-        self._error_var.set("")
+        self._show_error("")
+        self._canvas.yview_moveto(0)
 
     def _on_save(self) -> None:
         vals = {k: v.get().strip() for k, v in self._vars.items()}
-        required_checks = [
-            ("credit_code", "请填写统一社会信用代码 / 组织机构代码"),
-            ("ecp_password", "请填写国网 ECP 登录密码"),
-            ("ukey_pin", "请填写 UKey PIN 码"),
-            ("enterprise_name", "请填写企业名称"),
-            ("user_name", "请填写结算联系人姓名"),
-            ("mobile", "请填写结算联系人手机"),
-        ]
-        for key, err_msg in required_checks:
-            if not vals.get(key):
-                self._error_var.set(err_msg)
-                return
+        self._invalid = {key for key in self._required if not vals.get(key)}
+        for key in self._required:
+            self._refresh_field(key)
+        if self._invalid:
+            first = next(key for key in self._required if key in self._invalid)
+            self._show_error(self._required[first])
+            self._entries[first].focus_set()
+            self._reveal(self._entries[first])
+            return
 
-        self._error_var.set("")
+        self._show_error("")
         try:
             saved_cfg = save_portal_settings_to_disk(vals)
         except Exception as e:
-            self._error_var.set(f"保存失败：{e}")
+            self._show_error(f"保存失败：{e}")
             return
 
         if self.on_saved is not None:
