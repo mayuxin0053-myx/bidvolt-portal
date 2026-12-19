@@ -1,0 +1,756 @@
+/*
+ * 极小量适配层（仅用于 React 集成与王倩 10 字主标题防换行，严禁改动原稿配色/圆角/按钮/布局）。
+ */
+
+/* 保障修改后的第 2 行「在企业内网智能写标书」（10 字）在桌面端不发生尴尬折行 */
+@media (min-width: 1024px) {
+  .bvp-home-copy h1 {
+    font-size: clamp(32px, 3.2vw, 44px);
+  }
+  .bvp-home-copy h1 span {
+    white-space: nowrap;
+  }
+}
+
+/* React 居中弹窗遮罩（与原稿 dialog 外观完全一致） */
+.bvp-react-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  background: rgba(15, 23, 42, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.bvp-react-dialog-backdrop .bv-portal-auth {
+  position: relative;
+  display: block;
+  margin: 0;
+  width: min(980px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  border: 0;
+  border-radius: 14px;
+  padding: 0;
+  background: transparent;
+  box-shadow: 0 24px 60px rgba(8, 28, 30, 0.36);
+}
+
+.bvp-react-dialog-backdrop .bv-portal-auth > .bvp-auth-close-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 20;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 118, 110, 0.2);
+  background: rgba(255, 255, 255, 0.94);
+  color: #162629;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bvp-react-dialog-backdrop .bv-portal-auth > .bvp-auth-close-btn:hover {
+  background: #ffffff;
+  color: #0f766e;
+}
+
+/* Toast 提示 */
+.bvp-portal-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 1200;
+  padding: 10px 18px;
+  border-radius: 8px;
+  background: #142120;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+  max-width: min(520px, calc(100vw - 32px));
+}
+.bvp-portal-toast.is-success {
+  background: #0f766e;
+}
+.bvp-portal-toast.is-error {
+  background: #b91c1c;
+}
+
+/* 工作台与交接 dialog 在 React 中的展示态 */
+.bvp-react-dialog-backdrop .bv-308h-confirm {
+  position: relative;
+  display: block;
+  margin: 0;
+}
+
+/* 标讯列表底部交互按钮与空状态细化 */
+.bv-list-footer-meta button {
+  padding: 4px 10px;
+  border-radius: 5px;
+  border: 1px solid #d5e3e0;
+  background: #ffffff;
+  color: #142120;
+  font-size: 12px;
+  cursor: pointer;
+}
+.bv-list-footer-meta button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.user-dropdown-menu hr.portal-signout-divider {
+  border-top: 1px solid #EDF3F1;
+  margin: 6px 4px;
+}
+
+.user-dropdown-menu a.portal-signout:hover,
+.user-dropdown-menu a.portal-signout:focus-visible {
+  color: #DC2626;
+  background: #FEF2F2;
+}
+
+/* 保障右上角双态用户名称（含 UKey 企业/联系人名）在 1440/1280 宽度下单行省略不换行 */
+.user-dropdown-toggle .user-name {
+  display: inline-block;
+  max-width: 168px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.bvp-ukey-status-tag {
+  display: inline-block;
+  margin-top: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e6f4f1;
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* 本机直推下载页：保存路径条 & 已解压本地文件展示行（沿用官网墨绿浅色系） */
+.bvp-local-path-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #f4f9f7;
+  border: 1px solid #d6e6e1;
+  color: #142120;
+  font-size: 13px;
+}
+
+.bvp-local-path-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 360px;
+}
+
+.bvp-local-path-lbl {
+  color: #4e605e;
+  white-space: nowrap;
+}
+
+.bvp-local-path-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: #0b5d4b;
+  background: #ffffff;
+  border: 1px solid #d6e6e1;
+  border-radius: 4px;
+  padding: 2px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.bvp-local-path-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.bvp-local-stage-note {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #0f766e;
+}
+
+.bvp-local-stage-note.is-err {
+  color: #b91c1c;
+}
+
+.bv-308h-status.is-done {
+  background: #e6f4f1;
+  color: #0b5d4b;
+}
+
+.bv-308h-status.is-running,
+.bv-308h-status.is-pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.bv-308h-status.is-failed {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.bvp-open-folder-btn {
+  background: #0f766e !important;
+  color: #ffffff !important;
+  border-color: #0f766e !important;
+  padding: 4px 10px !important;
+  border-radius: 6px !important;
+  line-height: 1.4 !important;
+}
+
+.bvp-open-folder-btn:hover {
+  background: #0b5d4b !important;
+  border-color: #0b5d4b !important;
+}
+
+.bvp-local-dir-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: nowrap;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  border-radius: 6px;
+  background: #f4f9f7;
+  border: 1px solid #dce9e5;
+  font-size: 12px;
+  color: #3f5452;
+}
+
+.bvp-local-dir-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bv-308h-panel button.bvp-local-dir-open-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  width: auto !important;
+  min-width: max-content !important;
+  max-width: none !important;
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
+  padding: 6px 14px !important;
+  border-radius: 6px !important;
+  background: #0f766e !important;
+  color: #ffffff !important;
+  border: 1px solid #0f766e !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  line-height: 1.4 !important;
+  white-space: nowrap !important;
+  overflow: visible !important;
+}
+
+.bv-308h-panel button.bvp-local-dir-open-btn span,
+.bv-308h-panel button.bvp-local-dir-open-btn span:first-child,
+.bv-308h-panel button.bvp-local-dir-open-btn span:nth-child(2),
+.bv-308h-panel button.bvp-local-dir-open-btn svg {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  color: #ffffff !important;
+  white-space: nowrap !important;
+  overflow-wrap: normal !important;
+}
+
+.bv-308h-panel button.bvp-local-dir-open-btn:hover {
+  background: #0b5d4b !important;
+  border-color: #0b5d4b !important;
+}
+
+.bvp-local-file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 10px;
+  border-bottom: 1px solid #edf3f1;
+  font-size: 12.5px;
+  color: #142120;
+}
+
+.bvp-local-file-row:last-child {
+  border-bottom: 0;
+}
+
+.bvp-local-file-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bvp-local-file-size {
+  flex: 0 0 auto;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.bvp-local-file-tag {
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #eef6f4;
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+#copilot-header .yiju-brand,
+.bvp-home-footrow .yiju-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: #004d40;
+  white-space: nowrap;
+}
+
+.bvp-home-footrow .yiju-brand {
+  gap: 10px;
+  color: #fff;
+}
+
+#copilot-header .yiju-brand .yiju-lockup,
+.yiju-brand .yiju-lockup {
+  display: block;
+  height: 22px;
+  width: auto;
+  flex: none;
+}
+
+.yiju-brand-name {
+  font-size: 18.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  transform: translateY(-0.5px);
+}
+
+#copilot-header [data-nav="workbench"] svg {
+  stroke-width: 1.75;
+}
+
+#copilot-header .nav-right {
+  gap: 12px;
+}
+
+#copilot-header .nav-right > .yiju-downloads {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid #d0e3df;
+  border-radius: 8px;
+  background: #f4faf8;
+  color: #0f4f48;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: none;
+  transition: background-color .16s, border-color .16s;
+}
+
+#copilot-header .nav-right > .yiju-downloads:hover {
+  background: #fff;
+  border-color: #0f766e;
+  text-decoration: none;
+}
+
+#copilot-header .nav-right > .yiju-downloads[aria-current] {
+  background: #e6f6f2;
+  border-color: #0f766e;
+  color: #006b58;
+  font-weight: 600;
+}
+
+@media (max-width: 960px) {
+  #copilot-header .nav-right > .yiju-downloads {
+    padding: 0 8px;
+  }
+  .yiju-downloads > span:last-child {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  #copilot-header .yiju-brand-name {
+    display: none;
+  }
+}
+
+/* 产品支持中心 */
+.bvp-support-wrap {
+  padding: 26px 0 52px;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.bvp-support-top,
+.bvp-support-contact {
+  display: grid;
+  border: 1px solid #d8eae6;
+  border-radius: 16px;
+  background: linear-gradient(110deg, #fff, #eff8f6);
+}
+
+.bvp-support-top {
+  grid-template-columns: 44% 1fr;
+  gap: 4%;
+  margin-bottom: 20px;
+  padding: 24px 30px;
+  background:
+    linear-gradient(105deg, #fff 18%, #f3fbf9eb 54%, #eff8f68c),
+    linear-gradient(#0f766e15 1px, transparent 1px) center / 24px 24px,
+    linear-gradient(90deg, #0f766e15 1px, transparent 1px) center / 24px 24px,
+    #eff8f6;
+}
+
+.bvp-support-top small,
+.bvp-support-heading small {
+  display: block;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .055em;
+}
+
+.bvp-support-top h1 {
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.bvp-support-top p {
+  margin: 8px 0 0;
+  color: #49635f;
+}
+
+.bvp-support-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  text-align: center;
+  font-size: 12px;
+  color: #506b66;
+}
+
+.bvp-support-steps li {
+  position: relative;
+}
+
+.bvp-support-steps li + li::before {
+  content: "";
+  position: absolute;
+  top: 17px;
+  left: calc(-50% + 26px);
+  width: calc(100% - 52px);
+  height: 1px;
+  background: #98c9be;
+}
+
+.bvp-support-steps span {
+  display: block;
+  width: 34px;
+  margin: 0 auto 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px #dbefeb;
+  color: white;
+  font: 600 14px/34px "Segoe UI", sans-serif;
+}
+
+.bvp-support-steps strong,
+.bvp-support-contact figcaption strong {
+  display: block;
+  color: #153b36;
+  font-size: 15px;
+}
+
+.bvp-support-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.bvp-support-grid article,
+.bvp-support-faq {
+  padding: clamp(18px, 1.7vw, 24px);
+  border-radius: 14px;
+  box-shadow: 0 4px 14px #173f3306;
+}
+
+.bvp-support-grid article {
+  border-top: 2px solid #0f766e;
+}
+
+.bvp-support-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bvp-support-heading svg {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  padding: 10px;
+  border-radius: 12px;
+  color: var(--accent);
+  background: #e6f6f2;
+}
+
+.bvp-support-page h2 {
+  margin: 0;
+  font-size: 19px;
+}
+
+.bvp-support-grid p,
+.bvp-support-contact p {
+  margin: 14px 0;
+}
+
+.bvp-support-grid ul {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+  margin: 0 0 20px;
+  padding: 0;
+  color: #304e4a;
+}
+
+.bvp-support-grid li::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  transform: translateY(-3px);
+  background: var(--accent);
+}
+
+.bvp-support-grid .bvp-support-actions {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.bvp-support-actions small,
+.bvp-support-hotline small {
+  font-size: 12px;
+  color: #526d67;
+}
+
+.bvp-support-page .bvp-support-primary {
+  padding: 7px 14px;
+  white-space: nowrap;
+}
+
+.bvp-support-page .bvp-support-primary:hover {
+  background: #006b58;
+}
+
+.bvp-support-page .bvp-support-link {
+  font-size: 13px;
+  background: transparent;
+}
+
+.bvp-support-contact {
+  grid-template-columns: 62% 38%;
+  gap: 0;
+  margin-top: 20px;
+  padding: 24px 0;
+}
+
+.bvp-support-contact > div {
+  padding: 0 clamp(20px, 2.4vw, 36px);
+}
+
+.bvp-support-services,
+.bvp-support-hotline,
+.bvp-support-number {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.bvp-support-services {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
+
+.bvp-support-services li {
+  padding: 3px 11px;
+  border-radius: 99px;
+  color: #126258;
+  background: #e7f5f1;
+  font-size: 13px;
+}
+
+.bvp-support-hotline {
+  gap: 14px 28px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.bvp-support-number a {
+  font-size: 25px;
+  color: #004d40;
+}
+
+.bvp-support-contact figure {
+  border-left: 1px solid #cfe5e0;
+}
+
+.bvp-support-contact img {
+  width: 156px;
+  background: white;
+  border-color: #e0efec;
+  box-shadow: 0 5px 18px #14594912;
+}
+
+.bvp-support-faq {
+  margin-top: 20px;
+  padding-bottom: 8px;
+}
+
+.bvp-support-faq h2 {
+  margin-bottom: 14px;
+}
+
+.bvp-support-faq button {
+  gap: 12px;
+  justify-content: flex-start;
+  padding: 15px 0;
+  font-size: 15px;
+}
+
+.bvp-support-faq button span {
+  flex: 0 0 28px;
+  border-radius: 7px;
+  text-align: center;
+  font: 600 13px/28px "Segoe UI", sans-serif;
+  color: var(--accent);
+  background: #edf7f5;
+}
+
+.bvp-support-faq button::after {
+  margin-left: auto;
+}
+
+.bvp-support-faq p {
+  margin: 0 40px;
+}
+
+@media (min-width: 981px) and (max-width: 1220px) {
+  .bvp-support-grid .bvp-support-actions {
+    display: grid;
+    grid-template-rows: auto 22px;
+    justify-items: start;
+    gap: 6px;
+  }
+}
+
+@media (max-width: 980px) {
+  .bvp-support-grid,
+  .bvp-support-top {
+    grid-template-columns: 1fr;
+  }
+  .bvp-support-top {
+    gap: 24px;
+  }
+}
+
+@media (max-width: 700px) {
+  .bvp-support-top {
+    padding: 20px;
+  }
+  .bvp-support-steps,
+  .bvp-support-contact {
+    grid-template-columns: 1fr;
+    text-align: left;
+    gap: 18px;
+  }
+  .bvp-support-steps span {
+    float: left;
+    margin: 6px 16px 0 0;
+  }
+  .bvp-support-steps li + li::before {
+    top: -16px;
+    left: 16px;
+    width: 1px;
+    height: 13px;
+  }
+  .bvp-support-contact figure {
+    padding-top: 20px;
+    border-left: none;
+    border-top: 1px solid var(--line);
+  }
+  .bvp-support-faq p {
+    margin: 0;
+  }
+}
+
+@media (min-width: 1280px) and (min-height: 800px) {
+  .bvp-home-hero > .bvp-home-wrap {
+    width: min(1504px, 94%);
+  }
+  .bvp-home-lead {
+    grid-template-columns: 44% 56%;
+    padding: 24px 0;
+    min-height: clamp(618px, calc(100svh - var(--bv-header-h, 56px) - 82px), 790px);
+  }
+  .bvp-home-copy {
+    padding-right: 3%;
+  }
+  .bvp-home-copy h1 {
+    font-size: clamp(44px, 3.45vw, 54px);
+    margin: 18px 0 16px;
+  }
+  .bvp-home-stage {
+    height: clamp(520px, 72svh, 680px);
+  }
+  .bvp-home-stage .bvx-scene {
+    height: 100%;
+    min-height: 0;
+    flex: 1 1 0;
+    aspect-ratio: auto;
+  }
+}

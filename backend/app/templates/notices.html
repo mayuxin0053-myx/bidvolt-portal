@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+
+{% block title %}公告列表 - 电网投标智能 Copilot{% endblock %}
+
+{% block content %}
+<!-- 筛选栏（sticky） -->
+<div class="filter-bar filter-sticky">
+    <form id="filterForm" class="notice-filter-form">
+        <div class="filter-group">
+            <label>公告类型</label>
+            <select name="notice_type">
+                <option value="">全部</option>
+                <option value="招标公告" {{ 'selected' if notice_type == '招标公告' or not notice_type }}>招标公告</option>
+                <option value="采购公告" {{ 'selected' if notice_type == '采购公告' }}>采购公告</option>
+                <option value="招标邀请书" {{ 'selected' if notice_type == '招标邀请书' }}>邀请招标</option>
+            </select>
+        </div>
+        <div class="filter-group">
+            <label>采购类型</label>
+            <select name="purchase_type">
+                <option value="">全部</option>
+                <option value="物资" {{ 'selected' if purchase_type == '物资' }}>物资</option>
+                <option value="服务" {{ 'selected' if purchase_type == '服务' }}>服务</option>
+                <option value="工程" {{ 'selected' if purchase_type == '工程' }}>工程</option>
+            </select>
+        </div>
+        <div class="filter-group">
+            <label>项目状态</label>
+            <select name="status">
+                <option value="">全部</option>
+                <option value="ongoing" {{ 'selected' if status == 'ongoing' or not status }}>正在进行</option>
+                <option value="ended" {{ 'selected' if status == 'ended' }}>已截止</option>
+            </select>
+        </div>
+        <div class="filter-group filter-keyword">
+            <label>关键词</label>
+            <input type="text" name="keyword" value="{{ keyword }}" placeholder="项目编号 / 项目名称 / 分标名称" onblur="this.value=this.value.trim()">
+        </div>
+        <div class="filter-group filter-actions">
+            <button type="submit" class="btn btn-primary btn-sm">搜索</button>
+            <button type="button" id="resetBtn" class="btn btn-secondary btn-sm">重置</button>
+        </div>
+    </form>
+</div>
+
+<!-- 公告列表 -->
+<div class="content-section no-padding">
+    <table class="data-table" id="noticeTable">
+        <thead>
+            <tr>
+                <th style="width:90px;">公告类型</th>
+                <th>项目名称</th>
+                <th style="width:100px; white-space:nowrap;">采购类型</th>
+                <th style="width:100px; white-space:nowrap;">项目状态</th>
+                <th style="width:100px;">发布日期</th>
+                <th style="width:100px;">截止日期</th>
+            </tr>
+        </thead>
+        <tbody id="noticeBody"></tbody>
+    </table>
+    <div id="loadMore" class="empty-state" style="padding:1.5rem;">加载中...</div>
+    <div id="noData" class="empty-state" style="display:none;">暂无公告数据</div>
+</div>
+
+<script>
+(function() {
+    var API = '{{ url_for("notices.api_notices") }}';
+    var DETAIL = '{{ url_for("notices.notice_detail", notice_id=0) }}'.replace('/0', '');
+    var page = 0, loading = false, hasNext = true, total = 0;
+    var tbody = document.getElementById('noticeBody');
+    var loadMore = document.getElementById('loadMore');
+    var noData = document.getElementById('noData');
+    var form = document.getElementById('filterForm');
+
+    // 已查看记录
+    var VK = 'viewed_notices';
+    var viewed = JSON.parse(localStorage.getItem(VK) || '[]');
+    var viewedSet = new Set(viewed);
+    function markViewed(nid) {
+        if (!viewedSet.has(nid)) {
+            viewedSet.add(nid); viewed.push(nid);
+            if (viewed.length > 2000) viewed = viewed.slice(-1000);
+            localStorage.setItem(VK, JSON.stringify(viewed));
+        }
+    }
+
+    var TAG_CLASS = {
+        '招标公告': 'notice-tag-bid',
+        '采购公告': 'notice-tag-purchase',
+        '招标邀请书': 'notice-tag-invite'
+    };
+
+    function getParams() {
+        var fd = new FormData(form);
+        var p = new URLSearchParams();
+        // 保留空值：用户明确选"全部"(value="") 时，必须传空字符串到后端
+        // 让 request.args.get(key, default) 返回空串（视为"全部"）而非 default
+        fd.forEach(function(v, k) { p.set(k, v); });
+        return p;
+    }
+
+    function renderRow(n) {
+        var cls = TAG_CLASS[n.notice_type_name] || '';
+        var tagHtml = '<span class="notice-tag ' + cls + '">' + (n.notice_type_name || '-') + '</span>';
+        var nid = String(n.notice_id);
+        var badge = '';
+        if (!n.ended && !viewedSet.has(nid)) {
+            badge = ' <span class="badge-new" data-nid="' + nid + '">新</span>';
+        }
+        var statusHtml = '-';
+        if (n.bid_doc_sell_end !== '-') {
+            statusHtml = n.ended
+                ? '<span class="status-tag status-ended">已截止</span>'
+                : '<span class="status-tag status-ongoing">进行中</span>';
+        }
+        var tr = document.createElement('tr');
+        tr.innerHTML =
+            '<td>' + tagHtml + '</td>' +
+            '<td><a href="' + DETAIL + '/' + n.notice_id + '" class="notice-link" data-nid="' + nid + '">' + n.project_name + '</a>' + badge + '</td>' +
+            '<td class="text-secondary">' + n.purchase_type + '</td>' +
+            '<td>' + statusHtml + '</td>' +
+            '<td class="text-secondary">' + n.publish_time + '</td>' +
+            '<td class="text-secondary">' + n.bid_doc_sell_end + '</td>';
+        // 点击记录已查看
+        var link = tr.querySelector('.notice-link');
+        link.addEventListener('click', function() {
+            markViewed(nid);
+            var b = tr.querySelector('.badge-new');
+            if (b) b.style.display = 'none';
+        });
+        return tr;
+    }
+
+    function loadPage() {
+        if (loading || !hasNext) return;
+        loading = true;
+        page++;
+        loadMore.style.display = 'block';
+        loadMore.textContent = '加载中...';
+        var params = getParams();
+        params.set('page', page);
+        fetch(API + '?' + params.toString())
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                total = data.total;
+                hasNext = data.has_next;
+                data.items.forEach(function(n) {
+                    tbody.appendChild(renderRow(n));
+                });
+                if (total === 0) {
+                    noData.style.display = 'block';
+                    loadMore.style.display = 'none';
+                } else if (!hasNext) {
+                    loadMore.textContent = '共 ' + total + ' 条，已加载全部';
+                } else {
+                    loadMore.style.display = 'none';
+                }
+                loading = false;
+            })
+            .catch(function() { loading = false; });
+    }
+
+    function reset() {
+        page = 0; hasNext = true; total = 0;
+        tbody.innerHTML = '';
+        noData.style.display = 'none';
+        loadPage();
+    }
+
+    // 无限滚动：距底部 300px 时预加载
+    window.addEventListener('scroll', function() {
+        if ((window.innerHeight + window.scrollY) >= document.body.offsetHeight - 300) {
+            loadPage();
+        }
+    });
+
+    // 搜索
+    form.addEventListener('submit', function(e) {
+        e.preventDefault();
+        var kw = form.querySelector('[name="keyword"]');
+        if (kw) kw.value = kw.value.trim();
+        reset();
+    });
+
+    // 重置
+    document.getElementById('resetBtn').addEventListener('click', function() {
+        form.reset();
+        reset();
+    });
+
+    // 初始加载
+    loadPage();
+})();
+</script>
+{% endblock %}

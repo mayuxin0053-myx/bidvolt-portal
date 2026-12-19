@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2666 600" width="2666" height="600" role="img" aria-label="弈举 YJ 与 YIJU · 左字右标 · 单色镂空">
+  <title>弈举 YJ 与 YIJU · 左字右标 · 单色镂空</title>
+  <path id="word-Y" fill="#FFFFFF" fill-rule="evenodd" d="M0 74 H135 L243 248 L351 74 H486 L302 348 V519 H184 V348 Z"/>
+  <path id="word-I" fill="#FFFFFF" fill-rule="evenodd" d="M549 74 H667 V519 H549 Z"/>
+  <path id="word-J" fill="#FFFFFF" fill-rule="evenodd" d="M730 352 H841 C844 404 872 428 921 428 C969 428 994 404 994 348 V74 H1112 V345 C1112 467 1044 526 921 526 C799 526 730 467 730 352 Z"/>
+  <path id="word-U" fill="#FFFFFF" fill-rule="evenodd" d="M1175 74 H1293 V324 C1293 394 1328 428 1391 428 C1453 428 1488 394 1488 324 V74 H1606 V324 C1606 456 1530 526 1391 526 C1252 526 1175 456 1175 324 Z"/>
+  <path id="YJ-cutout" fill="#FFFFFF" fill-rule="evenodd" d="M1721 0 H2666 V600 H1721 Z M1763 31 H1952 L2066 208 L2180 31 H2369 C2299 146 2221 247 2147 352 V569 H1975 V345 Z M2414 31 H2624 V392 C2624 490 2545 569 2447 569 H2187 L2264 423 H2406 C2437 423 2452 403 2452 368 V190 H2315 Z"/>
+</svg>

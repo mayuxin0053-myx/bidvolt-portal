@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+
+{% block title %}个人设置 - 电网投标智能 Copilot{% endblock %}
+
+{% block content %}
+{% set status_label = '正常' if (user.status or 'active') == 'active' else '已禁用' %}
+{% set role_label = {'super_admin':'系统管理员','enterprise_admin':'企业管理员','member':'普通用户'}.get(user.role, user.role) %}
+
+<div class="page-title-bar enterprise-page-title-bar">
+    <div class="page-title-left">
+        <h1>个人设置</h1>
+        <p class="enterprise-page-subtitle">修改您的姓名、邮箱和登录密码。</p>
+    </div>
+    <div class="enterprise-page-tags">
+        <span class="tag {{ 'tag-success' if (user.status or 'active') == 'active' else 'tag-danger' }}">{{ status_label }}</span>
+        <span class="tag tag-info">{{ role_label }}</span>
+    </div>
+</div>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+        {% for category, message in messages %}
+            <div class="alert alert-{{ category }}">{{ message }}</div>
+        {% endfor %}
+    {% endif %}
+{% endwith %}
+
+<div class="enterprise-editor-layout">
+    <div class="enterprise-editor-main">
+        <div class="enterprise-summary-grid">
+            <div class="enterprise-summary-card">
+                <span class="enterprise-summary-card__label">用户名</span>
+                <strong>{{ user.username }}</strong>
+            </div>
+            <div class="enterprise-summary-card">
+                <span class="enterprise-summary-card__label">企业</span>
+                <strong>{{ user.enterprise.name if user.enterprise else '未归属' }}</strong>
+            </div>
+            <div class="enterprise-summary-card">
+                <span class="enterprise-summary-card__label">角色</span>
+                <strong>{{ role_label }}</strong>
+            </div>
+            <div class="enterprise-summary-card">
+                <span class="enterprise-summary-card__label">创建时间</span>
+                <strong>{{ user.created_at.strftime('%Y-%m-%d %H:%M') if user.created_at else '—' }}</strong>
+            </div>
+        </div>
+
+        <div class="enterprise-form-card">
+            <form method="POST" class="auth-form enterprise-form" id="profile-form">
+                <section class="enterprise-form-section">
+                    <div class="enterprise-form-section__header">
+                        <h2>基本信息</h2>
+                        <p>修改姓名和邮箱地址。</p>
+                    </div>
+                    <div class="form-grid enterprise-form-grid">
+                        <div class="form-group">
+                            <label>用户名</label>
+                            <input type="text" value="{{ user.username }}" disabled class="input-disabled">
+                        </div>
+                        <div class="form-group">
+                            <label for="name">姓名</label>
+                            <input type="text" id="name" name="name"
+                                   placeholder="请输入姓名（选填）"
+                                   value="{{ request.form.get('name', user.name or '') }}">
+                        </div>
+                        <div class="form-group">
+                            <label for="email">邮箱 <span class="required">*</span></label>
+                            <input type="email" id="email" name="email" required
+                                   placeholder="请输入邮箱"
+                                   value="{{ request.form.get('email', user.email or '') }}">
+                        </div>
+                    </div>
+                </section>
+
+                <section class="enterprise-form-section">
+                    <div class="enterprise-form-section__header">
+                        <h2>修改密码</h2>
+                        <p>如不修改密码请留空。</p>
+                    </div>
+                    <div class="form-grid enterprise-form-grid">
+                        <div class="form-group">
+                            <label for="password">新密码</label>
+                            <input type="password" id="password" name="password"
+                                   placeholder="留空则不修改密码">
+                            <span class="form-hint">如不修改密码请留空</span>
+                        </div>
+                    </div>
+                </section>
+
+                <div class="enterprise-form-footer">
+                    <div class="enterprise-form-actions__meta">
+                        <strong>提交说明</strong>
+                        <span>保存后即时生效，如修改了密码需使用新密码重新登录。</span>
+                    </div>
+                    <div class="form-actions enterprise-form-actions">
+                        <button type="submit" class="btn btn-primary">保存变更</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <aside class="enterprise-editor-side">
+        <div class="enterprise-side-card">
+            <h3>帐号概览</h3>
+            <dl class="enterprise-side-list">
+                <div>
+                    <dt>用户名</dt>
+                    <dd>{{ user.username }}</dd>
+                </div>
+                <div>
+                    <dt>姓名</dt>
+                    <dd>{{ user.name or '未设置' }}</dd>
+                </div>
+                <div>
+                    <dt>邮箱</dt>
+                    <dd>{{ user.email }}</dd>
+                </div>
+                <div>
+                    <dt>角色</dt>
+                    <dd>{{ role_label }}</dd>
+                </div>
+                <div>
+                    <dt>状态</dt>
+                    <dd><span class="tag {{ 'tag-success' if (user.status or 'active') == 'active' else 'tag-danger' }}">{{ status_label }}</span></dd>
+                </div>
+                {% if user.enterprise %}
+                <div>
+                    <dt>所属企业</dt>
+                    <dd>{{ user.enterprise.name }}</dd>
+                </div>
+                {% endif %}
+                <div>
+                    <dt>创建时间</dt>
+                    <dd>{{ user.created_at.strftime('%Y-%m-%d %H:%M') if user.created_at else '—' }}</dd>
+                </div>
+            </dl>
+        </div>
+
+        <div class="enterprise-side-card">
+            <h3>提示</h3>
+            <ul class="enterprise-checklist">
+                <li><strong>用户名</strong>和<strong>角色</strong>由管理员维护，本人不可修改。</li>
+                <li>修改密码后无需确认旧密码，请妥善保管。</li>
+                <li>如需变更所属企业，请联系系统管理员。</li>
+            </ul>
+        </div>
+    </aside>
+</div>
+{% endblock %}

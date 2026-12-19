@@ -1,0 +1,51 @@
+# ============================================================
+# ECP 标书下载桌面客户端 (bidbot) - 配置文件示例
+# 复制本文件为 config.toml 并填入实际值（切勿提交含真实口令的 config.toml）
+#   copy config.toml.example config.toml
+# ============================================================
+
+# ── 服务器与回调 ──────────────────────────────────────────
+[server]
+# 标讯官网后端地址（本地联调示例：http://127.0.0.1:8080）
+base_url = "http://127.0.0.1:8080"
+# Web 平台登录用户名（企业成员或企业管理员账号，不可用 super_admin）
+web_username = ""
+# Web 平台登录密码
+web_password = ""
+
+# ── ECP 账号与登录 ─────────────────────────────────────
+[account]
+# 统一社会信用代码 / 组织机构代码（ECP 登录用）
+ecp_username = ""
+# 登录密码
+ecp_password = ""
+# UKey PIN 码（电子钥匙密码）
+ukey_pin = ""
+
+# ── 运行参数 ──────────────────────────────────────────────
+[runtime]
+# 服务器任务轮询间隔（秒），必须 >= 1
+poll_interval_sec = 10
+# 页面点击间隔（秒），必须大于 0
+page_click_delay_sec = 1
+# 每次轮询从服务端拉取的 pending 任务上限（1..100）
+poll_batch_limit = 20
+# 下载弹框内单次下载的最大分包数
+popup_batch_max = 25
+# 标书保存与自动解压目录（留空则默认使用 系统下载目录\弈举招标文件）
+download_dir = ""
+# 浏览器后台运行（true / false）
+ecp_headless = true
+# 最小化到系统托盘（true / false）
+minimize_to_tray = true
+
+# ── 结算 / 企业信息 ───────────────────────────────────────
+[settlement]
+enterprise_credit_code = ""
+enterprise_name = ""
+user_name = ""
+mobile = ""
+org_addr = ""
+zip = ""
+tel = ""
+email = ""

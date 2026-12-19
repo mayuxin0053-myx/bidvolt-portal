@@ -1,0 +1,52 @@
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+.vite/
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# 密钥与本地环境配置（严禁入 Git）
+.env
+.env.*
+!.env.example
+config.toml
+backend/config.toml
+ukey-client/config.toml
+*.pem
+*.key
+*.p12
+
+# 运行时数据库、日志与上传/下载产物
+*.db
+*.sqlite
+*.sqlite3
+logs/
+downloads/
+unzip_uploads/
+unzip_extracted/
+parse_uploads/
+parse_extracted/
+chunked_uploads/
+backend/app/client_versions/*.exe
+backend/app/client_versions/*.msi
+ukey-client/download/
+ukey-client/last_run.log
+ukey-client/installer/
+installer/
+*.exe
+*.msi
+
+# 压缩包与系统杂项
+*.zip
+*.rar
+*.7z
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

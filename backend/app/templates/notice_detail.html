@@ -1,0 +1,1124 @@
+{% extends "base.html" %}
+
+{% block title %}{{ notice.project_name or '公告详情' }} - 电网投标智能 Copilot{% endblock %}
+
+{% block content %}
+<div class="page-title-bar">
+    <div class="page-title-left">
+        <a href="{{ url_for('notices.notices') }}" class="back-link">&larr; 返回公告列表</a>
+    </div>
+    {% if current_user.is_authenticated and current_user.is_super_admin %}
+    <span class="info-hint">ℹ 系统管理员为只读模式，如需操作请切换至企业帐号</span>
+    {% endif %}
+</div>
+
+<div class="content-section">
+    <div class="detail-header">
+        <h2 class="detail-title">{{ notice.project_name or '未知项目' }}</h2>
+        {% if notice.doc_type == 'doci-bid' %}
+        <span class="notice-tag notice-tag-bid">{{ notice.notice_type_name or '招标公告' }}</span>
+        {% elif notice.doc_type == 'doci-change' %}
+        <span class="notice-tag notice-tag-change">变更公告</span>
+        {% elif notice.doc_type == 'doci-win' %}
+        <span class="notice-tag notice-tag-win">中标公告</span>
+        {% else %}
+        <span class="notice-tag">{{ notice.doc_type or '其他' }}</span>
+        {% endif %}
+    </div>
+
+    <!-- 核心指标 -->
+    <div class="detail-stats">
+        <div class="detail-stat">
+            <span class="detail-stat-icon">🆔</span>
+            <div class="detail-stat-body">
+                <span class="detail-stat-value" title="{{ notice.project_code }}">{{ notice.project_code or '-' }}</span>
+                <span class="detail-stat-label">项目编号</span>
+            </div>
+        </div>
+        <div class="detail-stat">
+            <span class="detail-stat-icon">📦</span>
+            <div class="detail-stat-body">
+                <span class="detail-stat-value">{{ notice.purchase_type or '-' }}</span>
+                <span class="detail-stat-label">采购类型</span>
+            </div>
+        </div>
+        <div class="detail-stat">
+            <span class="detail-stat-icon">💳</span>
+            <div class="detail-stat-body">
+                <span class="detail-stat-value">{{ notice.pay_mode_name or '未知' }}</span>
+                <span class="detail-stat-label">支付方式</span>
+            </div>
+        </div>
+        <div class="detail-stat">
+            <span class="detail-stat-icon">📅</span>
+            <div class="detail-stat-body">
+                <span class="detail-stat-value">{{ notice.publish_time.strftime('%Y-%m-%d') if notice.publish_time else '-' }}</span>
+                <span class="detail-stat-label">发布日期</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="info-columns">
+        <!-- 左侧：时间轴 -->
+        <div class="info-col">
+            <h3 class="subsection-title">📅 时间安排</h3>
+            <div class="timeline-box">
+                <div class="timeline-item active">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-time">{{ notice.publish_time.strftime('%Y-%m-%d %H:%M') if notice.publish_time else '待定' }}</div>
+                    <div class="timeline-content">公告发布</div>
+                </div>
+                {% if notice.bid_doc_sell_start or notice.bid_doc_sell_end %}
+                <div class="timeline-item {% if now and notice.bid_doc_sell_end and now <= notice.bid_doc_sell_end %}active{% endif %}">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-time">
+                        {{ notice.bid_doc_sell_start.strftime('%Y-%m-%d') if notice.bid_doc_sell_start else '?' }}
+                        至
+                        {{ notice.bid_doc_sell_end.strftime('%Y-%m-%d') if notice.bid_doc_sell_end else '?' }}
+                    </div>
+                    <div class="timeline-content">招标文件获取</div>
+                </div>
+                {% endif %}
+                {% if notice.open_bid_time %}
+                <div class="timeline-item">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-time">{{ notice.open_bid_time.strftime('%Y-%m-%d %H:%M') }}</div>
+                    <div class="timeline-content">开标时间</div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- 右侧：单位与地点 -->
+        <div class="info-col">
+            <h3 class="subsection-title">🏢 涉及单位 & 地点</h3>
+            <div class="info-list">
+                <div class="info-row">
+                    <span class="info-label">招标人</span>
+                    <span class="info-val">{{ notice.bid_org or '-' }}</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">招标代理</span>
+                    <span class="info-val">{{ notice.bid_agent or '-' }}</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">发布单位</span>
+                    <span class="info-val">{{ notice.publish_org_name or '-' }}</span>
+                </div>
+                {% if notice.open_bid_addr %}
+                <div class="info-row">
+                    <span class="info-label">开标地点</span>
+                    <span class="info-val">{{ notice.open_bid_addr }}</span>
+                </div>
+                {% endif %}
+                {% if notice.bid_agent_addr %}
+                <div class="info-row">
+                    <span class="info-label">代理地址</span>
+                    <span class="info-val">{{ notice.bid_agent_addr }}</span>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 项目介绍 -->
+{% if notice.project_intro %}
+<div class="content-section">
+    <h3 class="section-heading">项目介绍</h3>
+    <div class="section-body pre-wrap">{{ notice.project_intro }}</div>
+</div>
+{% endif %}
+
+<!-- 变更内容 -->
+{% if notice.change_content %}
+<div class="content-section">
+    <h3 class="section-heading section-heading-warning">变更内容</h3>
+    <div class="section-body">{{ notice.change_content|safe }}</div>
+</div>
+{% endif %}
+
+<!-- 中标内容 -->
+{% if notice.win_content %}
+<div class="content-section">
+    <h3 class="section-heading section-heading-success">中标/成交信息</h3>
+    <div class="section-body">{{ notice.win_content|safe }}</div>
+</div>
+{% endif %}
+
+<!-- 联系方式 -->
+{% if notice.contact or notice.tel or notice.email %}
+<div class="content-section">
+    <h3 class="section-heading">联系方式</h3>
+    <div class="contact-grid">
+        {% if notice.contact %}
+        <div class="contact-card">
+            <span class="contact-icon">👤</span>
+            <div class="contact-body">
+                <span class="contact-value">{{ notice.contact }}</span>
+                <span class="contact-label">联系人</span>
+            </div>
+        </div>
+        {% endif %}
+        {% if notice.tel %}
+        <div class="contact-card">
+            <span class="contact-icon">📞</span>
+            <div class="contact-body">
+                <span class="contact-value">{{ notice.tel }}</span>
+                <span class="contact-label">电话</span>
+            </div>
+        </div>
+        {% endif %}
+        {% if notice.email %}
+        <div class="contact-card">
+            <span class="contact-icon">📧</span>
+            <div class="contact-body">
+                <span class="contact-value"><a href="mailto:{{ notice.email }}">{{ notice.email }}</a></span>
+                <span class="contact-label">邮箱</span>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+
+<!-- 分标信息 -->
+{% if notice.file_path %}
+<div class="content-section" id="lot-info-section">
+    <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px; flex-wrap:wrap;">
+        <h3 class="section-heading" style="margin-bottom:0;">分标信息</h3>
+        <span id="scan-badge" class="file-count-badge" style="display:none;"></span>
+        <span style="flex:1;"></span>
+        <span id="lot-status" class="text-secondary" style="display:none;"></span>
+        {% if current_user.is_authenticated %}
+        <button id="btn-scan" class="btn btn-secondary btn-sm" type="button" onclick="scanNotice()">扫描</button>
+        <button id="btn-analyze" class="btn btn-primary btn-sm" type="button" onclick="analyzeNotice()">AI 分析</button>
+        <button id="btn-bid-dl-all" class="btn btn-primary btn-sm" type="button" onclick="downloadAllBidDocs()" disabled>下载全部标书</button>
+        {% endif %}
+    </div>
+    <!-- 扫描摘要 -->
+    <div id="scan-summary" style="display:none;">
+        <div class="detail-stats" style="margin-bottom:1rem;">
+            <div class="detail-stat">
+                <span class="detail-stat-icon">📜</span>
+                <div class="detail-stat-body">
+                    <span class="detail-stat-value" id="scan-type">-</span>
+                    <span class="detail-stat-label">公告类型</span>
+                </div>
+            </div>
+            <div class="detail-stat">
+                <span class="detail-stat-icon">📅</span>
+                <div class="detail-stat-body">
+                    <span class="detail-stat-value">{{ notice.bid_doc_sell_start.strftime('%Y-%m-%d') if notice.bid_doc_sell_start else '-' }}</span>
+                    <span class="detail-stat-label">标书获取日期</span>
+                </div>
+            </div>
+            <div class="detail-stat">
+                <span class="detail-stat-icon">⏰</span>
+                <div class="detail-stat-body">
+                    <span class="detail-stat-value">{{ notice.bid_doc_sell_end.strftime('%Y-%m-%d') if notice.bid_doc_sell_end else '-' }}</span>
+                    <span class="detail-stat-label">获取截止日期</span>
+                </div>
+            </div>
+            <div class="detail-stat">
+                <span class="detail-stat-icon">✅</span>
+                <div class="detail-stat-body">
+                    <span class="detail-stat-value" id="scan-qual" title="">-</span>
+                    <span class="detail-stat-label">通用资质</span>
+                </div>
+            </div>
+            <div class="detail-stat">
+                <span class="detail-stat-icon">📦</span>
+                <div class="detail-stat-body">
+                    <span class="detail-stat-value" id="scan-lot-count">-</span>
+                    <span class="detail-stat-label">分标数</span>
+                </div>
+            </div>
+            <div class="detail-stat" id="agent-policy-stat" style="display:none;">
+                <span class="detail-stat-icon">🏭</span>
+                <div class="detail-stat-body">
+                    <span class="detail-stat-value" id="scan-agent-policy" title="">-</span>
+                    <span class="detail-stat-label">代理商政策</span>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- 代理商政策警告提示（放在分标表格上方） -->
+    <div id="agent-policy-warning" class="alert-warning" style="display:none; padding:10px 14px; background:#fef3c7; border:1px solid #f59e0b; border-radius:6px; margin-bottom:12px; font-size:0.9rem;">
+        ⚠️ <strong>注意</strong>：<span id="agent-policy-warning-text"></span>
+    </div>
+    <div id="lot-empty" class="text-secondary">未扫描，点击“扫描”提取分标信息</div>
+    <!-- 统一分标信息表格 -->
+    <div id="lot-table-wrap" style="display:none; overflow-x:auto;">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>分标编号</th>
+                    <th>分标名称</th>
+                    <th style="min-width:160px;">分包</th>
+                    <th style="min-width:120px;">投标人类型</th>
+                    <th>采购信息</th>
+                    <th style="width:100px;">操作</th>
+                </tr>
+            </thead>
+            <tbody id="lot-tbody"></tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
+<!-- AI 新分析结果对比 -->
+<div id="req-compare" class="content-section" style="display:none; border-left:4px solid #e67e22;">
+    <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
+        <h3 class="section-heading" style="margin-bottom:0; border-bottom-color:#e67e22;">AI 新分析结果</h3>
+        <button id="btn-accept" class="btn btn-primary btn-sm" type="button" onclick="acceptNewResults()">采用新结果</button>
+        <button id="btn-reject" class="btn btn-secondary btn-sm" type="button" onclick="rejectNewResults()">不采用</button>
+        <span id="compare-status" class="text-secondary"></span>
+    </div>
+    <div style="overflow-x:auto;">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>分标编号</th>
+                    <th>分标名称</th>
+                    <th style="min-width:160px;">分包</th>
+                    <th style="min-width:120px;">投标人类型</th>
+                    <th>采购信息</th>
+                </tr>
+            </thead>
+            <tbody id="req-new-tbody"></tbody>
+        </table>
+    </div>
+</div>
+
+<!-- 公告文件 -->
+{% if notice.file_path %}
+<div class="content-section">
+    <div class="file-toolbar">
+        <div class="file-toolbar-left">
+            <h3 class="section-heading" style="margin-bottom:0;">公告文件</h3>
+            <span class="file-count-badge" id="fileCountBadge" style="display:none;"></span>
+        </div>
+        <div class="file-toolbar-right">
+            <div class="file-search-wrap">
+                <span class="file-search-icon">🔍</span>
+                <input type="text" id="fileSearchInput" class="file-search-input" placeholder="搜索文件名…" oninput="filterFiles()">
+            </div>
+            <button id="btn-download-all" class="btn btn-primary btn-sm" type="button"
+                    onclick="downloadAll()" style="display:none;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> 打包下载全部</button>
+            <span id="download-all-status" class="text-secondary" style="display:none;"></span>
+        </div>
+    </div>
+    <div id="file-list-loading" class="text-secondary" style="padding:1rem 0;">文件加载中…</div>
+    <ul id="file-list" class="file-list" style="display:none;"></ul>
+    <div id="file-empty" class="empty-state" style="display:none;">📭 暂无文件</div>
+    <div id="file-no-match" class="empty-state" style="display:none;">🔍 没有匹配的文件</div>
+</div>
+
+<!-- 文件预览弹窗 -->
+<div id="preview-modal" class="preview-modal" style="display:none;">
+    <div class="preview-modal-header">
+        <span id="preview-modal-title"></span>
+        <button onclick="closePreview()" class="preview-modal-close">&times;</button>
+    </div>
+    <div class="preview-modal-body">
+        <iframe id="preview-iframe" class="preview-iframe"></iframe>
+    </div>
+</div>
+{% endif %}
+
+<!-- 元信息 -->
+<div class="detail-meta">
+    入库时间: {{ notice.created_at.strftime('%Y-%m-%d %H:%M') if notice.created_at else '-' }}
+    &middot; 更新时间: {{ notice.updated_at.strftime('%Y-%m-%d %H:%M') if notice.updated_at else '-' }}
+</div>
+<script>
+var NOTICE_ID = {{ notice.notice_id }};
+var NOTICE_TYPE_NAME = {{ (notice.notice_type_name or '')|tojson }};
+var CAN_BID_DL = false;
+var BID_DL_REASON = '';
+
+/* === 统一分标信息 === */
+var _pendingReqs = null;
+var _hasLlmResults = false;
+
+function _esc(s) {
+    if (s == null) return '';
+    s = String(s);
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
+}
+
+/* 构建分包列内容（含 LLM 资质要求） */
+function _buildPkgHtml(lot) {
+    if (!lot.packages || lot.packages.length === 0) return '-';
+
+    /* 提取连续编号范围，如 "包1-包5" */
+    var nums = [];
+    var nameMap = [];
+    lot.packages.forEach(function(p) {
+        var name = (p.package_name || '').trim();
+        nameMap.push(name);
+        var m = name.match(/包(\d+)/);
+        if (m) nums.push(parseInt(m[1], 10));
+    });
+
+    /* 尝试生成 "包m-包n" 格式 */
+    var summary = '';
+    if (nums.length === lot.packages.length && nums.length >= 2) {
+        nums.sort(function(a, b) { return a - b; });
+        var isConsecutive = true;
+        for (var i = 1; i < nums.length; i++) {
+            if (nums[i] !== nums[i - 1] + 1) { isConsecutive = false; break; }
+        }
+        if (isConsecutive) {
+            summary = '包' + nums[0] + '-包' + nums[nums.length - 1];
+        } else {
+            summary = nums.map(function(n) { return '包' + n; }).join(', ');
+        }
+    } else if (nameMap.length > 0) {
+        summary = nameMap.join(', ');
+    }
+
+    /* 合并所有包的资质要求（去重） */
+    var allReqs = [];
+    var seen = {};
+    lot.packages.forEach(function(p) {
+        var r = [];
+        if (p.performance_requirement)   r.push('业绩: ' + p.performance_requirement);
+        if (p.license_requirement)       r.push('许可证: ' + p.license_requirement);
+        if (p.test_report_requirement)   r.push('试验报告: ' + p.test_report_requirement);
+        if (p.qualification_requirement) r.push('认证: ' + p.qualification_requirement);
+        if (p.other_requirement)         r.push('其他: ' + p.other_requirement);
+        r.forEach(function(item) {
+            if (!seen[item]) { seen[item] = true; allReqs.push(item); }
+        });
+    });
+
+    var html = '<strong>' + _esc(summary) + '</strong>';
+    if (allReqs.length > 0) {
+        html += '<div style="font-size:0.78rem;color:#374151;margin-top:3px;line-height:1.6;">' +
+            allReqs.map(function(r) {
+                var parts = r.split(': ', 2);
+                return '<span style="color:#1d4ed8;">' + _esc(parts[0]) + ': </span>' + _esc(parts[1]);
+            }).join('<br>') + '</div>';
+    }
+    return html;
+}
+
+function _collectPackageNames(lot) {
+    if (!lot || !lot.packages || lot.packages.length === 0) return '';
+    var names = lot.packages
+        .map(function(p) { return p && p.package_name ? String(p.package_name).trim() : ''; })
+        .filter(function(x) { return x; });
+    return names.join('、');
+}
+
+
+/* 存储代理商政策供冲突检测 */
+var _agentPolicy = '';
+
+/* 渲染扫描摘要 */
+function renderScanSummary(scan) {
+    var empty = document.getElementById('lot-empty');
+    if (empty) empty.style.display = 'none';
+    var summary = document.getElementById('scan-summary');
+    if (summary) summary.style.display = '';
+    /* 公告类型：优先用扫描识别的（"招标"/"采购"），其次用 DB 的 notice_type_name */
+    var annType = scan.announcement_type || '';
+    if (!annType && NOTICE_TYPE_NAME) {
+        annType = NOTICE_TYPE_NAME.replace('公告', '');
+    }
+    document.getElementById('scan-type').textContent = annType || '-';
+    var qualElem = document.getElementById('scan-qual');
+    qualElem.textContent = scan.general_qual_type || '-';
+    qualElem.title = scan.general_qual_text || scan.general_qual_type || '';
+    document.getElementById('scan-lot-count').textContent = scan.lot_count || '0';
+    /* 代理商政策 */
+    _agentPolicy = scan.agent_policy || '';
+    var policyStat = document.getElementById('agent-policy-stat');
+    if (_agentPolicy) {
+        var policyElem = document.getElementById('scan-agent-policy');
+        policyElem.textContent = _agentPolicy;
+        policyElem.title = scan.agent_policy_text || _agentPolicy;
+        policyStat.style.display = '';
+    } else {
+        policyStat.style.display = 'none';
+    }
+    var badge = document.getElementById('scan-badge');
+    if (badge) { badge.textContent = '已扫描'; badge.style.display = ''; }
+}
+
+/* 检测代理商政策冲突 */
+function _checkAgentPolicyConflict(bidderType) {
+    // 项目级不接受代理商，但分标报名类型包含代理商
+    if (_agentPolicy && _agentPolicy.indexOf('不接受代理商') >= 0) {
+        if (bidderType && bidderType.indexOf('代理') >= 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* 渲染统一分标信息表格 */
+function renderLotInfo(lots) {
+    var wrap = document.getElementById('lot-table-wrap');
+    var empty = document.getElementById('lot-empty');
+    var tbody = document.getElementById('lot-tbody');
+    if (!lots || lots.length === 0) {
+        if (wrap) wrap.style.display = 'none';
+        return;
+    }
+    if (empty) empty.style.display = 'none';
+    if (wrap) wrap.style.display = '';
+    tbody.innerHTML = '';
+    var hasConflict = false;
+    lots.forEach(function(lot) {
+        var tr = document.createElement('tr');
+        var bidderTypeHtml;
+        var operationCellHtml = '';
+        if (lot.bidder_type) {
+            bidderTypeHtml = _esc(lot.bidder_type);
+            if (_checkAgentPolicyConflict(lot.bidder_type)) {
+                bidderTypeHtml = '<span style="color:#b91c1c;" title="与项目级代理商政策冲突">⚠️ ' + bidderTypeHtml + '</span>';
+                hasConflict = true;
+            }
+        } else if (_hasLlmResults) {
+            /* 已分析但 LLM 未提取到：多见于「资格预审」型公告，
+               本身未单独列出「投标人类别」，需看专用资质业绩表 */
+            bidderTypeHtml = '<span style="color:#9ca3af;font-style:italic;" title="公告未单独列出投标人类别，请查阅招标文件中的专用资质业绩要求或资格预审表">见专用资质</span>';
+        } else {
+            bidderTypeHtml = '';
+        }
+        /* 无论扫描器实体 lot 还是 LLM 虚拟 lot（lot.id=null，用 lot_code 兜底）
+           均渲染下载单元 */
+        var dlHtml = _buildDlCellHtml(lot);
+        operationCellHtml = '<td style="white-space:nowrap;">' + dlHtml + '</td>';
+        var lotNameHtml = '<span class="unzip-filename">' + _esc(lot.lot_name) + '</span>';
+        var latestTask = (lot.dl_tasks && lot.dl_tasks.length > 0) ? lot.dl_tasks[lot.dl_tasks.length - 1] : null;
+        if (latestTask && latestTask.status === 'completed' && latestTask.unzip_task_id) {
+            lotNameHtml = '<a href="/unzip/' + latestTask.unzip_task_id + '?from=/notices/' + NOTICE_ID + '" class="unzip-filename-link">' + _esc(lot.lot_name) + '</a>';
+        }
+        tr.innerHTML =
+            '<td>' + _esc(lot.lot_code) + '</td>' +
+            '<td>' + lotNameHtml + '</td>' +
+            '<td style="font-size:0.82rem;line-height:1.6;">' + _buildPkgHtml(lot) + '</td>' +
+            '<td>' + bidderTypeHtml + '</td>' +
+            '<td style="font-size:0.82rem;">' + _esc(lot.procurement_info || '') + '</td>' +
+            operationCellHtml;
+        tbody.appendChild(tr);
+    });
+    /* 显示冲突警告 */
+    var warningBox = document.getElementById('agent-policy-warning');
+    var warningText = document.getElementById('agent-policy-warning-text');
+    if (hasConflict && warningBox && warningText) {
+        warningText.textContent = '项目级声明“' + _agentPolicy + '”，但部分分标报名类型包含代理商，请仔细核实。';
+        warningBox.style.display = '';
+    } else if (warningBox) {
+        warningBox.style.display = 'none';
+    }
+    /* 分标数以实际渲染行数为准（覆盖 scan.lot_count=0 但 LLM 补齐的情况） */
+    var lotCountEl = document.getElementById('scan-lot-count');
+    if (lotCountEl) lotCountEl.textContent = String(lots.length);
+}
+
+/* 构建操作列 HTML（状态徽章 + 按钮，一行显示） */
+function _dlStatusBadge(status) {
+    var map = {
+        pending:            {cls: 'dl-badge-pending',    text: '待下载'},
+        processing:         {cls: 'dl-badge-processing', text: '下载中'},
+        completed:          {cls: 'dl-badge-completed',  text: '已完成'},
+        completed_no_unzip: {cls: 'dl-badge-failed',     text: '未解压'},
+        failed:             {cls: 'dl-badge-failed',     text: '失败'},
+        not_downloadable:   {cls: 'dl-badge-failed',     text: '不可下载'},
+    };
+    var m = map[status] || map.pending;
+    return '<span class="dl-badge ' + m.cls + '">' + m.text + '</span>';
+}
+
+var _svg = {
+    download: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+    eye: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>'
+};
+
+function _buildDlCellHtml(lot) {
+    if (!CAN_BID_DL) {
+        return '<button class="act-icon" type="button" disabled title="' + _esc(BID_DL_REASON) + '">' + _svg.download + '</button>';
+    }
+    var tasks = lot.dl_tasks || [];
+    if (tasks.length === 0) {
+        /* 虚拟 lot 无 id，用 lot_code 做 DOM key */
+        var dlKey = lot.id != null ? ('id:' + lot.id) : ('code:' + (lot.lot_code || ''));
+        return '<button class="act-icon" type="button" data-dl-key="' + _esc(dlKey) + '"' +
+               ' onclick="createBidDownloadTask(this)" title="下载标书">' + _svg.download + '</button>';
+    }
+    /* 已有任务：只显示状态徽章 */
+    var latest = tasks[tasks.length - 1];
+    var st = latest.status || 'pending';
+    return _dlStatusBadge(st);
+}
+
+function downloadAllBidDocs() {
+    if (!CAN_BID_DL) return;
+    var btn = document.getElementById('btn-bid-dl-all');
+    if (btn && btn.disabled) return;
+    if (btn) { btn.disabled = true; btn.textContent = '提交中…'; }
+    var status = document.getElementById('lot-status');
+    if (status) { status.style.display = ''; status.textContent = '正在批量创建下载任务...'; }
+    fetch('/api/notices/' + NOTICE_ID + '/bid-download-tasks/batch', { method: 'POST' })
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+        if (!status) return;
+        if (data.error) {
+            status.textContent = '批量创建失败: ' + data.error;
+            if (btn) { btn.disabled = false; btn.textContent = '下载全部标书'; }
+            return;
+        }
+        status.textContent = '已创建 ' + data.count + ' 个下载任务，请到“标书下载”页面查看进度';
+        if (btn) { btn.textContent = '已全部创建'; }
+        /* 刷新分标列表以更新状态 */
+        loadLotInfo();
+    })
+    .catch(function(e) {
+        if (status) status.textContent = '批量创建失败: ' + e.message;
+        if (btn) { btn.disabled = false; btn.textContent = '下载全部标书'; }
+    });
+}
+
+function createBidDownloadTask(btnOrLotId) {
+    if (!CAN_BID_DL) return;
+    /* 兼容两种调用：新(dataset key) / 老(lotId 数字，含批量按钮) */
+    var btn = null;
+    var lot = null;
+    if (btnOrLotId && typeof btnOrLotId === 'object' && btnOrLotId.dataset) {
+        btn = btnOrLotId;
+        var key = btn.dataset.dlKey || '';
+        if (window.__lastLotInfo && window.__lastLotInfo.length) {
+            lot = window.__lastLotInfo.find(function(x) {
+                if (!x) return false;
+                if (key.indexOf('id:') === 0) return String(x.id) === key.slice(3);
+                if (key.indexOf('code:') === 0) return (x.lot_code || '') === key.slice(5);
+                return false;
+            }) || null;
+        }
+    } else {
+        var lotId = btnOrLotId;
+        btn = document.getElementById('bid-dl-btn-' + lotId);
+        if (window.__lastLotInfo && window.__lastLotInfo.length) {
+            lot = window.__lastLotInfo.find(function(x) { return x && x.id === lotId; }) || null;
+        }
+    }
+    if (btn && btn.disabled) return;
+    if (btn) { btn.disabled = true; btn.textContent = '提交中…'; }
+    var status = document.getElementById('lot-status');
+    var payload = {
+        lot_id: lot && lot.id != null ? lot.id : null,
+        lot_code: lot ? (lot.lot_code || '') : '',
+        lot_name: lot ? (lot.lot_name || '') : '',
+        package_name: lot ? _collectPackageNames(lot) : ''
+    };
+    if (status) {
+        status.style.display = '';
+        status.textContent = '正在创建下载任务...';
+    }
+    fetch('/api/notices/' + NOTICE_ID + '/bid-download-tasks', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+        if (!status) return;
+        if (data.error) {
+            status.textContent = '创建失败: ' + data.error;
+            if (btn) { btn.disabled = false; btn.textContent = '下载'; }
+            return;
+        }
+        status.textContent = '下载任务已创建 #' + data.task_id + '，请到“标书下载”页面查看进度';
+        /* 刷新分标列表以更新状态徽章 */
+        loadLotInfo();
+    })
+    .catch(function(e) {
+        if (status) status.textContent = '创建失败: ' + e.message;
+        if (btn) { btn.disabled = false; btn.textContent = '下载'; }
+    });
+}
+
+/* 加载统一分标信息 */
+function loadLotInfo() {
+    return fetch('/api/notices/' + NOTICE_ID + '/lot-info')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            window.__lastLotInfo = data.lots || [];
+            /* 提前设置 _hasLlmResults，让 renderLotInfo 能判断「已分析但无 bidder_type」 */
+            _hasLlmResults = data.has_llm || false;
+            /* 从 API 获取下载权限状态 */
+            CAN_BID_DL = !!data.can_bid_dl;
+            BID_DL_REASON = data.bid_dl_reason || '';
+            if (data.scan && data.scan.scan_status === 'done') {
+                renderScanSummary(data.scan);
+            }
+            if (data.lots && data.lots.length > 0) {
+                renderLotInfo(data.lots);
+            }
+            /* 更新“下载全部标书”按钮状态 */
+            var batchBtn = document.getElementById('btn-bid-dl-all');
+            if (batchBtn) {
+                var hasCreatable = (data.lots || []).some(function(lot) {
+                    var tasks = lot.dl_tasks || [];
+                    return tasks.length === 0;
+                });
+                if (CAN_BID_DL && hasCreatable) {
+                    batchBtn.disabled = false;
+                    batchBtn.title = '';
+                } else {
+                    batchBtn.disabled = true;
+                    batchBtn.title = !CAN_BID_DL ? BID_DL_REASON : '所有分标已创建下载任务';
+                }
+            }
+            /* 检查是否有进行中的下载任务，自动开启/停止轮询 */
+            _checkDlPolling(data.lots || []);
+            return data;
+        });
+}
+
+/* 下载任务轮询 */
+var _dlPollTimer = null;
+
+function _checkDlPolling(lots) {
+    var hasActive = false;
+    lots.forEach(function(lot) {
+        var tasks = lot.dl_tasks || [];
+        tasks.forEach(function(t) {
+            if (t.status === 'pending' || t.status === 'processing') {
+                hasActive = true;
+            }
+        });
+    });
+    if (hasActive) {
+        _startDlPolling();
+    } else {
+        _stopDlPolling();
+    }
+}
+
+function _startDlPolling() {
+    if (_dlPollTimer) return;
+    _dlPollTimer = setInterval(loadLotInfo, 3000);
+}
+
+function _stopDlPolling() {
+    if (_dlPollTimer) { clearInterval(_dlPollTimer); _dlPollTimer = null; }
+}
+
+/* 扫描按钮 */
+function scanNotice() {
+    var btn = document.getElementById('btn-scan');
+    if (!btn) return;
+    var status = document.getElementById('lot-status');
+    btn.disabled = true;
+    btn.textContent = '扫描中…';
+    status.style.display = '';
+    status.textContent = '正在提取文档结构…';
+    fetch('/api/notices/' + NOTICE_ID + '/scan', {method: 'POST'})
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            btn.disabled = false;
+            btn.textContent = '扫描';
+            if (data.error) {
+                status.textContent = '扫描失败: ' + data.error;
+                return;
+            }
+            status.textContent = '扫描完成，' + (data.lot_count || 0) + ' 个分标';
+            loadLotInfo();
+        })
+        .catch(function(e) {
+            btn.disabled = false;
+            btn.textContent = '扫描';
+            status.textContent = '请求失败: ' + e.message;
+        });
+}
+
+/* AI 分析按钮—异步提交 + 轮询状态，容许离开再返回。*/
+var _analyzePollTimer = null;
+
+function analyzeNotice() {
+    var btn = document.getElementById('btn-analyze');
+    if (!btn) return;
+    var status = document.getElementById('lot-status');
+    btn.disabled = true;
+    btn.textContent = '分析中…';
+    status.style.display = '';
+    status.textContent = '提交分析任务…';
+    fetch('/api/notices/' + NOTICE_ID + '/analyze', {method: 'POST'})
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (data.error) {
+                btn.disabled = false;
+                btn.textContent = 'AI 分析';
+                status.textContent = '分析失败: ' + data.error;
+                return;
+            }
+            // 任务已提交（或复用进行中的任务），开启轮询
+            _startAnalyzePolling();
+        })
+        .catch(function(e) {
+            btn.disabled = false;
+            btn.textContent = 'AI 分析';
+            status.textContent = '请求失败: ' + e.message;
+        });
+}
+
+function _startAnalyzePolling() {
+    if (_analyzePollTimer) return;
+    _pollAnalyzeStatus();
+    _analyzePollTimer = setInterval(_pollAnalyzeStatus, 3000);
+}
+
+function _stopAnalyzePolling() {
+    if (_analyzePollTimer) { clearInterval(_analyzePollTimer); _analyzePollTimer = null; }
+}
+
+function _pollAnalyzeStatus() {
+    fetch('/api/notices/' + NOTICE_ID + '/analyze/status')
+        .then(function(r) { return r.ok ? r.json() : null; })
+        .then(function(data) {
+            if (!data) return;
+            var task = data.task;
+            var btn = document.getElementById('btn-analyze');
+            var status = document.getElementById('lot-status');
+            if (!task) {
+                _stopAnalyzePolling();
+                if (btn) { btn.disabled = false; btn.textContent = 'AI 分析'; }
+                return;
+            }
+
+            if (task.status === 'processing') {
+                if (btn) { btn.disabled = true; btn.textContent = '分析中…'; }
+                if (status) {
+                    status.style.display = '';
+                    var pct = task.progress_pct || 0;
+                    status.textContent = (task.current_step || '分析中') + (pct ? ' (' + pct + '%)' : '');
+                }
+                return;
+            }
+
+            // 终态：done / error
+            _stopAnalyzePolling();
+            if (btn) { btn.disabled = false; btn.textContent = 'AI 分析'; }
+
+            if (task.status === 'error') {
+                if (status) {
+                    status.style.display = '';
+                    status.textContent = '分析失败: ' + (task.error_msg || '未知错误');
+                }
+                return;
+            }
+
+            // done
+            if (task.saved) {
+                _hasLlmResults = true;
+                if (status) {
+                    status.style.display = '';
+                    status.textContent = '分析完成并已保存';
+                }
+                loadLotInfo();
+            } else if (task.requirements) {
+                if (status) {
+                    status.style.display = '';
+                    status.textContent = '分析完成，请在下方对比结果';
+                }
+                _pendingReqs = task.requirements;
+                showCompare(task.requirements);
+            }
+        })
+        .catch(function() { /* 网络中断等待下次轮询 */ });
+}
+
+/* 页面初始化时检测是否有尚未完成/待对比的分析任务 */
+function _resumeAnalyzeIfAny() {
+    fetch('/api/notices/' + NOTICE_ID + '/analyze/status')
+        .then(function(r) { return r.ok ? r.json() : null; })
+        .then(function(data) {
+            if (!data || !data.task) return;
+            var task = data.task;
+            if (task.status === 'processing') {
+                _startAnalyzePolling();
+            } else if (task.status === 'done' && !task.saved && task.requirements) {
+                // 恢复对比界面
+                _pendingReqs = task.requirements;
+                var st = document.getElementById('lot-status');
+                if (st) {
+                    st.style.display = '';
+                    st.textContent = '分析完成，请在下方对比结果';
+                }
+                showCompare(task.requirements);
+            }
+        })
+        .catch(function() {});
+}
+
+/* AI 结果对比 */
+function showCompare(reqs) {
+    var box = document.getElementById('req-compare');
+    var tbody = document.getElementById('req-new-tbody');
+    tbody.innerHTML = '';
+    reqs.forEach(function(r) {
+        var tr = document.createElement('tr');
+        tr.innerHTML =
+            '<td>' + _esc(r.lot_code) + '</td>' +
+            '<td>' + _esc(r.material_name) + '</td>' +
+            '<td>' + _esc(r.contract_package) + '</td>' +
+            '<td>' + _esc(r.bidder_type) + '</td>' +
+            '<td>-</td>';
+        tbody.appendChild(tr);
+    });
+    document.getElementById('compare-status').textContent = '共 ' + reqs.length + ' 个分标，请对比上方已保存结果后决定是否采用';
+    box.style.display = '';
+    box.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+}
+
+function acceptNewResults() {
+    if (!_pendingReqs) return;
+    var btn = document.getElementById('btn-accept');
+    btn.disabled = true;
+    btn.textContent = '保存中…';
+    fetch('/api/notices/' + NOTICE_ID + '/requirements', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({requirements: _pendingReqs})
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+        btn.disabled = false;
+        btn.textContent = '采用新结果';
+        if (data.error) {
+            document.getElementById('compare-status').textContent = '保存失败: ' + data.error;
+            return;
+        }
+        document.getElementById('req-compare').style.display = 'none';
+        _pendingReqs = null;
+        var st = document.getElementById('lot-status');
+        st.style.display = '';
+        st.textContent = '已采用新结果，共 ' + data.count + ' 条';
+        loadLotInfo();
+    })
+    .catch(function(e) {
+        btn.disabled = false;
+        btn.textContent = '采用新结果';
+        document.getElementById('compare-status').textContent = '保存失败: ' + e.message;
+    });
+}
+
+function rejectNewResults() {
+    document.getElementById('req-compare').style.display = 'none';
+    _pendingReqs = null;
+    var st = document.getElementById('lot-status');
+    st.style.display = '';
+    st.textContent = '已取消，保留原结果';
+    // 后端同步删除任务记录，避免下次刷新再弹对比
+    fetch('/api/notices/' + NOTICE_ID + '/analyze/task', {method: 'DELETE'})
+        .catch(function() {});
+}
+
+/* 页面加载时获取统一分标信息 */
+loadLotInfo();
+_resumeAnalyzeIfAny();
+
+/* 标签页切回前台时拉取一次分析状态（感知后台完成的任务） */
+document.addEventListener('visibilitychange', function() {
+    if (document.visibilityState === 'visible') _resumeAnalyzeIfAny();
+});
+
+{% if notice.file_path %}
+/* === 文件列表 === */
+(function() {
+    var ONLYOFFICE_URL = {{ onlyoffice_url|tojson }};
+    var OFFICE_EXTS = ['.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.wps', '.et', '.dps'];
+    var IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.svg', '.webp'];
+    var PDF_EXTS = ['.pdf'];
+    var TEXT_EXTS = ['.txt', '.csv', '.xml', '.json', '.md', '.log', '.ini', '.cfg', '.yml', '.yaml'];
+    var allFileItems = [];
+
+    function getExt(name) {
+        var i = name.lastIndexOf('.');
+        return i > 0 ? name.substring(i).toLowerCase() : '';
+    }
+
+    function formatSize(bytes) {
+        if (bytes < 1024) return bytes + ' B';
+        if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+        return (bytes / 1048576).toFixed(1) + ' MB';
+    }
+
+    function fileIcon(ext) {
+        // Word / 文档
+        if (['.doc','.docx','.wps','.rtf','.odt'].indexOf(ext) >= 0) return '\uD83D\uDCDD';
+        // Excel / 表格
+        if (['.xls','.xlsx','.et','.ods','.csv'].indexOf(ext) >= 0) return '\uD83D\uDCCA';
+        // PPT / 演示
+        if (['.ppt','.pptx','.dps','.odp'].indexOf(ext) >= 0) return '\uD83D\uDCD1';
+        // PDF
+        if (ext === '.pdf') return '\uD83D\uDCD5';
+        // 图片
+        if (IMAGE_EXTS.indexOf(ext) >= 0) return '\uD83D\uDDBC';
+        // 文本
+        if (TEXT_EXTS.indexOf(ext) >= 0) return '\uD83D\uDCC4';
+        // 压缩包
+        if (['.zip','.rar','.7z','.tar','.gz','.tgz','.bz2'].indexOf(ext) >= 0) return '\uD83D\uDCE6';
+        // 音频
+        if (['.mp3','.wav','.ogg','.flac','.aac','.wma'].indexOf(ext) >= 0) return '\uD83C\uDFB5';
+        // 视频
+        if (['.mp4','.avi','.mkv','.mov','.wmv','.flv','.webm'].indexOf(ext) >= 0) return '\uD83C\uDFAC';
+        // 可执行/程序
+        if (['.exe','.msi','.bat','.sh','.cmd'].indexOf(ext) >= 0) return '\u2699';
+        // 默认
+        return '\uD83D\uDCCE';
+    }
+
+    function rawUrl(path, name) {
+        return '/notices/file/raw?notice_id=' + NOTICE_ID + '&path=' + encodeURIComponent(path) + '&name=' + encodeURIComponent(name);
+    }
+
+    function downloadUrl(path, name) {
+        return '/notices/file/download?notice_id=' + NOTICE_ID + '&path=' + encodeURIComponent(path) + '&name=' + encodeURIComponent(name);
+    }
+
+    function previewUrl(path, name) {
+        return '/notices/file/preview?notice_id=' + NOTICE_ID + '&path=' + encodeURIComponent(path) + '&name=' + encodeURIComponent(name);
+    }
+
+    function previewFile(name, path) {
+        var ext = getExt(name);
+        var raw = rawUrl(path, name);
+
+        if (OFFICE_EXTS.indexOf(ext) >= 0 && ONLYOFFICE_URL) {
+            window.open(previewUrl(path, name), '_blank');
+        } else if (PDF_EXTS.indexOf(ext) >= 0 || IMAGE_EXTS.indexOf(ext) >= 0) {
+            openPreviewModal(name, raw);
+        } else if (TEXT_EXTS.indexOf(ext) >= 0) {
+            openPreviewModal(name, raw);
+        } else {
+            window.open(raw, '_blank');
+        }
+    }
+
+    function openPreviewModal(title, src) {
+        document.getElementById('preview-modal-title').textContent = title;
+        document.getElementById('preview-iframe').src = src;
+        document.getElementById('preview-modal').style.display = 'flex';
+        document.body.style.overflow = 'hidden';
+    }
+
+    window.closePreview = function() {
+        document.getElementById('preview-modal').style.display = 'none';
+        document.getElementById('preview-iframe').src = '';
+        document.body.style.overflow = '';
+    };
+
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') closePreview();
+    });
+
+    // 搜索过滤
+    window.filterFiles = function() {
+        var keyword = document.getElementById('fileSearchInput').value.toLowerCase();
+        var visibleCount = 0;
+        allFileItems.forEach(function(item) {
+            var match = !keyword || item.searchText.indexOf(keyword) >= 0;
+            item.li.style.display = match ? '' : 'none';
+            if (match) visibleCount++;
+        });
+        document.getElementById('file-no-match').style.display =
+            (visibleCount === 0 && allFileItems.length > 0) ? 'block' : 'none';
+    };
+
+    // 加载文件列表
+    fetch('/api/notices/' + NOTICE_ID + '/files')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            var ul = document.getElementById('file-list');
+            var loading = document.getElementById('file-list-loading');
+            var empty = document.getElementById('file-empty');
+            if (!data.files || data.files.length === 0) {
+                loading.style.display = 'none';
+                empty.style.display = 'block';
+                return;
+            }
+            loading.style.display = 'none';
+            ul.style.display = '';
+            document.getElementById('btn-download-all').style.display = '';
+            var badge = document.getElementById('fileCountBadge');
+            badge.textContent = data.files.length + ' 个文件';
+            badge.style.display = '';
+            data.files.forEach(function(f) {
+                var ext = getExt(f.name);
+                var li = document.createElement('li');
+                li.className = 'file-item';
+
+                var a = document.createElement('a');
+                a.href = 'javascript:void(0)';
+                a.className = 'file-link';
+                a.title = f.name;
+                a.onclick = function() { previewFile(f.name, f.path); };
+
+                var icon = document.createElement('span');
+                icon.className = 'file-icon';
+                icon.textContent = fileIcon(ext);
+
+                var nameSpan = document.createElement('span');
+                nameSpan.className = 'file-name';
+                nameSpan.textContent = f.name;
+
+                var tag = document.createElement('span');
+                tag.className = 'file-ext-tag';
+                tag.textContent = ext.replace('.', '').toUpperCase() || 'FILE';
+
+                var sizeSpan = document.createElement('span');
+                sizeSpan.className = 'file-size';
+                sizeSpan.textContent = formatSize(f.size);
+
+                var dlBtn = document.createElement('a');
+                dlBtn.href = downloadUrl(f.path, f.name);
+                dlBtn.className = 'file-download-btn';
+                dlBtn.title = '下载';
+                dlBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+
+                a.appendChild(icon);
+                a.appendChild(nameSpan);
+                li.appendChild(a);
+                li.appendChild(tag);
+                li.appendChild(sizeSpan);
+                li.appendChild(dlBtn);
+                ul.appendChild(li);
+
+                allFileItems.push({ li: li, searchText: f.name.toLowerCase() });
+            });
+        })
+        .catch(function() {
+            document.getElementById('file-list-loading').textContent = '文件加载失败';
+        });
+    window.downloadAll = function() {
+        var btn = document.getElementById('btn-download-all');
+        var status = document.getElementById('download-all-status');
+        btn.disabled = true;
+        btn.textContent = '打包中…';
+        status.style.display = '';
+        status.textContent = '正在打包所有文件，请稍候…';
+
+        var link = document.createElement('a');
+        link.href = '/api/notices/' + NOTICE_ID + '/files/download_all';
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+
+        setTimeout(function() {
+            btn.disabled = false;
+            btn.textContent = '打包下载全部';
+            status.style.display = 'none';
+        }, 3000);
+    };
+})();
+{% endif %}
+</script>
+{% endblock %}

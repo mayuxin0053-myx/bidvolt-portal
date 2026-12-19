@@ -1,0 +1,123 @@
+[flask]
+secret_key = "change-me-in-production"
+debug = false
+
+[default_admin]
+username = "admin"
+name = "管理员"
+email = "admin@localhost"
+password = "change-me-local-only"
+
+[database]
+# --- Option A: URI (SQLite 默认，开箱即用) ---
+uri = "sqlite:///app.db"
+# uri = "mysql+pymysql://root:your_password@127.0.0.1:3306/bidvolt_portal?charset=utf8mb4"
+#
+# --- Option B: separate fields (适合含特殊字符密码) ---
+# driver = "mysql+pymysql"
+# host = "127.0.0.1"
+# port = 3306
+# user = "your_db_user"
+# password = "your_db_password"
+# name = "bidvolt_portal"
+# charset = "utf8mb4"
+#
+# --- Connection pool (MySQL only) ---
+# pool_recycle = 1800
+# pool_size = 10
+
+[scraper]
+download_dir = "downloads"
+base_url = "https://ecp.sgcc.com.cn/ecp2.0/ecpwcmcore/"
+page_size = 20
+initial_start_date = "2026-01-01"
+request_interval = 0.5
+allowed_doc_types = ["doci-bid"]
+allowed_purchase_types = ["物资"]
+
+[preview]
+onlyoffice_url = ""
+internal_url = ""
+jwt_secret = ""
+jwt_header = "Authorization"
+
+[unzip]
+upload_dir = "unzip_uploads"
+extract_dir = "unzip_extracted"
+max_size_mb = 500
+allowed_extensions = ["zip", "rar", "7z", "tar", "gz"]
+
+[parser]
+engine = "pymupdf"
+upload_dir = "parse_uploads"
+extract_dir = "parse_extracted"
+max_size_mb = 500
+allowed_extensions = ["pdf", "docx", "doc", "pptx", "ppt", "xlsx", "xls", "wps", "et", "dps", "zip", "rar", "7z", "tar", "gz"]
+
+[parser.docling]
+timeout = 300
+table_structure = true
+
+[parser.docling_remote]
+base_url = "http://localhost:5001"
+timeout = 600
+
+[bid_download]
+upload_dir = "downloads/bid_books"
+allowed_extensions = ["zip"]
+# 所有接口均沿用用户登录 Session 鉴权（@login_required），无需独立 token
+
+[chunked_upload]
+chunks_dir = "chunked_uploads"
+ttl_hours = 24
+cleanup_interval_minutes = 60
+
+[wecom]
+enabled = false
+webhook_url = ""
+notify_scrape = false
+notify_scan = false
+notify_analyze = false
+notify_agent_match = false
+notify_agent_match_notice_types = ["招标公告", "采购公告"]
+notify_agent_match_purchase_types = ["物资"]
+notify_agent_match_bidder_keywords = ["代理商", "代理", "经销商"]
+app_name = "弈举标讯助手"
+notice_url_prefix = "http://127.0.0.1:8080/notices"
+
+[logging]
+dir = "logs"
+level = "INFO"
+max_bytes = 10485760
+backup_count = 5
+
+# ============================================================
+# LLM 配置（多 provider 格式）
+# api_key 留空时不影响公告查看、下载任务与解压功能正常运行
+# ============================================================
+[llm]
+default = "openai_compat"
+
+[llm.openai_compat]
+api_key = ""
+base_url = "https://api.openai.com/v1"
+model = "gpt-4o-mini"
+max_chars = 80000
+max_tokens = 16384
+temperature = 0.1
+timeout = 180
+chunk_retry = 1
+max_rows_tabular = 50
+fail_fast_consecutive = 3
+input_price_per_million = 1.0
+output_price_per_million = 2.0
+context_chars = 5000
+max_concurrent = 8
+
+[[scraper.menu_pages]]
+menu_id = "2018032700291334"
+name = "招标公告"
+
+[[scraper.menu_pages]]
+menu_id = "2018032900295987"
+name = "采购公告"

@@ -1,0 +1,314 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} - 电网投标智能 Copilot{% endblock %}
+
+{% block content %}
+{% set cur_role = request.form.get('role', user.role if user else 'member') %}
+{% set cur_status = request.form.get('status', user.status if user else 'active') %}
+{% set cur_enterprise_id = request.form.get('enterprise_id', (user.enterprise_id if user else '') or '')|string %}
+{% if user %}
+    {% if (user.status or 'active') == 'active' %}
+        {% set status_label = '正常' %}
+        {% set status_banner_class = 'enterprise-status-banner-success' %}
+        {% set status_banner_title = '当前帐号状态：正常' %}
+        {% set status_banner_text = '帐号可正常登录和使用系统功能。' %}
+    {% else %}
+        {% set status_label = '已禁用' %}
+        {% set status_banner_class = 'enterprise-status-banner-danger' %}
+        {% set status_banner_title = '当前帐号状态：已禁用' %}
+        {% set status_banner_text = '已禁用帐号无法登录，资料仍保留在系统中。' %}
+    {% endif %}
+{% else %}
+    {% set status_label = '默认正常' %}
+    {% set status_banner_class = 'enterprise-status-banner-info' %}
+    {% set status_banner_title = '新用户将以正常状态创建' %}
+    {% set status_banner_text = '创建后可立即登录使用系统。' %}
+{% endif %}
+
+<div class="page-title-bar enterprise-page-title-bar">
+    <div class="page-title-left">
+        <a href="{{ url_for('users.users') }}" class="back-link">&larr; 返回用户列表</a>
+        <h1>{{ title }}</h1>
+        <p class="enterprise-page-subtitle">
+            {% if user %}
+            维护帐号角色、企业归属和登录状态。
+            {% else %}
+            创建新帐号并分配角色与企业归属。
+            {% endif %}
+        </p>
+    </div>
+    <div class="enterprise-page-tags">
+        {% if user %}
+        <span class="tag {{ 'tag-success' if (user.status or 'active') == 'active' else 'tag-danger' }}">{{ status_label }}</span>
+        {% if user.role == 'super_admin' %}
+        <span class="tag tag-danger">系统管理员</span>
+        {% elif user.role == 'enterprise_admin' %}
+        <span class="tag tag-info">企业管理员</span>
+        {% else %}
+        <span class="tag">普通用户</span>
+        {% endif %}
+        {% else %}
+        <span class="tag tag-info">新建用户</span>
+        {% endif %}
+    </div>
+</div>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+        {% for category, message in messages %}
+            <div class="alert alert-{{ category }}">{{ message }}</div>
+        {% endfor %}
+    {% endif %}
+{% endwith %}
+
+<div class="enterprise-status-banner {{ status_banner_class }}">
+    <div class="enterprise-status-banner__content">
+        <strong>{{ status_banner_title }}</strong>
+        <p>{{ status_banner_text }}</p>
+    </div>
+    <div class="enterprise-status-banner__meta">
+        {% if user %}
+        <span>用户名：{{ user.username }}</span>
+        {% if user.enterprise %}
+        <span>企业：{{ user.enterprise.name }}</span>
+        {% endif %}
+        <span>保存后返回用户列表</span>
+        {% else %}
+        <span>默认状态：正常</span>
+        <span>创建后可立即使用</span>
+        {% endif %}
+    </div>
+</div>
+
+<div class="enterprise-editor-layout">
+    <div class="enterprise-editor-main">
+        {% if user %}
+        <div class="enterprise-summary-grid">
+            <div class="enterprise-summary-card">
+                <span class="enterprise-summary-card__label">用户名</span>
+                <strong>{{ user.username }}</strong>
+            </div>
+            <div class="enterprise-summary-card">
+                <span class="enterprise-summary-card__label">企业</span>
+                <strong>{{ user.enterprise.name if user.enterprise else '未归属' }}</strong>
+            </div>
+            <div class="enterprise-summary-card">
+                <span class="enterprise-summary-card__label">角色</span>
+                <strong>{{ role_display(user.role) }}</strong>
+            </div>
+            <div class="enterprise-summary-card">
+                <span class="enterprise-summary-card__label">创建时间</span>
+                <strong>{{ user.created_at.strftime('%Y-%m-%d %H:%M') if user.created_at else '—' }}</strong>
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="enterprise-form-card">
+            <form method="POST" class="auth-form enterprise-form" id="user-form">
+                <section class="enterprise-form-section">
+                    <div class="enterprise-form-section__header">
+                        <h2>帐号信息</h2>
+                        <p>登录凭证与基本身份信息。</p>
+                    </div>
+                    <div class="form-grid enterprise-form-grid">
+                        {% if not user %}
+                        <div class="form-group">
+                            <label for="username">用户名 <span class="required">*</span></label>
+                            <input type="text" id="username" name="username" required
+                                   placeholder="请输入用户名"
+                                   value="{{ request.form.get('username', '') }}">
+                        </div>
+                        {% else %}
+                        <div class="form-group">
+                            <label>用户名</label>
+                            <input type="text" value="{{ user.username }}" disabled class="input-disabled">
+                        </div>
+                        {% endif %}
+                        <div class="form-group">
+                            <label for="name">姓名</label>
+                            <input type="text" id="name" name="name"
+                                   placeholder="请输入姓名（选填）"
+                                   value="{{ request.form.get('name', user.name or '') if user else request.form.get('name', '') }}">
+                        </div>
+                        <div class="form-group">
+                            <label for="email">邮箱 <span class="required">*</span></label>
+                            <input type="email" id="email" name="email" required
+                                   placeholder="请输入邮箱"
+                                   value="{{ request.form.get('email', user.email or '') if user else request.form.get('email', '') }}">
+                        </div>
+                        <div class="form-group">
+                            <label for="password">密码 {% if not user %}<span class="required">*</span>{% endif %}</label>
+                            <input type="password" id="password" name="password"
+                                   placeholder="{{ '留空则不修改密码' if user else '请输入密码' }}"
+                                   {{ 'required' if not user else '' }}>
+                            {% if user %}
+                            <span class="form-hint">如不修改密码请留空</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                </section>
+
+                <section class="enterprise-form-section">
+                    <div class="enterprise-form-section__header">
+                        <h2>角色与企业</h2>
+                        <p>系统管理员不归属任何企业；其他角色必须指定所属企业。</p>
+                    </div>
+                    <div class="form-grid enterprise-form-grid">
+                        <div class="form-group">
+                            <label for="role">角色 <span class="required">*</span></label>
+                            {% if roles and roles|length > 1 %}
+                            <select id="role" name="role" class="form-select" onchange="onRoleChange(this)">
+                                {% for r in roles %}
+                                <option value="{{ r }}" {{ 'selected' if cur_role == r else '' }}>{{ role_display(r) }}</option>
+                                {% endfor %}
+                            </select>
+                            {% else %}
+                            <input type="text" value="{{ role_display(cur_role) }}" disabled class="input-disabled">
+                            <input type="hidden" name="role" value="{{ cur_role }}">
+                            {% endif %}
+                        </div>
+                        <div class="form-group" id="enterprise-group">
+                            <label for="enterprise_id">所属企业 <span id="enterprise-required" class="required" style="display:none;">*</span></label>
+                            {% if current_user_is_super_admin %}
+                            <select id="enterprise_id" name="enterprise_id" class="form-select">
+                                <option id="ent-opt-none" value="">（不归属企业）</option>
+                                {% for ent in enterprises %}
+                                <option value="{{ ent.id }}" {{ 'selected' if cur_enterprise_id == ent.id|string else '' }}>
+                                    {{ ent.name }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                            <span class="form-hint" id="enterprise-hint">系统管理员不归属企业；其他角色必须选择；如无企业可点右侧"新建企业"</span>
+                            {% elif enterprises %}
+                            <input type="text" value="{{ enterprises[0].name }}" disabled class="input-disabled">
+                            <input type="hidden" name="enterprise_id" value="{{ enterprises[0].id }}">
+                            <span class="form-hint">企业管理员只能添加本企业的用户</span>
+                            {% else %}
+                            <input type="text" value="—" disabled class="input-disabled">
+                            <span class="form-hint">暂无可用企业，请联系系统管理员新建</span>
+                            {% endif %}
+                        </div>
+                        <div class="form-group">
+                            <label for="status">状态</label>
+                            <select id="status" name="status" class="form-select">
+                                <option value="active" {{ 'selected' if cur_status == 'active' else '' }}>正常</option>
+                                <option value="disabled" {{ 'selected' if cur_status == 'disabled' else '' }}>已禁用</option>
+                            </select>
+                        </div>
+                    </div>
+                </section>
+
+                <div class="enterprise-form-footer">
+                    <div class="enterprise-form-actions__meta">
+                        <strong>提交说明</strong>
+                        <span>
+                            {% if user %}
+                            保存后将返回用户列表，角色和企业归属变更即时生效。
+                            {% else %}
+                            创建成功后将返回用户列表，新用户可立即登录。
+                            {% endif %}
+                        </span>
+                    </div>
+                    <div class="form-actions enterprise-form-actions">
+                        <button type="submit" class="btn btn-primary">{{ '保存变更' if user else '创建用户' }}</button>
+                        <a href="{{ url_for('users.users') }}" class="btn btn-secondary">取消</a>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <aside class="enterprise-editor-side">
+        <div class="enterprise-side-card">
+            <h3>角色规则</h3>
+            <ul class="enterprise-checklist">
+                <li><strong>系统管理员</strong>：不受企业约束，可管理所有企业和用户，<strong>不能</strong>归属任何企业。</li>
+                <li><strong>企业管理员</strong>：仅管理本企业下的普通用户，必须归属一个企业。</li>
+                <li><strong>普通用户</strong>：使用系统功能，必须归属一个企业。</li>
+            </ul>
+        </div>
+
+        {% if user %}
+        <div class="enterprise-side-card">
+            <h3>帐号概览</h3>
+            <dl class="enterprise-side-list">
+                <div>
+                    <dt>用户名</dt>
+                    <dd>{{ user.username }}</dd>
+                </div>
+                <div>
+                    <dt>姓名</dt>
+                    <dd>{{ user.name or '未设置' }}</dd>
+                </div>
+                <div>
+                    <dt>邮箱</dt>
+                    <dd>{{ user.email }}</dd>
+                </div>
+                <div>
+                    <dt>角色</dt>
+                    <dd>{{ role_display(user.role) }}</dd>
+                </div>
+                <div>
+                    <dt>当前状态</dt>
+                    <dd><span class="tag {{ 'tag-success' if (user.status or 'active') == 'active' else 'tag-danger' }}">{{ status_label }}</span></dd>
+                </div>
+                <div>
+                    <dt>最后更新</dt>
+                    <dd>{{ user.updated_at.strftime('%Y-%m-%d %H:%M') if user.updated_at else '—' }}</dd>
+                </div>
+            </dl>
+        </div>
+        {% endif %}
+
+        <div class="enterprise-side-card">
+            <h3>快捷入口</h3>
+            <div class="enterprise-quick-actions">
+                <a href="{{ url_for('users.users') }}" class="enterprise-quick-link">返回用户列表</a>
+                {% if current_user_is_super_admin %}
+                <a href="{{ url_for('users.user_add') }}" class="enterprise-quick-link">继续添加用户</a>
+                <a href="{{ url_for('enterprises.enterprises') }}" class="enterprise-quick-link">企业管理</a>
+                <a href="{{ url_for('enterprises.enterprise_add') }}" class="enterprise-quick-link">新建企业</a>
+                {% endif %}
+            </div>
+        </div>
+    </aside>
+</div>
+
+<script>
+/* 角色切换时控制企业下拉 */
+function onRoleChange(sel) {
+    var isSuperAdmin = (sel.value === 'super_admin');
+    var entSelect = document.getElementById('enterprise_id');
+    var optNone = document.getElementById('ent-opt-none');
+    var entRequired = document.getElementById('enterprise-required');
+    var entHint = document.getElementById('enterprise-hint');
+    if (entSelect) {
+        if (isSuperAdmin) {
+            // 显示"不归属企业"选项，选中它，禁用下拉
+            if (optNone) optNone.style.display = '';
+            entSelect.value = '';
+            entSelect.required = false;
+            entSelect.disabled = true;
+            if (entRequired) entRequired.style.display = 'none';
+            if (entHint) entHint.textContent = '系统管理员不归属任何企业';
+        } else {
+            // 隐藏"不归属企业"选项，启用下拉，自动选第一个企业
+            if (optNone) optNone.style.display = 'none';
+            entSelect.disabled = false;
+            entSelect.required = true;
+            if (entRequired) entRequired.style.display = '';
+            if (entHint) entHint.textContent = '非系统管理员必须选择所属企业';
+            if (!entSelect.value) {
+                var first = entSelect.querySelector('option[value]:not([value=""]):not([style*="display: none"])');
+                if (first) entSelect.value = first.value;
+            }
+        }
+    }
+}
+/* 页面加载时初始化 */
+(function() {
+    var roleSel = document.getElementById('role');
+    if (roleSel) onRoleChange(roleSel);
+})();
+</script>
+{% endblock %}

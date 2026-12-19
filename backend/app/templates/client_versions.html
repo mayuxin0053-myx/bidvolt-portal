@@ -1,0 +1,331 @@
+{% extends "base.html" %}
+
+{% block title %}客户端版本管理 - 电网投标智能 Copilot{% endblock %}
+
+{% block content %}
+<div class="page-title-bar">
+    <div class="page-title-left">
+        <h1>客户端版本管理</h1>
+        <span class="page-title-count">共 {{ versions|length }} 个版本</span>
+    </div>
+    <button class="btn btn-primary btn-sm" onclick="showUploadDialog()">+ 上传新版本</button>
+</div>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+        {% for category, message in messages %}
+            <div class="alert alert-{{ category }}">{{ message }}</div>
+        {% endfor %}
+    {% endif %}
+{% endwith %}
+
+<div class="content-section">
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th width="100">版本号</th>
+                <th width="100">文件大小</th>
+                <th width="90" style="white-space:nowrap;">强制更新</th>
+                <th width="80">状态</th>
+                <th>更新说明</th>
+                <th width="120">创建时间</th>
+                <th width="120">发布时间</th>
+                <th width="180">操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for v in versions %}
+            <tr>
+                <td><code>{{ v.version }}</code></td>
+                <td>{{ '%.1f'|format(v.file_size / 1048576) }} MB</td>
+                <td>
+                    {% if v.is_mandatory %}
+                    <span class="tag tag-danger">强制</span>
+                    {% else %}
+                    <span class="tag tag-default">可选</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if v.is_published %}
+                    <span class="tag tag-success">已发布</span>
+                    {% else %}
+                    <span class="tag tag-default">未发布</span>
+                    {% endif %}
+                </td>
+                <td title="{{ v.release_notes }}">{{ (v.release_notes or '')[:60] }}{% if v.release_notes and v.release_notes|length > 60 %}...{% endif %}</td>
+                <td>{{ v.created_at.strftime('%Y-%m-%d %H:%M') if v.created_at else '-' }}</td>
+                <td>{{ v.published_at.strftime('%Y-%m-%d %H:%M') if v.published_at else '-' }}</td>
+                <td class="action-cell">
+                    <button class="btn-icon" title="编辑" data-id="{{ v.id }}" data-ver="{{ v.version }}" data-mandatory="{{ '1' if v.is_mandatory else '0' }}" data-notes="{{ (v.release_notes or '')|e }}" onclick="openEditDialog(this)">&#9998;</button>
+                    {% if v.is_published %}
+                    <button class="btn-icon" title="撤回" data-id="{{ v.id }}" data-ver="{{ v.version }}" onclick="revokeVersion(this.dataset.id, this.dataset.ver)">&#10680;</button>
+                    {% else %}
+                    <button class="btn-icon" title="发布" data-id="{{ v.id }}" data-ver="{{ v.version }}" onclick="publishVersion(this.dataset.id, this.dataset.ver)" style="color:#2e7d32;">&#9654;</button>
+                    <button class="btn-icon btn-icon-danger" title="删除" data-id="{{ v.id }}" data-ver="{{ v.version }}" onclick="deleteVersion(this.dataset.id, this.dataset.ver)">&#128465;</button>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+            {% if not versions %}
+            <tr><td colspan="8" class="empty-row">暂无版本记录</td></tr>
+            {% endif %}
+        </tbody>
+    </table>
+</div>
+
+<!-- 上传对话框 -->
+<div id="uploadOverlay" class="modal-overlay" style="display:none;">
+    <div class="upload-modal-card">
+        <div class="upload-modal-header">
+            <h3>&#128230; 上传新版本</h3>
+            <button class="modal-close" onclick="hideUploadDialog()">&times;</button>
+        </div>
+        <form id="uploadForm" onsubmit="return submitUpload(event)">
+            <div class="upload-modal-body">
+                <div class="upload-field">
+                    <label class="upload-label">版本号 <span class="required">*</span></label>
+                    <div class="upload-version-row" style="display:flex;align-items:center;gap:8px;">
+                        <input type="number" id="versionMajor" min="0" step="1" placeholder="1" class="upload-input" style="max-width:90px;" required>
+                        <span>.</span>
+                        <input type="number" id="versionMinor" min="0" step="1" placeholder="0" class="upload-input" style="max-width:90px;" required>
+                        <span>.</span>
+                        <input type="number" id="versionPatch" min="0" step="1" placeholder="0" class="upload-input" style="max-width:90px;" required>
+                    </div>
+                    <input type="hidden" id="versionInput" name="version" required>
+                    <span class="form-hint">格式: x.y.z（使用三段数字）</span>
+                </div>
+                <div class="upload-field">
+                    <label class="upload-label">安装包 <span class="required">*</span></label>
+                    <div class="upload-file-zone" id="fileDropZone" onclick="document.getElementById('fileInput').click()">
+                        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                        <span class="upload-file-text" id="fileLabel">点击选择 .exe / .msi 安装包</span>
+                        <input type="file" id="fileInput" name="file" accept=".exe,.msi" required style="display:none;" onchange="onFileSelected(this)">
+                    </div>
+                </div>
+                <div class="upload-field">
+                    <label class="upload-label">强制更新</label>
+                    <label class="upload-switch">
+                        <input type="checkbox" id="mandatoryCheck" name="is_mandatory" value="1">
+                        <span class="upload-switch-slider"></span>
+                    </label>
+                    <span class="form-hint">开启后客户端必须更新（全局生效）</span>
+                </div>
+                <div class="upload-field">
+                    <label class="upload-label">更新说明</label>
+                    <textarea id="releaseNotesInput" name="release_notes" rows="3" class="upload-textarea" placeholder="描述本次更新的内容..."></textarea>
+                </div>
+            </div>
+            <div class="upload-modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="hideUploadDialog()">取消</button>
+                <button type="submit" class="btn btn-primary btn-sm" id="uploadBtn">&#11014; 上传</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- 编辑对话框 -->
+<div id="editOverlay" class="modal-overlay" style="display:none;">
+    <div class="upload-modal-card">
+        <div class="upload-modal-header">
+            <h3>&#9998; 编辑版本</h3>
+            <button class="modal-close" onclick="hideEditDialog()">&times;</button>
+        </div>
+        <form id="editForm" onsubmit="return submitEdit(event)">
+            <input type="hidden" id="editVersionId">
+            <div class="upload-modal-body">
+                <div class="upload-field">
+                    <label class="upload-label">版本号 <span class="required">*</span></label>
+                    <div class="upload-version-row" style="display:flex;align-items:center;gap:8px;">
+                        <input type="number" id="editVersionMajor" min="0" step="1" class="upload-input" style="max-width:90px;" required>
+                        <span>.</span>
+                        <input type="number" id="editVersionMinor" min="0" step="1" class="upload-input" style="max-width:90px;" required>
+                        <span>.</span>
+                        <input type="number" id="editVersionPatch" min="0" step="1" class="upload-input" style="max-width:90px;" required>
+                    </div>
+                    <input type="hidden" id="editVersionInput" required>
+                </div>
+                <div class="upload-field">
+                    <label class="upload-label">强制更新</label>
+                    <label class="upload-switch">
+                        <input type="checkbox" id="editMandatoryCheck" value="1">
+                        <span class="upload-switch-slider"></span>
+                    </label>
+                </div>
+                <div class="upload-field">
+                    <label class="upload-label">更新说明</label>
+                    <textarea id="editReleaseNotesInput" rows="3" class="upload-textarea" placeholder="描述本次更新的内容..."></textarea>
+                </div>
+            </div>
+            <div class="upload-modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="hideEditDialog()">取消</button>
+                <button type="submit" class="btn btn-primary btn-sm" id="editBtn">保存</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+function showUploadDialog() {
+    document.getElementById('uploadOverlay').style.display = 'flex';
+}
+function hideUploadDialog() {
+    document.getElementById('uploadOverlay').style.display = 'none';
+}
+function onFileSelected(input) {
+    var label = document.getElementById('fileLabel');
+    if (input.files && input.files.length > 0) {
+        var f = input.files[0];
+        var sizeMB = (f.size / 1048576).toFixed(1);
+        label.textContent = f.name + ' (' + sizeMB + ' MB)';
+        label.style.color = '#1f2937';
+    } else {
+        label.textContent = '点击选择 .exe / .msi 安装包';
+        label.style.color = '';
+    }
+}
+
+function submitUpload(e) {
+    e.preventDefault();
+    var btn = document.getElementById('uploadBtn');
+    btn.disabled = true;
+    btn.textContent = '上传中...';
+
+    var major = document.getElementById('versionMajor').value.trim();
+    var minor = document.getElementById('versionMinor').value.trim();
+    var patch = document.getElementById('versionPatch').value.trim();
+    if (major === '' || minor === '' || patch === '') {
+        alert('请完整填写三段版本号');
+        btn.disabled = false;
+        btn.textContent = '上传';
+        return false;
+    }
+    var version = major + '.' + minor + '.' + patch;
+    document.getElementById('versionInput').value = version;
+
+    var form = document.getElementById('uploadForm');
+    var formData = new FormData(form);
+
+    fetch('{{ url_for("client_versions.api_version_upload") }}', {
+        method: 'POST',
+        body: formData,
+    }).then(function(r) { return r.json(); }).then(function(data) {
+        if (data.success) {
+            location.reload();
+        } else {
+            alert(data.error || '上传失败');
+            btn.disabled = false;
+            btn.textContent = '上传';
+        }
+    }).catch(function(err) {
+        alert('上传失败: ' + err.message);
+        btn.disabled = false;
+        btn.textContent = '上传';
+    });
+    return false;
+}
+
+function openEditDialog(btn) {
+    var id = btn.dataset.id;
+    var ver = btn.dataset.ver || '';
+    var mandatory = btn.dataset.mandatory === '1';
+    var notes = btn.dataset.notes || '';
+
+    var parts = ver.split('.');
+    if (parts.length !== 3) {
+        alert('当前版本号格式异常，无法编辑');
+        return;
+    }
+
+    document.getElementById('editVersionId').value = id;
+    document.getElementById('editVersionMajor').value = parts[0];
+    document.getElementById('editVersionMinor').value = parts[1];
+    document.getElementById('editVersionPatch').value = parts[2];
+    document.getElementById('editMandatoryCheck').checked = mandatory;
+    document.getElementById('editReleaseNotesInput').value = notes;
+    document.getElementById('editOverlay').style.display = 'flex';
+}
+
+function hideEditDialog() {
+    document.getElementById('editOverlay').style.display = 'none';
+}
+
+function submitEdit(e) {
+    e.preventDefault();
+    var btn = document.getElementById('editBtn');
+    btn.disabled = true;
+    btn.textContent = '保存中...';
+
+    var id = document.getElementById('editVersionId').value;
+    var major = document.getElementById('editVersionMajor').value.trim();
+    var minor = document.getElementById('editVersionMinor').value.trim();
+    var patch = document.getElementById('editVersionPatch').value.trim();
+    if (major === '' || minor === '' || patch === '') {
+        alert('请完整填写三段版本号');
+        btn.disabled = false;
+        btn.textContent = '保存';
+        return false;
+    }
+    var version = major + '.' + minor + '.' + patch;
+    document.getElementById('editVersionInput').value = version;
+
+    var payload = {
+        version: version,
+        is_mandatory: document.getElementById('editMandatoryCheck').checked,
+        release_notes: document.getElementById('editReleaseNotesInput').value || '',
+    };
+
+    fetch('{{ url_for("client_versions.api_version_update", version_id=0) }}'.replace('/0', '/' + id), {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload),
+    }).then(function(r) { return r.json(); }).then(function(data) {
+        if (data.success) {
+            location.reload();
+        } else {
+            alert(data.error || '保存失败');
+            btn.disabled = false;
+            btn.textContent = '保存';
+        }
+    }).catch(function(err) {
+        alert('保存失败: ' + err.message);
+        btn.disabled = false;
+        btn.textContent = '保存';
+    });
+
+    return false;
+}
+
+function publishVersion(id, ver) {
+    if (!confirm('确定要发布版本 ' + ver + ' 吗？发布后客户端将可以检测到该版本更新。')) return;
+    fetch('{{ url_for("client_versions.api_version_publish", version_id=0) }}'.replace('/0', '/' + id), {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+    }).then(function(r) { return r.json(); }).then(function(data) {
+        if (data.success) location.reload();
+        else alert(data.error || '发布失败');
+    });
+}
+
+function revokeVersion(id, ver) {
+    if (!confirm('确定要撤回版本 ' + ver + ' 吗？撤回后客户端将无法检测到该版本。')) return;
+    fetch('{{ url_for("client_versions.api_version_revoke", version_id=0) }}'.replace('/0', '/' + id), {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+    }).then(function(r) { return r.json(); }).then(function(data) {
+        if (data.success) location.reload();
+        else alert(data.error || '撤回失败');
+    });
+}
+
+function deleteVersion(id, ver) {
+    if (!confirm('确定要删除版本 ' + ver + ' 吗？安装包文件也将被删除，此操作不可恢复！')) return;
+    fetch('{{ url_for("client_versions.api_version_delete", version_id=0) }}'.replace('/0', '/' + id), {
+        method: 'DELETE',
+        headers: {'Content-Type': 'application/json'},
+    }).then(function(r) { return r.json(); }).then(function(data) {
+        if (data.success) location.reload();
+        else alert(data.error || '删除失败');
+    });
+}
+</script>
+{% endblock %}
