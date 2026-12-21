@@ -54,7 +54,7 @@ declare global {
       ) => BVBox3DHandle | (() => void) | undefined;
     };
     BVBuyModal?: {
-      open: (defaultModel?: 'both' | 'mini' | 'pro') => void;
+      open: (defaultModel?: 'both' | 'mini' | 'pro', plan?: 'api' | 'local') => void;
       close?: () => void;
     };
     BVVideoModal?: {

@@ -169,6 +169,36 @@
 .bvp-box-page h4{font-size:16px;margin:24px 0 6px}
 .bvp-box-grid dl{margin:22px 0;flex:1;font-size:14px}
 .bvp-box-grid dl div{display:grid;grid-template-columns:32% 1fr;gap:12px;padding:13px 0;border-top:1px solid var(--edge)}
+.bvp-arch-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:10px 0 24px}
+.bvp-arch-heading h2{margin:0}
+.bvp-plan{min-height:42px;justify-content:center}
+.bvp-plan button{transition:background .2s,color .2s}
+.bvp-box-grid .bvp-plan{margin-top:12px}
+.bvp-box-grid .bvp-plan button{flex:1}
+.bvp-plan small{display:inline-block;color:#89d8cd;background:#67e9d514;padding:1px 6px;border-radius:6px}
+.bvp-plan-static{align-items:center;color:#add8d1;font-size:14px;background:#69caba09}
+@media(min-width:961px){
+  /* Share the header, preview, subtitle, plan, eight spec rows and action across both cards. */
+  .bvp-box-grid{row-gap:0}
+  .bvp-box-stage{height:clamp(280px,min(22vw,31vh),320px)}
+  .bvp-box-grid article,.bvp-box-grid dl{display:grid;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr)}
+  .bvp-box-grid article{grid-row:span 13;padding:22px}
+  .bvp-box-grid dl{grid-row:span 8;margin:12px 0}
+  .bvp-box-grid dl div{grid-template-columns:20% 1fr;padding:6px 0;line-height:1.5}
+  .bvp-box-grid h4{margin:12px 0 0;font-size:14px}
+  .bvp-box-cardhead{margin-bottom:12px}
+}
+.bvx-plans{display:grid;grid-template-rows:0fr;transition:grid-template-rows .2s}
+.bvx-plans:has(fieldset:enabled){grid-template-rows:1fr}
+.bvx-plans fieldset{margin:0;border:0;padding:0;min-width:0;min-height:0;overflow:hidden;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.bvx-plans legend{font-weight:600;font-size:14px;margin-bottom:6px}
+.bvx-plans label{cursor:pointer;font-size:14px;padding:8px 10px;border:1px solid #cfdfdb;border-radius:10px;margin-bottom:10px}
+.bvx-plans label:has(:checked){background:#e4faf5;border-color:#0b7669}
+.bvx-plans input{accent-color:#086c60;margin-right:8px}
+.bvx-plans small{display:block;font-size:12px;color:#526d68}
+@media(min-width:761px){
+  .bvx-buy .bvx-choices :is(img,.bvx-help){height:100px}
+}
 .bvp-box-grid dt{color:#95b6b1}
 .bvp-box-grid dd{margin:0;color:#e0efed}
 @media(max-width:960px){
