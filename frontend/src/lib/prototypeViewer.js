@@ -840,6 +840,7 @@
     const form=dialog.querySelector('form');
     form.innerHTML=[
       '<div class="bvx-result" role="status"><span class="bvx-check">✓</span><h2 tabindex="-1">请联系顾问确认预约</h2>',
+      record.modelName ? '<p>'+record.modelName+'</p>' : '',
       '<p>意向编号 <strong>'+record.id+'</strong></p>',
       '<p>'+(saved?'意向仅保存在本机，请联系顾问确认':'本机保存失败，请联系顾问确认')+'</p>',
       '<img alt="官方微信客服码"><div>官方微信客服码</div>',
@@ -862,17 +863,18 @@
       }
     };
   }
-  function open(defaultModel='both') {
+  function open(defaultModel='both', plan='api') {
     const model=validModel(defaultModel);
     const assets=window.BVBoxAssets;
     if (currentDialog?.open) {
       currentDialog.querySelector('input[value="'+model+'"]')?.click();
+      if (model==='pro') currentDialog.querySelector('input[name="plan"][value="'+(plan==='local'?'local':'api')+'"]')?.click();
       return currentDialog;
     }
     const choices=['mini','pro','both'].map(id=>{
       const title=id==='both'?'暂不确定，请顾问推荐':'弈举投标工作站 '+labels[id];
       const station=specs[id];
-      const desc=station ? [station.storage,station.capacity,station.size.join(' × ')+' cm',station.team].join('<br>') : '根据团队场景沟通选型';
+      const desc=id==='pro' ? '适合中大型团队<br>可选官方 API / 本地模型版<br>具体配置联系顾问确认' : station ? [station.storage,station.capacity,station.size.join(' × ')+' cm',station.team].join('<br>') : '根据团队场景沟通选型';
       return '<label><input type="radio" name="model" value="'+id+'" '+(id===model?'checked':'')+'>'+
         (id==='both'?'<span class="bvx-help" aria-hidden="true">?</span>':'<img alt="'+labels[id]+'正面设计图" src="'+assets[id+'Front']+'">')+
         '<strong>'+title+'</strong><small>'+desc+'</small></label>';
@@ -881,6 +883,10 @@
       '<form><div class="bvx-kicker">弈举投标工作站</div><h2>立即购买 / 预约部署咨询</h2>',
       '<p>联系顾问获取报价</p>',
       '<div class="bvx-choices" role="radiogroup" aria-label="意向机型">'+choices+'</div>',
+      '<div class="bvx-plans"><fieldset disabled><legend>Pro 模型部署方案 <em>*</em></legend>',
+      '<label><input type="radio" name="plan" value="api" checked required>官方 API 版<small>调用弈举统一多模型 API，即开即用</small></label>',
+      '<label><input type="radio" name="plan" value="local">本地模型版<small>支持内网本地部署算力模型，数据与推理不出内网</small></label>',
+      '</fieldset></div>',
       '<div class="bvx-fields"><label>企业名称 <em>*</em><input name="company" autocomplete="organization" required maxlength="120" placeholder="请输入企业名称"></label>',
       '<label>联系人 <em>*</em><input name="contact" autocomplete="name" required maxlength="50" placeholder="您的称呼"></label>',
       '<label>联系电话 <em>*</em><input name="phone" type="tel" autocomplete="tel" required maxlength="32" placeholder="手机或固定电话"></label>',
@@ -892,6 +898,14 @@
     currentDialog=dialog;
     dialog.addEventListener('close',()=>{if (currentDialog===dialog) currentDialog=null},{once:true});
     const form=dialog.querySelector('form');
+    const plans=form.querySelector('.bvx-plans fieldset');
+    const syncPlans=()=>{
+      plans.disabled=form.elements.model.value!=='pro';
+      if (plans.disabled) form.elements.plan.value='api';
+    };
+    form.elements.plan.value=plan==='local'?'local':'api';
+    syncPlans();
+    form.querySelector('.bvx-choices').addEventListener('change',syncPlans);
     form.addEventListener('input',e=>e.target.setCustomValidity(''));
     form.addEventListener('submit',e=>{
       e.preventDefault();
@@ -904,6 +918,9 @@
       }
       if (!form.reportValidity()) return;
       const record=Object.fromEntries(new FormData(form));
+      if (record.model==='pro') {
+        record.modelName='弈举投标工作站 Pro（'+(record.plan==='local'?'本地模型版':'官方 API 版')+'）';
+      }
       record.createdAt=new Date().toISOString();
       record.id='BV-'+Date.now().toString(36).toUpperCase()+'-'+String(crypto.getRandomValues(new Uint16Array(1))[0]).padStart(5,'0');
       receipt(dialog,record,saveIntent(record),assets);

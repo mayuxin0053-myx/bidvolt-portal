@@ -336,9 +336,9 @@ export const App: React.FC = () => {
   }, [bidbotStatus.reachable, hasActiveLocalTasks, route, refreshTasks]);
 
   const handleOpenBuy = useCallback(
-    (model: 'both' | 'mini' | 'pro' = 'both') => {
+    (model: 'both' | 'mini' | 'pro' = 'both', plan?: 'api' | 'local') => {
       if (window.BVBuyModal?.open) {
-        window.BVBuyModal.open(model);
+        window.BVBuyModal.open(model, plan);
       } else {
         showToast('服务热线：15312065105（工作日 09:00–18:30）', 'info');
       }

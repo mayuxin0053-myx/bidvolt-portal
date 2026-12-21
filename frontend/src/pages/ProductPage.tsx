@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { BVBox3DHandle } from '../types/prototypeGlobals';
 
 interface ProductPageProps {
-  onOpenBuy: (model: 'both' | 'mini' | 'pro') => void;
+  onOpenBuy: (model: 'both' | 'mini' | 'pro', plan?: 'api' | 'local') => void;
   onOpenVideo: () => void;
 }
 
@@ -66,7 +66,7 @@ const ARCH_NODES: Array<[string, string, string, string]> = [
     'M2 7l10-5 10 5v10l-10 5-10-5zM2 7l10 5 10-5M12 12v10',
     '企业内网',
     '弈举投标工作站',
-    '确认标包后导入局域网内的弈举投标工作站。团队通过同网段浏览器访问，积累企业私有资料，智能撰写标书并开展多模型审核。',
+    '企业资料私有存储在内网工作站。模型推理经加密通道调用弈举统一多模型 API。',
   ],
 ];
 
@@ -85,7 +85,7 @@ const DEVICE_SPECS = {
     size: '18 × 18 × 10 cm',
     storage: '64GB 内存 / 30TB 存储',
     capacity: '支持 30～40 份标书同时撰写',
-    team: '适合中大型团队',
+    team: '中大型团队 · 追求即开即用与前沿大模型效果',
   },
 } as const;
 
@@ -135,6 +135,18 @@ function DevicePreview({ id }: { id: keyof typeof DEVICE_SPECS }) {
 }
 
 export const ProductPage: React.FC<ProductPageProps> = ({ onOpenBuy, onOpenVideo }) => {
+  const [plan, setPlan] = useState<'api' | 'local'>('api');
+  const local = plan === 'local';
+  const planSwitch = (architecture = false) => (
+    <div className="bvp-box-switch bvp-plan" role="group" aria-label={architecture ? '部署架构' : 'Pro 模型部署方案'}>
+      <button type="button" aria-pressed={!local} onClick={() => setPlan('api')}>
+        {architecture ? '官方 API 方案' : '官方 API 版'}
+      </button>
+      <button type="button" aria-pressed={local} onClick={() => setPlan('local')}>
+        {architecture ? '本地模型方案（Pro 专属）' : <>本地模型版 <small>纯内网推理</small></>}
+      </button>
+    </div>
+  );
   const [activeStage, setActiveStage] = useState<StageKey>('step1');
   const [lightbox, setLightbox] = useState<{ src: string; alt: string; actualSize: boolean } | null>(
     null,
@@ -145,11 +157,20 @@ export const ProductPage: React.FC<ProductPageProps> = ({ onOpenBuy, onOpenVideo
   const renderDeviceCard = (id: 'mini' | 'pro') => {
     const spec = DEVICE_SPECS[id];
     const stationSpec = window.BVStationSpecs?.[id];
+    const isLocal = id === 'pro' && local;
+    const inference = id === 'mini'
+      ? '调用弈举统一多模型 API（免本地算力运维）'
+      : isLocal
+        ? '企业内网本地部署算力模型（数据与推理全程不出内网，可隔网运行）'
+        : '调用弈举统一多模型 API（多旗舰模型随调随换，即开即用）';
     const rows: Array<[string, string]> = [
-      ['内存 / 存储', stationSpec?.storage || spec.storage],
-      ['并发撰写', stationSpec?.capacity || spec.capacity],
-      ['机身尺寸', stationSpec ? `${stationSpec.size.join(' × ')} cm` : spec.size],
-      ['适用团队', stationSpec?.team || spec.team],
+      ['模型推理', inference],
+      isLocal
+        ? ['硬件配置', '支持本地部署算力模型，按团队并发与模型规模定制，联系顾问确认配置']
+        : ['内存 / 存储', stationSpec?.storage || spec.storage],
+      ['并发撰写', (stationSpec?.capacity || spec.capacity) + (isLocal ? '（按实际配置方案扩展）' : '')],
+      ['机身尺寸', isLocal ? '按定制部署方案确定' : stationSpec ? `${stationSpec.size.join(' × ')} cm` : spec.size],
+      ['适用团队', isLocal ? '高合规 / 涉密中大型企业 · 要求资料与模型推理均不出内网' : spec.team],
       ['预装软件', '标书智能撰写 / 智能审核 / 企业资料库'],
       ['部署方式', '企业内网部署，办公电脑通过弈举投标助手获取招标文件'],
       ['参考报价', '联系顾问获取报价'],
@@ -159,6 +180,9 @@ export const ProductPage: React.FC<ProductPageProps> = ({ onOpenBuy, onOpenVideo
       <article key={id} data-device={id}>
         <DevicePreview id={id} />
         <h4>{spec.subtitle}</h4>
+        {id === 'mini' ? (
+          <div className="bvp-box-switch bvp-plan bvp-plan-static">模型方案：官方 API 版</div>
+        ) : planSwitch()}
         <dl>
           {rows.map(([k, v]) => (
             <div key={k}>
@@ -171,9 +195,9 @@ export const ProductPage: React.FC<ProductPageProps> = ({ onOpenBuy, onOpenVideo
           type="button"
           className="bvp-box-primary"
           data-buy={id}
-          onClick={() => onOpenBuy(id)}
+          onClick={() => onOpenBuy(id, id === 'pro' ? plan : undefined)}
         >
-          选购 {spec.name} 版
+          {id === 'mini' ? '选购 Mini 版' : local ? '选购 Pro（本地模型版）' : '选购 Pro（官方 API 版）'}
         </button>
       </article>
     );
@@ -266,9 +290,14 @@ export const ProductPage: React.FC<ProductPageProps> = ({ onOpenBuy, onOpenVideo
 
         <section className="bvp-box-section">
           <div className="bvp-box-label">02　/　部署架构</div>
-          <h2>从公网找标到内网编审</h2>
+          <div className="bvp-arch-heading">
+            <h2>从公网找标到内网编审</h2>
+            {planSwitch(true)}
+          </div>
           <p className="bvp-box-intro">
-            弈举投标工作站预装标书编制与审核软件，支持企业资料私有化部署，提供软硬件一体交付与部署服务
+            {local
+              ? 'Pro 本地模型版适用于涉密、高合规及内网隔离场景，企业资料存储与模型推理全程不出企业内网。'
+              : 'Mini 与 Pro 均支持官方 API 方案，主流旗舰模型随调随换，即开即用，免本地算力运维。'}
           </p>
           <div className="bvp-box-flow">
             {ARCH_NODES.map(([path, title, tag, body], i) => (
@@ -286,7 +315,7 @@ export const ProductPage: React.FC<ProductPageProps> = ({ onOpenBuy, onOpenVideo
                   </svg>
                   <small>{tag}</small>
                   <h3>{title}</h3>
-                  <p>{body}</p>
+                  <p>{i === 2 && local ? '在企业内网本地部署私有算力模型，资料存储、标书编审与模型推理均可隔网运行。' : body}</p>
                 </article>
                 {i < 2 && (
                   <svg aria-hidden="true" viewBox="0 0 52 20">
