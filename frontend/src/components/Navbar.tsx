@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { fetchSettlementMobile } from '../api/ukey';
+import lightLockup from '../assets/yiju-lockup-light.svg';
 import lockup from '../assets/yiju-lockup.svg';
 import type { WorkbenchSession } from '../lib/workbenchSession';
 import type { BidbotBridgeStatus, PortalRoute } from '../types/api';
@@ -102,7 +103,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               onNavigate('home');
             }}
           >
-            <img className="yiju-lockup" alt="YIJU" src={lockup} />
+            <img className="yiju-lockup" alt="YIJU" src={currentRoute === 'home' ? lightLockup : lockup} />
             <span className="yiju-brand-name">弈举智能投标</span>
           </a>
 
