@@ -154,7 +154,7 @@ export const App: React.FC = () => {
     }
   };
   const isNoticesModule = route === 'notices' || route === 'notice_detail';
-  const darkHeader = route === 'home' || (isNoticesModule && noticesTheme === 'dark');
+  const darkHeader = route === 'home' || route === 'product' || (isNoticesModule && noticesTheme === 'dark');
 
   const [config, setConfig] = useState<PortalConfig | null>(null);
 
