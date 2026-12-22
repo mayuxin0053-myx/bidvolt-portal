@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { fetchSettlementMobile } from '../api/ukey';
 import lockup from '../assets/yiju-lockup.svg';
 import type { WorkbenchSession } from '../lib/workbenchSession';
 import type { BidbotBridgeStatus, PortalRoute } from '../types/api';
@@ -10,7 +11,9 @@ interface NavbarProps {
   workbenchSession: WorkbenchSession | null;
   portalSignedOut: boolean;
   onSignOut: () => void;
+  onRestoreAssistant: () => void;
   onNavigate: (route: PortalRoute) => void;
+  onOpenWorkbenchNav: () => void;
   onOpenBidbotSettings: () => void;
   onOpenLocalRootFolder: () => void;
 }
@@ -23,23 +26,39 @@ const NAV_TABS: Array<{ route: PortalRoute; label: string }> = [
   { route: 'workbench', label: '弈举投标工作台' },
 ];
 
+function SettlementMobile({ identity }: { identity: BidbotBridgeStatus }) {
+  const [mobile, setMobile] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => { controller.abort(); setMobile('暂不可用'); }, 1800);
+    void fetchSettlementMobile(identity, controller.signal).then(value => {
+      window.clearTimeout(timer);
+      if (!controller.signal.aborted) setMobile(value);
+    });
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [identity]);
+  return <><br />手机：{mobile || '读取中…'}</>;
+}
+
 export const Navbar: React.FC<NavbarProps> = ({
   currentRoute,
   bidbotStatus,
   workbenchSession,
   portalSignedOut,
   onSignOut,
+  onRestoreAssistant,
   onNavigate,
+  onOpenWorkbenchNav,
   onOpenBidbotSettings,
   onOpenLocalRootFolder,
 }) => {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [openFor, setOpenFor] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
+        setOpenFor(null);
       }
     };
     document.addEventListener('click', onDocClick);
@@ -47,17 +66,25 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, []);
 
   const activeNav = currentRoute === 'notice_detail' ? 'notices' : currentRoute;
-  const hasAssistantIdentity = bidbotStatus.reachable && bidbotStatus.configured;
-  const hasWorkbenchIdentity = Boolean(workbenchSession?.loggedIn);
-  const showIdentity = !portalSignedOut && (hasAssistantIdentity || hasWorkbenchIdentity);
+  const hasAssistantIdentity = bidbotStatus.reachable && bidbotStatus.running &&
+    bidbotStatus.configured && bidbotStatus.local_ready;
+  const wbUsername = workbenchSession?.authenticated ? (workbenchSession.user?.username || '') : '';
+  const hasWorkbenchIdentity = Boolean(wbUsername);
+  const showIdentity = hasWorkbenchIdentity || (!portalSignedOut && hasAssistantIdentity);
+
+  const owner = hasWorkbenchIdentity
+    ? `workbench:${wbUsername}:${workbenchSession?.workbench_url || ''}`
+    : JSON.stringify([bidbotStatus.enterprise_name, bidbotStatus.user_name, bidbotStatus.credit_code_masked]);
+  const menuOpen = showIdentity && openFor === owner;
   useEffect(() => {
-    if (!showIdentity) setMenuOpen(false);
-  }, [showIdentity]);
-  const shortLabel = hasAssistantIdentity
-    ? [bidbotStatus.user_name, bidbotStatus.enterprise_name].filter(Boolean).join(' · ')
-      || bidbotStatus.display_name || '助手已配置'
-    : workbenchSession?.account || '';
-  const avatarChar = shortLabel.slice(0, 1).toUpperCase();
+    if (!menuOpen) setOpenFor(null);
+  }, [menuOpen]);
+
+  const shortLabel = hasWorkbenchIdentity
+    ? `已登录（${wbUsername}）`
+    : ([bidbotStatus.user_name, bidbotStatus.enterprise_name].filter(Boolean).join(' · ')
+      || bidbotStatus.display_name || '助手已配置');
+  const avatarChar = (wbUsername || shortLabel).slice(0, 1).toUpperCase();
   const saveDirText =
     bidbotStatus.download_dir || bidbotStatus.default_download_dir || '下载\\弈举招标文件';
 
@@ -91,7 +118,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                     aria-current={isActive ? 'page' : undefined}
                     onClick={(e) => {
                       e.preventDefault();
-                      onNavigate(tab.route);
+                      if (tab.route === 'workbench') {
+                        onOpenWorkbenchNav();
+                      } else {
+                        onNavigate(tab.route);
+                      }
                     }}
                   >
                     {tab.label}
@@ -127,7 +158,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   aria-expanded={menuOpen}
                   onClick={(e) => {
                     e.stopPropagation();
-                    setMenuOpen((prev) => !prev);
+                    setOpenFor(menuOpen ? null : owner);
                   }}
                 >
                   <span className="user-avatar">{avatarChar}</span>
@@ -153,13 +184,38 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <div id="home-logged-user-pill" className="b196-company">
                     <strong>{hasAssistantIdentity ? bidbotStatus.enterprise_name || '本机企业' : '弈举投标工作台'}</strong>
                     <br />
-                    {hasAssistantIdentity ? `联系人：${bidbotStatus.user_name || '未填写'}` : `账号：${workbenchSession?.account}`}
+                    {hasAssistantIdentity ? `联系人：${bidbotStatus.user_name || '未填写'}` : `账号：${wbUsername}`}
+                    {menuOpen && hasAssistantIdentity && bidbotStatus.running && (
+                      <SettlementMobile identity={bidbotStatus} />
+                    )}
+                    {hasAssistantIdentity && hasWorkbenchIdentity && (
+                      <>
+                        <br />
+                        工作台账号：{wbUsername}
+                      </>
+                    )}
                     <div>
                       <span className="bvp-ukey-status-tag">
-                        {hasAssistantIdentity ? '助手已配置 · 本机直连' : '工作台已登录'}
+                        {hasAssistantIdentity
+                          ? (hasWorkbenchIdentity ? '助手已配置 · 工作台已登录' : '助手已配置 · 工作台未登录')
+                          : '工作台已登录'}
                       </span>
                     </div>
                   </div>
+
+                  {hasWorkbenchIdentity && (
+                    <a
+                      href="#workbench-home"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setOpenFor(null);
+                        onOpenWorkbenchNav();
+                      }}
+                    >
+                      <ProtoIcon name="external" size={15} />
+                      <span>进入弈举投标工作台</span>
+                    </a>
+                  )}
 
                   <a
                     href={bidbotStatus.reachable ? '#open-save-dir' : undefined}
@@ -170,7 +226,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={(e) => {
                       e.preventDefault();
                       if (!bidbotStatus.reachable) return;
-                      setMenuOpen(false);
+                      setOpenFor(null);
                       onOpenLocalRootFolder();
                     }}
                   >
@@ -195,7 +251,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     id="dropdown-open-ukey-settings-link"
                     onClick={(e) => {
                       e.preventDefault();
-                      setMenuOpen(false);
+                      setOpenFor(null);
                       onOpenBidbotSettings();
                     }}
                   >
@@ -218,7 +274,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <hr className="portal-signout-divider" />
                   <a href="#sign-out" className="portal-signout" onClick={(e) => {
                     e.preventDefault();
-                    setMenuOpen(false);
+                    setOpenFor(null);
                     onSignOut();
                   }}>
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -230,10 +286,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </div>
               </div>
             ) : portalSignedOut ? (
-              <a href="#workbench" data-nav="login" onClick={(e) => {
-                e.preventDefault();
-                onNavigate('workbench');
-              }}>登录</a>
+              <>
+                {hasAssistantIdentity && (
+                  <button type="button" data-nav="restore-assistant" onClick={onRestoreAssistant}
+                    style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', color: '#125f59', fontSize: 14 }}
+                    title="仅显示本机助手配置的企业和用户，无需登录工作台">显示本机用户</button>
+                )}
+                <a href="#workbench" data-nav="login" onClick={(e) => {
+                  e.preventDefault();
+                  onNavigate('workbench');
+                }}>登录</a>
+              </>
             ) : (
               <a
                 href="#ukey-settings"

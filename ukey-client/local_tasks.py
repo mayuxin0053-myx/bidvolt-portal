@@ -1,13 +1,19 @@
-"""本机直推下载任务队列 + 持久化 + 安全文件夹打开（完全不依赖 Web 服务）。
+"""本机直推下载任务队列 + 原包原子归档 + 30 天自动清理 + 持久化 + 安全文件夹打开。
 
-- 任务持久化到 `%APPDATA%\\BidCopilot\\local_tasks.json`（严格脱敏，绝不存密码/PIN）；
-- 单并发串行队列（契合国网 UKey 硬件单通道约束）；
-- 复用原版 `ecp_flow.ukey_login_test`（参数与 `task_runner.py` 完全一致），不改动国网核心引擎；
-- 下载完成后立刻调用 `local_extractor` 递归解压到用户指定 `<download_dir>\\<项目目录>`。
+v1.1.0 核心改造：
+1. 彻底修复原包删除陷阱：下载完成/本地导入后，先将每个原始压缩包原子保存到助手专属归档目录
+   `%APPDATA%\\BidCopilot\\archives\\`，计算真实 64 位 SHA-256、大小、`archive_id`、`archive_name`
+   并登记在 `local_tasks.json` 索引中；仅对临时副本执行解压，保留原包 30 天（到期自动清理并同步失效索引）；
+2. 对外投影（GET /tasks、GET /tasks/{id}）保持原外层结构不变，增加 `local_task_id` 与 `archives`
+   原包摘要列表（绝不向网页暴露本机绝对文件路径）；
+3. 送标前按 `local_task_id` / `archive_ids` 从索引交叉核验原包文件存在且 SHA-256 一致；
+   历史已删原包的旧记录明确返回缺失，绝不临时重打包解压目录冒充原件；
+4. 完整保留 v1.0.8/1.0.9 安全文件夹校验（check_folder / FolderError）。
 """
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -18,7 +24,7 @@ import sys
 import tempfile
 import threading
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -39,6 +45,25 @@ def _now_str() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _now_utc_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _parse_iso_utc(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        dt = datetime.fromisoformat(text)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
 def _tasks_store_path() -> Path:
     return app_config.user_data_dir() / "local_tasks.json"
 
@@ -50,13 +75,150 @@ def _resolve_config_loader() -> dict[str, Any]:
     return psd.load_portal_config()
 
 
+def compute_file_sha256(file_path: Path) -> tuple[str, int]:
+    """流式计算文件的真实 64 位小写十六进制 SHA-256 与字节大小。"""
+    h = hashlib.sha256()
+    total = 0
+    with open(file_path, "rb") as fh:
+        while True:
+            chunk = fh.read(1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+            total += len(chunk)
+    return h.hexdigest().lower(), total
+
+
+def _ensure_archives_dir() -> Path:
+    root = app_config.archives_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    if sys.platform != "win32":
+        try:
+            os.chmod(root, 0o700)
+        except OSError:
+            pass
+    return root
+
+
+def _archive_single_file_atomically(
+    src_path: Path,
+    *,
+    notice_id: Any,
+    lot_code: str,
+    package_name: str,
+    original_name: str | None = None,
+) -> dict[str, Any]:
+    """将原始压缩包原子拷贝保存至助手专属 archives 目录，返回内部索引记录。"""
+    archives_root = _ensure_archives_dir()
+    archive_id = f"arc_{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}_{uuid.uuid4().hex[:10]}"
+    display_name = Path(str(original_name or src_path.name)).name.strip() or f"{archive_id}.zip"
+    ext = Path(display_name).suffix.lower() or ".zip"
+    if len(ext) > 10 or not ext.startswith("."):
+        ext = ".zip"
+    stored_filename = f"{archive_id}{ext}"
+    dest_path = archives_root / stored_filename
+
+    fd, tmp_name = tempfile.mkstemp(prefix=".arc_", suffix=".tmp", dir=str(archives_root))
+    sha = hashlib.sha256()
+    size = 0
+    try:
+        with os.fdopen(fd, "wb") as dst, open(src_path, "rb") as src:
+            while True:
+                buf = src.read(1024 * 1024)
+                if not buf:
+                    break
+                dst.write(buf)
+                sha.update(buf)
+                size += len(buf)
+            dst.flush()
+            os.fsync(dst.fileno())
+        os.replace(tmp_name, dest_path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+    return {
+        "archive_id": archive_id,
+        "notice_id": "" if notice_id is None else str(notice_id),
+        "lot_code": str(lot_code or "").strip(),
+        "package_name": str(package_name or "").strip(),
+        "archive_name": display_name,
+        "stored_filename": stored_filename,
+        "size": size,
+        "sha256": sha.hexdigest().lower(),
+        "created_at": _now_utc_iso(),
+        "expired": False,
+    }
+
+
+def _resolve_archive_path(record: dict[str, Any]) -> Path | None:
+    """仅根据内部索引中的 stored_filename 在 archives_dir 下解析路径，严防穿越。"""
+    stored = str(record.get("stored_filename") or "").strip()
+    if not stored or "/" in stored or "\\" in stored or ".." in stored:
+        return None
+    root = app_config.archives_dir().resolve()
+    candidate = (root / stored).resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError:
+        return None
+    return candidate
+
+
+def _project_archive_public(record: dict[str, Any], *, default_notice_id: Any = None, default_lot_code: str = "", default_pkg: str = "") -> dict[str, Any]:
+    """构造对外暴露的原包投影（绝不含 stored_filename 或任何本机绝对路径）。"""
+    path = _resolve_archive_path(record)
+    expired = bool(record.get("expired"))
+    ready = bool(not expired and path is not None and path.is_file() and path.stat().st_size > 0)
+    nid = record.get("notice_id")
+    if nid is None or nid == "":
+        nid = "" if default_notice_id is None else str(default_notice_id)
+    else:
+        nid = str(nid)
+    return {
+        "archive_id": str(record.get("archive_id") or ""),
+        "notice_id": nid,
+        "lot_code": str(record.get("lot_code") or default_lot_code or ""),
+        "package_name": str(record.get("package_name") or default_pkg or ""),
+        "archive_name": str(record.get("archive_name") or ""),
+        "size": int(record.get("size") or 0),
+        "sha256": str(record.get("sha256") or ""),
+        "created_at": str(record.get("created_at") or ""),
+        "ready": ready,
+    }
+
+
+def project_task_for_api(task: dict[str, Any]) -> dict[str, Any]:
+    """保持原外层字段完全兼容，补充 local_task_id 与脱敏 archives 投影。"""
+    copy = json.loads(json.dumps(task, ensure_ascii=False))
+    raw_records = copy.pop("_archive_records", None)
+    if not isinstance(raw_records, list):
+        raw_records = []
+    tid = str(copy.get("task_id") or "")
+    copy["local_task_id"] = tid
+    copy["archives"] = [
+        _project_archive_public(
+            rec,
+            default_notice_id=copy.get("notice_id"),
+            default_lot_code=str(copy.get("lot_code") or ""),
+            default_pkg=str(copy.get("package_name") or ""),
+        )
+        for rec in raw_records
+        if isinstance(rec, dict) and rec.get("archive_id")
+    ]
+    return copy
+
+
 def _real_ecp_downloader(
     cfg: dict[str, Any],
     task: dict[str, Any],
     temp_work_dir: Path,
     on_stage: Callable[[str], None],
 ) -> dict[str, Any]:
-    """与原 task_runner.py:336-357 保持 100% 参数契约一致的国网真机下载调用。"""
+    """与原 task_runner.py 保持 100% 参数契约一致的国网真机下载调用。"""
     from ecp_flow import ukey_login_test
 
     project_code = str(task.get("project_code") or "").strip()
@@ -129,17 +291,37 @@ def _collect_downloaded_artifacts(result: dict[str, Any], temp_work_dir: Path) -
 
 def open_folder_in_explorer(target_dir: Path) -> None:
     """安全调用系统资源管理器打开指定本地目录（绝不拼接 shell 命令）。"""
-    resolved = target_dir.resolve()
-    if sys.platform == "win32":
-        os.startfile(str(resolved))  # type: ignore[attr-defined]
-    elif sys.platform == "darwin":
-        subprocess.Popen(["open", str(resolved)])
-    else:
-        subprocess.Popen(["xdg-open", str(resolved)])
+    target = app_config.check_folder(target_dir)
+    try:
+        if sys.platform == "win32":
+            os.startfile(str(target), "explore")  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(target)])
+        else:
+            subprocess.Popen(["xdg-open", str(target)])
+    except OSError as exc:
+        app_config.check_folder(target)
+        raise app_config.folder_error("explorer", exc) from None
+
+
+def _staging_dir(task_id: str) -> Path:
+    try:
+        root = app_config.check_folder(app_config.user_data_dir() / "_staging_downloads", create=True)
+        return Path(tempfile.mkdtemp(prefix=f"{task_id}_", dir=root))
+    except (OSError, app_config.FolderError) as exc:
+        raise app_config.folder_error("staging", exc) from None
+
+
+class ArchiveValidationError(Exception):
+    def __init__(self, http_status: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.http_status = http_status
+        self.code = code
+        self.message = message
 
 
 class LocalDownloadManager:
-    """单并发本机直推下载 + 本地自动递归解压任务管理器。"""
+    """单并发本机直推下载 + 原包归档保留 + 本地自动递归解压任务管理器。"""
 
     def __init__(
         self,
@@ -158,6 +340,7 @@ class LocalDownloadManager:
         self._tasks: list[dict[str, Any]] = []
         self._worker: threading.Thread | None = None
         self._load_tasks_from_disk()
+        self.cleanup_expired_archives()
         if auto_start:
             self.start()
 
@@ -189,7 +372,6 @@ class LocalDownloadManager:
                 for item in raw:
                     if not isinstance(item, dict) or not item.get("task_id"):
                         continue
-                    # 重启前遗留的 running/pending 标记为已中断失败，避免卡死状态
                     if item.get("status") in ("pending", "running"):
                         item["status"] = "failed"
                         item["stage"] = "上次运行中断"
@@ -203,7 +385,6 @@ class LocalDownloadManager:
     def _persist_locked(self) -> None:
         path = _tasks_store_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        # 仅保留最近 200 条记录，原子落盘，绝不含敏感凭据
         snapshot = self._tasks[:200]
         fd, tmp_name = tempfile.mkstemp(prefix=".tasks_", suffix=".tmp", dir=str(path.parent))
         try:
@@ -228,13 +409,19 @@ class LocalDownloadManager:
 
     def list_tasks(self) -> list[dict[str, Any]]:
         with self._lock:
-            return [json.loads(json.dumps(t, ensure_ascii=False)) for t in self._tasks]
+            return [project_task_for_api(t) for t in self._tasks]
 
     def get_task(self, task_id: str) -> dict[str, Any] | None:
         with self._lock:
             for t in self._tasks:
                 if t.get("task_id") == task_id:
-                    return json.loads(json.dumps(t, ensure_ascii=False))
+                    return project_task_for_api(t)
+        return None
+
+    def _get_raw_task_locked(self, task_id: str) -> dict[str, Any] | None:
+        for t in self._tasks:
+            if t.get("task_id") == task_id:
+                return t
         return None
 
     def get_counts(self) -> tuple[int, int]:
@@ -243,6 +430,219 @@ class LocalDownloadManager:
             completed = sum(1 for t in self._tasks if t.get("status") == "completed")
             return active, completed
 
+    def get_archive_storage_stats(self) -> dict[str, Any]:
+        """返回助手原包归档统计（供设置窗与清理接口展示）。"""
+        archives_root = app_config.archives_dir()
+        count = 0
+        total_bytes = 0
+        if archives_root.is_dir():
+            for item in archives_root.iterdir():
+                if item.is_file() and not item.name.startswith("."):
+                    count += 1
+                    try:
+                        total_bytes += item.stat().st_size
+                    except OSError:
+                        pass
+        cfg = self._config_loader()
+        retention_days = int(cfg.get("archive_retention_days", app_config.DEFAULT_ARCHIVE_RETENTION_DAYS) or 30)
+        return {
+            "count": count,
+            "total_bytes": total_bytes,
+            "total_size_text": format_file_size(total_bytes),
+            "retention_days": retention_days,
+        }
+
+    def cleanup_expired_archives(self, *, force_all: bool = False, retention_days: int | None = None) -> dict[str, Any]:
+        """清理超过保留天数（默认 30 天）或手动要求清理的原包文件，并同步失效 local_tasks.json 索引。"""
+        cfg = self._config_loader()
+        days = retention_days if retention_days is not None else int(
+            cfg.get("archive_retention_days", app_config.DEFAULT_ARCHIVE_RETENTION_DAYS) or 30
+        )
+        cutoff = datetime.now(timezone.utc) - timedelta(days=max(1, days))
+        removed_files = 0
+        freed_bytes = 0
+        referenced_files: set[str] = set()
+        changed = False
+
+        with self._lock:
+            for task in self._tasks:
+                records = task.get("_archive_records")
+                if not isinstance(records, list):
+                    continue
+                for rec in records:
+                    if not isinstance(rec, dict):
+                        continue
+                    stored = str(rec.get("stored_filename") or "").strip()
+                    path = _resolve_archive_path(rec)
+                    created = _parse_iso_utc(rec.get("created_at"))
+                    if created is None and path is not None and path.is_file():
+                        try:
+                            created = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
+                        except OSError:
+                            created = None
+                    should_expire = force_all or (created is not None and created < cutoff)
+                    if should_expire:
+                        if path is not None and path.is_file():
+                            try:
+                                freed_bytes += path.stat().st_size
+                                path.unlink(missing_ok=True)
+                                removed_files += 1
+                            except OSError:
+                                pass
+                        if not rec.get("expired") or rec.get("stored_filename"):
+                            rec["expired"] = True
+                            rec["stored_filename"] = ""
+                            changed = True
+                    elif path is None or not path.is_file():
+                        if not rec.get("expired"):
+                            rec["expired"] = True
+                            changed = True
+                    else:
+                        if stored:
+                            referenced_files.add(stored)
+
+            if changed:
+                try:
+                    self._persist_locked()
+                except Exception as exc:
+                    logger.warning("同步失效原包索引失败: %s", exc)
+
+        # 同时清理 archives 目录中已超过保留期且无索引引用的孤儿原包文件
+        archives_root = app_config.archives_dir()
+        if archives_root.is_dir():
+            for item in archives_root.iterdir():
+                if not item.is_file() or item.name.startswith("."):
+                    continue
+                if item.name in referenced_files and not force_all:
+                    continue
+                try:
+                    mtime = datetime.fromtimestamp(item.stat().st_mtime, tz=timezone.utc)
+                    if force_all or mtime < cutoff:
+                        freed_bytes += item.stat().st_size
+                        item.unlink(missing_ok=True)
+                        removed_files += 1
+                except OSError:
+                    pass
+
+        return {
+            "ok": True,
+            "removed_files": removed_files,
+            "freed_bytes": freed_bytes,
+            "freed_size_text": format_file_size(freed_bytes),
+            "retention_days": days,
+        }
+
+    def verify_archives_for_send(
+        self,
+        *,
+        local_task_id: str,
+        archive_ids: list[str] | None = None,
+        notice_id: str = "",
+        lot_code: str = "",
+        package_name: str = "",
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """根据 local_task_id 与可选 archive_ids 从本机索引实核原包存在且 SHA-256 一致。
+
+        规则：
+        - 绝不接受网页传入的绝对文件路径；
+        - 若未传 archive_ids，则默认返回该任务下全部就绪原包（由送标引擎合并传入同 1 个写标项目后统一触发 1 次解析）；
+        - 校验 notice_id / lot_code 匹配（传值时），不符报 409 SELECTION_MISMATCH；
+        - 历史未留原包或原包已删/过期报 404 FILE_NOT_FOUND；
+        - 任务未完成或 SHA-256 损坏报 409 FILE_NOT_READY。
+        """
+        tid = str(local_task_id or "").strip()
+        if not tid:
+            raise ArchiveValidationError(404, "FILE_NOT_FOUND", "缺少本地任务标识，请先下载招标文件原包")
+
+        with self._lock:
+            raw_task = self._get_raw_task_locked(tid)
+            if raw_task is None:
+                raise ArchiveValidationError(404, "FILE_NOT_FOUND", "未找到对应的本机下载任务，请重新下载或手动选择原包")
+            task_snap = json.loads(json.dumps(raw_task, ensure_ascii=False))
+
+        if task_snap.get("status") in ("pending", "running"):
+            raise ArchiveValidationError(409, "FILE_NOT_READY", "招标文件仍在下载解压中，请稍候完成后再试")
+        if task_snap.get("status") != "completed":
+            raise ArchiveValidationError(409, "FILE_NOT_READY", "该下载任务未完成，请重新下载后再送标")
+
+        # 交叉校验公告 ID / 分标编号
+        req_nid = str(notice_id or "").strip()
+        task_nid = "" if task_snap.get("notice_id") is None else str(task_snap.get("notice_id")).strip()
+        if req_nid and task_nid and req_nid != task_nid:
+            raise ArchiveValidationError(409, "SELECTION_MISMATCH", "所选任务与当前公告不匹配，请刷新后重试")
+
+        req_lot = str(lot_code or "").strip()
+        task_lot = str(task_snap.get("lot_code") or "").strip()
+        if req_lot and task_lot and req_lot != task_lot:
+            raise ArchiveValidationError(409, "SELECTION_MISMATCH", "所选任务与当前分标不匹配，请刷新后重试")
+
+        records = task_snap.get("_archive_records")
+        if not isinstance(records, list) or not records:
+            raise ArchiveValidationError(
+                404,
+                "FILE_NOT_FOUND",
+                "未保留该记录的原始压缩包，请重新下载或手动选择本地原包",
+            )
+
+        wanted_ids = [str(x).strip() for x in (archive_ids or []) if str(x).strip()]
+        if wanted_ids:
+            by_id = {str(r.get("archive_id")): r for r in records if isinstance(r, dict)}
+            selected_records = []
+            for aid in wanted_ids:
+                rec = by_id.get(aid)
+                if rec is None:
+                    raise ArchiveValidationError(409, "SELECTION_MISMATCH", "指定的原包编号不属于当前任务")
+                selected_records.append(rec)
+        else:
+            selected_records = [r for r in records if isinstance(r, dict)]
+
+        verified: list[dict[str, Any]] = []
+        for rec in selected_records:
+            if rec.get("expired"):
+                raise ArchiveValidationError(
+                    404,
+                    "FILE_NOT_FOUND",
+                    "原始压缩包已过期清理，请重新下载或手动选择本地原包",
+                )
+            path = _resolve_archive_path(rec)
+            if path is None or not path.is_file():
+                raise ArchiveValidationError(
+                    404,
+                    "FILE_NOT_FOUND",
+                    "原始压缩包文件已不存在，请重新下载或手动选择本地原包",
+                )
+            expected_sha = str(rec.get("sha256") or "").strip().lower()
+            actual_sha, actual_size = compute_file_sha256(path)
+            if actual_size <= 0 or (expected_sha and actual_sha != expected_sha):
+                raise ArchiveValidationError(
+                    409,
+                    "FILE_NOT_READY",
+                    "原始压缩包完整性校验未通过，请重新下载原包",
+                )
+            arc_pkg = (
+                str(rec.get("package_name") or task_snap.get("package_name") or package_name or "")
+                if len(selected_records) == 1
+                else str(rec.get("package_name") or "")
+            )
+            verified.append({
+                "archive_id": str(rec.get("archive_id") or ""),
+                "archive_name": str(rec.get("archive_name") or path.name),
+                "path": path,
+                "size": actual_size,
+                "sha256": actual_sha,
+                "notice_id": str(rec.get("notice_id") or task_nid),
+                "lot_code": str(rec.get("lot_code") or task_lot),
+                "package_name": arc_pkg,
+            })
+
+        if not verified:
+            raise ArchiveValidationError(
+                404,
+                "FILE_NOT_FOUND",
+                "未找到可发送的原始压缩包，请重新下载或手动选择本地原包",
+            )
+        return project_task_for_api(task_snap), verified
+
     def enqueue_task(self, payload: dict[str, Any]) -> dict[str, Any]:
         project_code = str(payload.get("project_code") or "").strip()
         notice_title = str(payload.get("notice_title") or payload.get("project_name") or "").strip()
@@ -250,7 +650,7 @@ class LocalDownloadManager:
             raise ValueError("缺少必填参数 project_code（项目编号）")
 
         cfg = self._config_loader()
-        download_dir = app_config.resolve_effective_download_dir(cfg.get("download_dir", ""))
+        download_dir = str(app_config.check_folder(app_config.configured_download_dir(cfg), create=True, write=True))
 
         task_id = f"local_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
         packages = payload.get("packages") if isinstance(payload.get("packages"), list) else []
@@ -262,7 +662,7 @@ class LocalDownloadManager:
             "lot_code": str(payload.get("lot_code") or "").strip(),
             "lot_name": str(payload.get("lot_name") or payload.get("subbid_name") or "").strip(),
             "package_name": str(payload.get("package_name") or "").strip(),
-            "packages": [str(p) for p in packages if p],
+            "packages": [str(p or "").strip() for p in packages],
             "expected_package_count": int(payload.get("expected_package_count") or len(packages) or 0),
             "status": "pending",
             "stage": "已加入本机队列，准备启动",
@@ -277,68 +677,92 @@ class LocalDownloadManager:
             "total_size": 0,
             "total_size_text": "0 B",
             "files": [],
+            "_archive_records": [],
         }
 
         with self._lock:
             self._tasks.insert(0, task)
-            self._persist_locked()
-            snap = json.loads(json.dumps(task, ensure_ascii=False))
+            try:
+                self._persist_locked()
+            except OSError:
+                self._tasks.pop(0)
+                raise
+            snap = project_task_for_api(task)
 
         self._queue.put(task_id)
         self._notify(snap)
-        logger.info("本机直推任务已入队: task_id=%s project=%s", task_id, project_code)
+        logger.info("本机直推任务已入队: task_id=%s", task_id)
         return snap
 
-    def extract_local_archive(self, filename: str, raw_bytes: bytes) -> dict[str, Any]:
-        """纯本地解压用户选择的压缩包并落盘至标书保存路径（零后端登录依赖）。"""
+    def extract_local_archive(
+        self,
+        filename: str,
+        raw_bytes: bytes,
+        *,
+        notice_id: Any = None,
+        project_code: str = "LOCAL",
+        notice_title: str = "",
+        lot_code: str = "",
+        lot_name: str = "",
+        package_name: str = "",
+    ) -> dict[str, Any]:
+        """纯本地归档并解压用户选择的压缩包（先原子归档原件，再解压临时副本）。"""
         if not raw_bytes:
             raise ValueError("压缩包内容为空")
 
-        safe_name = Path(str(filename or "本地压缩包.zip")).name.strip() or "本地压缩包.zip"
+        safe_name = str(filename or "本地压缩包.zip").strip()
+        if not app_config.valid_filename(safe_name):
+            raise ValueError("文件名无效，请重新选择压缩包。")
         stem = Path(safe_name).stem or "本地压缩包"
-
         cfg = self._config_loader()
-        base_download_dir = Path(
-            app_config.resolve_effective_download_dir(cfg.get("download_dir", ""))
-        ).resolve()
-        base_download_dir.mkdir(parents=True, exist_ok=True)
-
-        staging_root = app_config.user_data_dir() / "_staging_downloads"
-        staging_root.mkdir(parents=True, exist_ok=True)
+        base_download_dir = app_config.check_folder(app_config.configured_download_dir(cfg), create=True, write=True)
         task_id = f"local_zip_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
-        temp_work_dir = Path(tempfile.mkdtemp(prefix=f"{task_id}_", dir=str(staging_root)))
+        temp_work_dir = _staging_dir(task_id)
 
         try:
             staging_file = temp_work_dir / safe_name
-            staging_file.write_bytes(raw_bytes)
+            try:
+                staging_file.write_bytes(raw_bytes)
+            except OSError as exc:
+                raise app_config.folder_error("staging", exc) from None
 
+            # 先原子归档保存原始压缩包，再拿临时副本解压
+            arc_rec = _archive_single_file_atomically(
+                staging_file,
+                notice_id=notice_id,
+                lot_code=lot_code,
+                package_name=package_name,
+                original_name=safe_name,
+            )
+
+            app_config.check_folder(base_download_dir, write=True)
             output_dir = build_unique_project_folder(
                 base_download_dir,
-                "LOCAL",
-                stem,
-                "",
+                project_code or "LOCAL",
+                notice_title or stem,
+                lot_name or "",
             )
             files, total_bytes = extract_archives_to_folder(
                 [staging_file],
                 output_dir,
-                project_code="LOCAL",
-                notice_title=stem,
-                lot_name="本地导入压缩包",
+                project_code=project_code or "LOCAL",
+                notice_title=notice_title or stem,
+                lot_name=lot_name or "本地导入压缩包",
             )
 
             now = _now_str()
             task = {
                 "task_id": task_id,
-                "notice_id": None,
-                "project_code": "LOCAL",
-                "notice_title": safe_name,
-                "lot_code": "",
-                "lot_name": "本地导入压缩包（递归解压）",
-                "package_name": "",
-                "packages": [],
-                "expected_package_count": 0,
+                "notice_id": notice_id,
+                "project_code": project_code or "LOCAL",
+                "notice_title": notice_title or safe_name,
+                "lot_code": lot_code,
+                "lot_name": lot_name or "本地导入压缩包（递归解压）",
+                "package_name": package_name,
+                "packages": [package_name] if package_name else [],
+                "expected_package_count": 1,
                 "status": "completed",
-                "stage": "已完成本地递归解压",
+                "stage": "已完成本地递归解压（已归档原包）",
                 "message": f"已完成本地递归解压 {len(files)} 份文件（{format_file_size(total_bytes)}）",
                 "error_msg": "",
                 "created_at": now,
@@ -350,14 +774,17 @@ class LocalDownloadManager:
                 "total_size": total_bytes,
                 "total_size_text": format_file_size(total_bytes),
                 "files": files,
+                "_archive_records": [arc_rec],
             }
             with self._lock:
                 self._tasks.insert(0, task)
                 self._persist_locked()
-                snap = json.loads(json.dumps(task, ensure_ascii=False))
+                snap = project_task_for_api(task)
             self._notify(snap)
-            logger.info("本机导入压缩包解压完成: task_id=%s files=%d dir=%s", task_id, len(files), output_dir)
+            logger.info("本机导入压缩包归档并解压完成: task_id=%s files=%d", task_id, len(files))
             return snap
+        except OSError as exc:
+            raise app_config.folder_error("write", exc) from None
         finally:
             shutil.rmtree(temp_work_dir, ignore_errors=True)
 
@@ -367,7 +794,7 @@ class LocalDownloadManager:
                 if t.get("task_id") == task_id:
                     t.update(updates)
                     self._persist_locked()
-                    snap = json.loads(json.dumps(t, ensure_ascii=False))
+                    snap = project_task_for_api(t)
                     break
             else:
                 return None
@@ -385,26 +812,35 @@ class LocalDownloadManager:
             try:
                 self._run_single_task(task_id)
             except Exception as e:
-                logger.exception("本机任务执行未捕获异常 task_id=%s: %s", task_id, e)
+                if isinstance(e, app_config.FolderError):
+                    error = str(e)
+                elif isinstance(e, OSError):
+                    error = str(app_config.folder_error("write", e))
+                else:
+                    logger.warning("本机任务执行失败 type=%s", type(e).__name__)
+                    error = "下载或解压失败，请检查压缩包和本机环境后重试。"
                 self._update_task(
                     task_id,
                     status="failed",
                     stage="执行失败",
-                    error_msg=str(e),
-                    message=f"下载或解压异常：{e}",
+                    error_msg=error,
+                    message=error,
                     completed_at=_now_str(),
                 )
             finally:
                 self._queue.task_done()
 
     def _run_single_task(self, task_id: str) -> None:
-        task = self.get_task(task_id)
-        if not task:
-            return
+        with self._lock:
+            raw_task = self._get_raw_task_locked(task_id)
+            if not raw_task:
+                return
+            task = json.loads(json.dumps(raw_task, ensure_ascii=False))
 
         cfg = self._config_loader()
-        base_download_dir = Path(app_config.resolve_effective_download_dir(cfg.get("download_dir", ""))).resolve()
-        base_download_dir.mkdir(parents=True, exist_ok=True)
+        if Path(app_config.configured_download_dir(cfg)) != Path(task["download_dir"]):
+            raise app_config.FolderError("CHANGED", "保存目录已更改，请确认助手设置后重试。")
+        base_download_dir = app_config.check_folder(task["download_dir"], write=True)
 
         self._update_task(
             task_id,
@@ -415,18 +851,20 @@ class LocalDownloadManager:
             download_dir=str(base_download_dir),
         )
 
-        # 隔离临时工作目录拉取国网压缩包，避免污染用户最终目录
-        staging_root = app_config.user_data_dir() / "_staging_downloads"
-        staging_root.mkdir(parents=True, exist_ok=True)
-        temp_work_dir = Path(tempfile.mkdtemp(prefix=f"{task_id}_", dir=str(staging_root)))
+        temp_work_dir = _staging_dir(task_id)
 
         try:
             def _stage_cb(text: str) -> None:
                 self._update_task(task_id, stage=text, message=text)
 
-            result = self._downloader(cfg, task, temp_work_dir, _stage_cb)
+            try:
+                result = self._downloader(cfg, task, temp_work_dir, _stage_cb)
+            except OSError as exc:
+                raise app_config.folder_error("staging", exc) from None
             downloaded_count = int(result.get("downloaded_package_count") or 0)
             result_msg = str(result.get("message") or "").strip()
+            if "Traceback" in result_msg or "[WinError" in result_msg or "[Errno" in result_msg:
+                result_msg = "下载器访问临时文件失败，请检查本机目录权限和空间后重试。"
             artifacts = _collect_downloaded_artifacts(result, temp_work_dir)
 
             if not result.get("success") and not artifacts:
@@ -453,12 +891,41 @@ class LocalDownloadManager:
                 )
                 return
 
+            # 1) 关键修复：先将每个原始下载包原子归档到助手专属目录并计算 SHA-256
+            self._update_task(
+                task_id,
+                stage="正在归档原始压缩包并计算校验和",
+                message="正在安全留存原始招标压缩包（保留 30 天）",
+            )
+            archive_records: list[dict[str, Any]] = []
+            task_packages = task.get("packages") if isinstance(task.get("packages"), list) else []
+            for idx, art in enumerate(artifacts):
+                if len(task_packages) == len(artifacts):
+                    pkg_name = str(task_packages[idx] or "").strip()
+                elif len(artifacts) == 1:
+                    pkg_name = str(task.get("package_name") or "").strip()
+                elif idx < len(task_packages):
+                    pkg_name = str(task_packages[idx] or "").strip()
+                else:
+                    pkg_name = ""
+                rec = _archive_single_file_atomically(
+                    art,
+                    notice_id=task.get("notice_id"),
+                    lot_code=str(task.get("lot_code") or ""),
+                    package_name=pkg_name,
+                    original_name=art.name,
+                )
+                archive_records.append(rec)
+
+            # 2) 再拿临时副本（temp_work_dir 中的文件）解压到用户目录；清理临时目录绝不影响归档原包
             self._update_task(
                 task_id,
                 stage="正在本地递归解压并生成文件清单",
-                message="压缩包拉取成功，正在自动解压到目标目录",
+                message="原包已归档留存，正在自动解压到目标目录",
+                _archive_records=archive_records,
             )
 
+            app_config.check_folder(base_download_dir, write=True)
             output_dir = build_unique_project_folder(
                 base_download_dir,
                 task["project_code"],
@@ -490,8 +957,9 @@ class LocalDownloadManager:
                 total_size=total_bytes,
                 total_size_text=format_file_size(total_bytes),
                 files=files,
+                _archive_records=archive_records,
             )
-            logger.info("本机任务完成: task_id=%s files=%d dir=%s", task_id, len(files), output_dir)
+            logger.info("本机任务完成: task_id=%s archives=%d files=%d", task_id, len(archive_records), len(files))
         finally:
             shutil.rmtree(temp_work_dir, ignore_errors=True)
 
@@ -502,43 +970,18 @@ class LocalDownloadManager:
         open_root: bool = False,
     ) -> Path:
         """严格白名单校验可打开的本地目录，禁止任意路径穿越。"""
-        cfg = self._config_loader()
-        root_dir = Path(app_config.resolve_effective_download_dir(cfg.get("download_dir", ""))).resolve()
-
         if open_root:
-            root_dir.mkdir(parents=True, exist_ok=True)
-            return root_dir
+            cfg = self._config_loader()
+            return app_config.check_folder(app_config.configured_download_dir(cfg), create=True)
 
-        tid = str(task_id or "").strip()
-        if not tid:
-            raise ValueError("必须指定 task_id 或 open_root=true")
-
-        task = self.get_task(tid)
+        task = self.get_task(str(task_id or "").strip())
         if not task:
-            raise FileNotFoundError(f"未找到指定任务: {tid}")
-
-        raw_out = str(task.get("output_dir") or "").strip()
-        if not raw_out:
-            raise FileNotFoundError("该任务尚未生成本地解压目录")
-
-        target = Path(raw_out).resolve()
-        if not target.is_dir():
-            raise FileNotFoundError(f"本地目录不存在或已被移动: {target}")
-
-        # 校验目标目录属于当前 download_dir 或该任务记录的合法 download_dir 之下
-        allowed_roots = [root_dir]
-        recorded_root = str(task.get("download_dir") or "").strip()
-        if recorded_root:
-            try:
-                allowed_roots.append(Path(recorded_root).resolve())
-            except Exception:
-                pass
-
-        for allowed in allowed_roots:
-            try:
-                target.relative_to(allowed)
-                return target
-            except ValueError:
-                continue
-
-        raise PermissionError("目标路径不在允许的标书保存目录范围内")
+            raise app_config.FolderError("NO_TASK", "找不到这条本机记录，请刷新下载页后重试。", 404)
+        if task.get("status") != "completed" or not task.get("output_dir"):
+            raise app_config.FolderError("NO_OUTPUT", "项目目录尚未生成，请在解压完成后重试。", 404)
+        recorded = task.get("download_dir") or app_config.configured_download_dir(self._config_loader())
+        root = app_config.absolute_folder(recorded)
+        target = app_config.absolute_folder(task["output_dir"])
+        if target.parent != root:
+            raise app_config.FolderError("OUTSIDE", "项目目录不在原保存目录内，请核对记录后重试。", 403)
+        return app_config.check_folder(target)

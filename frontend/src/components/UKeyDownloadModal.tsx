@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  checkSigningClient,
   createLocalDownloadTask,
-  createOfflineBidbotStatus,
   fetchBidbotStatus,
-  getSavedUKeyDaemonUrl,
+  isNewerVersion,
   LocalBridgeError,
-  probeLocalUKey,
+  type SigningCheck,
 } from '../api/ukey';
 import { ProtoIcon } from './ProtoIcons';
 import type { BidbotBridgeStatus, LocalDownloadTask, PortalConfig } from '../types/api';
@@ -28,6 +28,7 @@ export interface UKeyDownloadTarget {
 interface UKeyDownloadModalProps {
   open: boolean;
   target: UKeyDownloadTarget | null;
+  initialSigning?: Promise<SigningCheck> | null;
   config: PortalConfig | null;
   bidbotStatus: BidbotBridgeStatus;
   onRefreshBidbotStatus?: () => Promise<BidbotBridgeStatus>;
@@ -38,70 +39,39 @@ interface UKeyDownloadModalProps {
 }
 
 const SIGN_DOWNLOAD_URL = 'https://sign.utcsoft.com/utcbpc/service/download.html?q=ecp20';
-const POLL_MS = 2500;
 
+// 严格保留老板原生样式与 2 项布局，同时精准区分 1.0.9 签章与电子钥匙状态：
+// 状态 A（未运行/未安装/启动失败）-> danger 红叉
+// 状态 B（已启动但明确未检测到电子钥匙）-> warning 黄三角「未检测到电子钥匙」
+// 状态 C（证书检测异常 / 通信超时 / 状态未知 / 待助手启动后检测 / 需手动启动 / 版本过旧）-> warning 黄三角，明确与无钥匙/未运行区分
+// 状态 D（优泰已启动且检测到有效证书）-> success 绿勾「已就绪」
 const checks = {
   checking: { icon: 'refresh', label: '检测中…', tone: 'neutral' },
+  starting: { icon: 'refresh', label: '正在启动…', tone: 'neutral' },
   ready: { icon: 'checkCircle', label: '已就绪', tone: 'success' },
   configure: { icon: 'alert', label: '待完成配置', tone: 'warning' },
   missingKey: { icon: 'alert', label: '未检测到电子钥匙', tone: 'warning' },
+  certificateError: { icon: 'alert', label: '证书检测异常', tone: 'warning' },
+  timeout: { icon: 'alert', label: '签章通信超时', tone: 'warning' },
+  unknown: { icon: 'alert', label: '签章检测异常', tone: 'warning' },
+  pending: { icon: 'alert', label: '待助手启动后检测', tone: 'warning' },
+  restricted: { icon: 'alert', label: '需手动启动', tone: 'warning' },
+  unsupported: { icon: 'alert', label: '助手版本过旧', tone: 'warning' },
   offline: { icon: 'close', label: '未检测到运行', tone: 'danger' },
+  notFound: { icon: 'close', label: '未检测到运行', tone: 'danger' },
+  failed: { icon: 'close', label: '启动失败', tone: 'danger' },
 } as const;
 type CheckState = keyof typeof checks;
 
-async function checkSigningClient(): Promise<CheckState> {
-  const result = await probeLocalUKey(getSavedUKeyDaemonUrl());
-  if (!result.daemonReachable) return 'offline';
-  return result.ukeyDetected ? 'ready' : 'missingKey';
+function helperStateOf(s: BidbotBridgeStatus): CheckState {
+  if (!s.reachable || !s.running) return 'offline';
+  return s.configured && s.local_ready ? 'ready' : 'configure';
 }
 
-// 两项独立计时，手动复检和定时复检共用各自的请求锁。
-function usePrecheck<T>(
-  initial: T,
-  probe: () => Promise<T>,
-  isReady: (value: T) => boolean,
-  offline: () => T,
-) {
-  const [value, setValue] = useState(initial);
-  const probeRef = useRef(probe);
-  const pending = useRef(false);
-  const cancelled = useRef(false);
-  const ready = isReady(value);
-
-  useEffect(() => {
-    probeRef.current = probe;
-  }, [probe]);
-
-  useEffect(() => {
-    setValue(initial);
-  }, [initial]);
-
-  useEffect(() => {
-    cancelled.current = false;
-    return () => { cancelled.current = true; };
-  }, []);
-
-  const refresh = useCallback(async () => {
-    if (pending.current || cancelled.current || ready) return;
-    pending.current = true;
-    try {
-      const next = await probeRef.current();
-      if (!cancelled.current) setValue(next);
-    } catch {
-      if (!cancelled.current) setValue(offline());
-    } finally {
-      pending.current = false;
-    }
-  }, [ready, offline]);
-
-  useEffect(() => {
-    if (ready) return;
-    void refresh();
-    const timer = window.setInterval(refresh, POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [ready, refresh]);
-
-  return { value, setValue, ready, refresh };
+function sameHelper(a: BidbotBridgeStatus, b: BidbotBridgeStatus): boolean {
+  return helperStateOf(a) === helperStateOf(b) && a.version === b.version &&
+    a.enterprise_name === b.enterprise_name && a.user_name === b.user_name &&
+    a.credit_code_masked === b.credit_code_masked;
 }
 
 function CheckRow({ name, state, children }: {
@@ -111,7 +81,7 @@ function CheckRow({ name, state, children }: {
 }) {
   const { icon, label, tone } = checks[state];
   return (
-    <div className={`download-check is-${tone}`}>
+    <div className={`download-check is-${tone}`} data-state={state}>
       <div className="download-check-heading">
         <ProtoIcon name={icon} size={17} />
         <strong>{name}</strong>
@@ -122,8 +92,6 @@ function CheckRow({ name, state, children }: {
   );
 }
 
-const signingOffline = (): CheckState => 'offline';
-
 export const UKeyDownloadModal: React.FC<UKeyDownloadModalProps> = (props) => {
   if (!props.open || !props.target) return null;
   return <DownloadPrecheck {...props} target={props.target} />;
@@ -131,6 +99,7 @@ export const UKeyDownloadModal: React.FC<UKeyDownloadModalProps> = (props) => {
 
 function DownloadPrecheck({
   target,
+  initialSigning,
   config,
   bidbotStatus,
   onRefreshBidbotStatus,
@@ -141,20 +110,69 @@ function DownloadPrecheck({
 }: UKeyDownloadModalProps & { target: UKeyDownloadTarget }) {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const helper = usePrecheck(
-    bidbotStatus,
-    onRefreshBidbotStatus ?? fetchBidbotStatus,
-    (status) => status.reachable && status.configured,
-    createOfflineBidbotStatus,
-  );
-  const signing = usePrecheck<CheckState>(
-    'checking', checkSigningClient, (state) => state === 'ready', signingOffline,
-  );
-  const allReady = helper.ready && signing.ready;
-  const helperState = helper.ready ? 'ready' : helper.value.reachable ? 'configure' : 'offline';
-  const version = helper.value.reachable && helper.value.version;
+  const [result, setResult] = useState<SigningCheck | null>(null);
+  const [checking, setChecking] = useState(true);
+  const firstCheck = useRef<Promise<SigningCheck> | null>(initialSigning ?? null);
+  const active = useRef(false);
+  const pending = useRef<Promise<SigningCheck> | null>(null);
+  const sending = useRef(false);
+  const currentHelper = useRef(bidbotStatus);
+  currentHelper.current = bidbotStatus;
+
+  // 同一轮同步检测助手和签章（含电子钥匙），避免把不同时间的结果拼成全绿。
+  // 打开弹窗时仅执行 1 次初始检测（沿用真实点击触发的检查，允许自动拉起优泰）；
+  // 检测完成后稳定停留在结果页，仅在用户人工点击「重新检测」时触发下一次检测。
+  const refresh = useCallback(async () => {
+    if (pending.current || sending.current || !active.current) return;
+    setChecking(true);
+    pending.current = firstCheck.current ?? checkSigningClient(false, onRefreshBidbotStatus ?? fetchBidbotStatus);
+    firstCheck.current = null;
+    try {
+      const next = await pending.current;
+      if (active.current) setResult(next);
+    } catch {
+      if (active.current) {
+        setResult({
+          helper: currentHelper.current,
+          state: 'unknown',
+          message: '暂时无法确认签章服务与电子钥匙状态，请检查优泰客户端后重新检测。',
+        });
+      }
+    } finally {
+      pending.current = null;
+      if (active.current && !sending.current) setChecking(false);
+    }
+  }, [onRefreshBidbotStatus]);
+
+  useEffect(() => {
+    active.current = true;
+    void refresh();
+    return () => {
+      active.current = false;
+    };
+  }, [refresh]);
+
+  const helperState = helperStateOf(bidbotStatus);
+  const version = bidbotStatus.reachable && bidbotStatus.version;
+  const signing = result && sameHelper(result.helper, bidbotStatus) ? result : null;
+
+  const signingState: CheckState =
+    helperState === 'offline'
+      ? 'pending'
+      : checking
+        ? 'checking'
+        : signing
+          ? signing.state
+          : 'unknown';
+
+  const allReady = helperState === 'ready' && signingState === 'ready';
   const project = [target.project_name, target.lot_name, target.package_name].filter(Boolean).join(' · ');
   const installerUrl = config?.latest_client?.download_url;
+  const latestClientVersion = config?.latest_client?.version || '';
+  const offerUpgrade = signingState === 'unknown' && Boolean(version) && isNewerVersion(version as string, '1.0.9') &&
+    Boolean(config?.latest_client?.file_available) &&
+    Boolean(latestClientVersion) &&
+    !isNewerVersion(latestClientVersion, '1.0.9');
 
   useEffect(() => {
     setErrorMsg('');
@@ -174,15 +192,28 @@ function DownloadPrecheck({
 
   const recheck = () => {
     setErrorMsg('');
-    void helper.refresh();
-    void signing.refresh();
+    void refresh();
   };
 
   const handleSubmit = async () => {
-    if (!allReady || submitting) return;
+    if (!allReady || sending.current) return;
+    sending.current = true;
     setErrorMsg('');
     setSubmitting(true);
     try {
+      // 提交前强制即时复核，任何旧绿灯都不能绕过实时校验。
+      setChecking(true);
+      if (pending.current) await pending.current;
+      if (!active.current) return;
+      const fresh = await checkSigningClient(false, onRefreshBidbotStatus ?? fetchBidbotStatus);
+      if (!active.current) return;
+      setResult(fresh);
+      setChecking(false);
+      if (fresh.state !== 'ready' || helperStateOf(fresh.helper) !== 'ready') return;
+      if (!sameHelper(fresh.helper, bidbotStatus) || !sameHelper(fresh.helper, currentHelper.current)) {
+        setErrorMsg('助手状态已变化，请重新确认后再下载。');
+        return;
+      }
       const task = await createLocalDownloadTask({
         notice_id: target.notice_id,
         project_code: target.project_code,
@@ -192,20 +223,57 @@ function DownloadPrecheck({
         package_name: target.package_name || '',
         packages: target.packages || [],
       });
-      onCreated(task);
+      if (active.current) onCreated(task);
     } catch (err) {
+      if (!active.current) return;
+      setResult(null);
       if (err instanceof LocalBridgeError && err.code === 'NOT_CONFIGURED') {
-        helper.setValue({ ...helper.value, configured: false });
         onOpenBidbotSettings();
       } else if (err instanceof LocalBridgeError && err.code === 'OFFLINE') {
-        helper.setValue(createOfflineBidbotStatus());
+        void onRefreshBidbotStatus?.();
       } else {
-        setErrorMsg('提交下载任务失败，请确认本机环境后重试。');
+        setErrorMsg(err instanceof LocalBridgeError ? err.message : '提交下载任务失败，请确认本机环境后重试。');
       }
     } finally {
+      sending.current = false;
+      setChecking(false);
       setSubmitting(false);
     }
   };
+
+  const renderSigningDescription = (): string => {
+    switch (signingState) {
+      case 'offline':
+        return '下载国网招标文件需先安装并启动国网官方「优泰 Office 签章客户端」。';
+      case 'notFound':
+        return signing?.message || '下载国网招标文件需先安装并启动国网官方「优泰 Office 签章客户端」。';
+      case 'failed':
+        return signing?.message || '自动启动国网优泰 Office 签章客户端失败，请手动启动后重新检测。';
+      case 'missingKey':
+        return '客户端服务已启动，尚未读取到国网数字证书，请插入企业电子钥匙后重试。';
+      case 'certificateError':
+        return signing?.message || '客户端服务已启动，但读取数字证书异常（并非未插电子钥匙）。请检查电子钥匙连接，并在优泰客户端中确认证书可读后重试。';
+      case 'timeout':
+        return signing?.message || '等待签章服务响应超时，无法确认电子钥匙状态。请检查优泰客户端响应后重新检测。';
+      case 'pending':
+        return '需先启动弈举投标助手，启动后点击「重新检测」确认优泰签章客户端与电子钥匙状态。';
+      case 'restricted':
+        return signing?.message || '请手动打开国网优泰 Office 签章客户端后重新检测。';
+      case 'unsupported':
+        return signing?.message || '当前助手版本不支持签章检测，请升级投标助手后重新检测。';
+      case 'starting':
+        return signing?.message || '正在启动国网优泰 Office 签章客户端，启动完成后请点击「重新检测」。';
+      default:
+        if (!signing && result) {
+          return '本机助手状态已更新，请点击「重新检测」确认优泰签章客户端与电子钥匙状态。';
+        }
+        return signing?.message || '暂时无法确认签章服务与电子钥匙状态，请检查优泰客户端后重新检测。';
+    }
+  };
+
+  const showSigningDetails = signingState !== 'ready' && signingState !== 'checking';
+  const showSigningDownload = signingState === 'offline' || signingState === 'notFound' || signingState === 'failed' || signingState === 'restricted';
+  const showSigningUpgrade = signingState === 'unsupported' || offerUpgrade;
 
   return (
     <div id="bv261-ukey-modal-overlay" className="bv261-overlay is-open" onClick={onClose}>
@@ -234,7 +302,9 @@ function DownloadPrecheck({
         </div>
         <div className="download-precheck-summary">
           <strong>下载前环境确认（2 项）</strong>
-          <span>{allReady ? '本机两项环境均正常' : '每 2.5 秒自动复检…'}</span>
+          <span role="status">
+            {checking ? '正在检测...' : allReady ? '本机两项环境均正常' : '请手动点击重新检测'}
+          </span>
         </div>
 
         <div className="download-checks">
@@ -254,25 +324,26 @@ function DownloadPrecheck({
                   <button type="button" onClick={installHelper}>下载弈举投标助手安装包</button>
                   <button type="button" onClick={() => {
                     onOpenBidbotSettings();
-                    void helper.refresh();
+                    recheck();
                   }}>启动 / 重新检测</button>
                 </div>
               </>
             )}
           </CheckRow>
-          <CheckRow name="国网优泰 Office 签章客户端" state={signing.value}>
-            {(signing.value === 'offline' || signing.value === 'missingKey') && (
+          <CheckRow name="国网优泰 Office 签章客户端" state={signingState}>
+            {showSigningDetails && (
               <>
-                <p>{signing.value === 'offline'
-                  ? '下载国网招标文件需先安装并启动国网官方「优泰 Office 签章客户端」。'
-                  : '客户端服务已启动，尚未读取到国网数字证书，请插入企业电子钥匙后重试。'}</p>
+                <p>{renderSigningDescription()}</p>
                 <div className="download-check-actions">
-                  {signing.value === 'offline' && (
+                  {showSigningUpgrade && (
+                    <button type="button" onClick={installHelper}>升级投标助手</button>
+                  )}
+                  {showSigningDownload && (
                     <a href={SIGN_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">
                       前往国网优泰下载页 <ProtoIcon name="external" size={13} />
                     </a>
                   )}
-                  <button type="button" onClick={() => void signing.refresh()}>重新检测</button>
+                  <button type="button" onClick={recheck}>重新检测</button>
                 </div>
               </>
             )}
@@ -283,8 +354,8 @@ function DownloadPrecheck({
         <div className="download-precheck-footer">
           <span>{allReady ? '确认后立即自动下载并逐层解压' : '两项均就绪后自动解锁'}</span>
           <div>
-            <button type="button" onClick={allReady ? onClose : recheck}>
-              {allReady ? '取消' : '重新检测'}
+            <button type="button" disabled={!allReady && checking} onClick={allReady ? onClose : recheck}>
+              {allReady ? '取消' : checking ? '检测中…' : '重新检测'}
             </button>
             <button
               type="button"

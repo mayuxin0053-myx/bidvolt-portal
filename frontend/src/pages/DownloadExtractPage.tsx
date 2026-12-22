@@ -2,8 +2,10 @@ import React, { useMemo, useState } from 'react';
 import {
   createLocalDownloadTask,
   isNewerVersion,
+  localFailure,
   openLocalFolder,
 } from '../api/ukey';
+import { syncDownloadRecordsToStorage } from '../api/storage';
 import { ProtoIcon } from '../components/ProtoIcons';
 import type {
   BidbotBridgeStatus,
@@ -23,7 +25,7 @@ interface DownloadExtractPageProps {
   onOpenBidbotSettings: () => void;
   onInstallOrConfigureBidbot: () => void;
   onEnsureBidbotConfigured: (onReady: () => void) => void;
-  onOpenHandoff: (payload: WorkbenchHandoffRequest) => void;
+  onOpenBidFromLocalTask: (task: LocalDownloadTask) => void;
   onNavigate: (route: PortalRoute, params?: { noticeId?: number }) => void;
   onNotify: (msg: string, type?: 'success' | 'info' | 'error') => void;
 }
@@ -59,7 +61,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
   onOpenBidbotSettings,
   onInstallOrConfigureBidbot,
   onEnsureBidbotConfigured,
-  onOpenHandoff,
+  onOpenBidFromLocalTask,
   onNavigate,
   onNotify,
 }) => {
@@ -132,7 +134,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
     onEnsureBidbotConfigured(async () => {
       setRetryingId(task.task_id);
       try {
-        await createLocalDownloadTask({
+        const createdTask = await createLocalDownloadTask({
           notice_id: task.notice_id,
           project_code: task.project_code,
           notice_title: task.notice_title,
@@ -140,6 +142,10 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
           lot_name: task.lot_name,
           package_name: task.package_name,
           packages: task.packages,
+        });
+        void syncDownloadRecordsToStorage([createdTask], bidbotStatus, {
+          sourceTrigger: 'retry_local_task',
+          force: true,
         });
         onNotify(`已重新推送本机下载任务：${task.project_code}`, 'success');
         onRefreshTasks();
@@ -322,7 +328,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
                         {task.status === 'running' || task.status === 'pending' ? (
                           <div className="bvp-local-stage-note">当前阶段：{task.stage || task.message}</div>
                         ) : badge.retryable && task.error_msg && task.error_msg !== badge.text ? (
-                          <div className="bvp-local-stage-note is-err">失败原因：{task.error_msg}</div>
+                          <div className="bvp-local-stage-note is-err">失败原因：{localFailure(task.error_msg, '请检查助手设置中的保存路径后重试。')}</div>
                         ) : null}
                       </td>
 
@@ -379,14 +385,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
                           <button
                             type="button"
                             className="bv260-btn bv260-btn--bid"
-                            onClick={() =>
-                              onOpenHandoff({
-                                notice_id: task.notice_id,
-                                lot_code: task.lot_code,
-                                lot_name: task.lot_name,
-                                package_name: task.package_name,
-                              })
-                            }
+                            onClick={() => onOpenBidFromLocalTask(task)}
                           >
                             去投标
                           </button>

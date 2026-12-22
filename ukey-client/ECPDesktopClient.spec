@@ -27,6 +27,8 @@ a = Analysis(
         'carbon_ui',
         'logging_setup',
         'portal_settings_dialog',
+        'signing_precheck',
+        'workbench_bridge',
         'local_extractor',
         'local_tasks',
         'server_client',

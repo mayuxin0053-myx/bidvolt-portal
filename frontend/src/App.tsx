@@ -1,44 +1,57 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError } from './api/client';
-import { fetchPortalConfig, requestWorkbenchHandoff } from './api/portal';
+import { fetchPortalConfig } from './api/portal';
+import { syncDownloadRecordsToStorage } from './api/storage';
 import {
+  checkSigningClient,
+  type SigningCheck,
   createOfflineBidbotStatus,
   fetchBidbotStatus,
+  fetchHelperWorkbenchSession,
   fetchLocalDownloadTasks,
   getSavedWorkbenchUrl,
+  helperGetSendBidJob,
+  helperRequestSsoTicket,
+  helperStartSendBid,
+  helperWorkbenchLogout,
+  LocalBridgeError,
   openBidbotSettings,
   openLocalFolder,
 } from './api/ukey';
 import { BidbotGateModal, type BidbotGateMode } from './components/BidbotGateModal';
 import { FilePreviewModal, type PreviewTarget } from './components/FilePreviewModal';
-import { HandoffModal } from './components/HandoffModal';
+import { HandoffModal, type HandoffModalMode } from './components/HandoffModal';
 import { Navbar } from './components/Navbar';
 import { UKeyDownloadModal, type UKeyDownloadTarget } from './components/UKeyDownloadModal';
 import {
-  buildWorkstationHandoffUrl,
-  getWorkbenchSession,
+  WORKBENCH_WINDOW_NAME,
+  buildWorkbenchDirectPathUrl,
+  buildWorkbenchSsoUrl,
   isPortalSignedOut,
-  signOutPortalSession,
-  isWorkbenchLoggedIn,
-  normalizeWorkbenchUrl,
-  openWorkstationUrl,
-  type Handoff,
+  normalizeWorkbenchOrigin,
+  openWorkbenchTab,
+  releasePendingBlankWorkbenchTab,
+  rememberWorkbenchOrigin,
+  reserveWorkbenchTab,
+  releaseReservedWorkbenchTab,
+  setPortalSignedOut as rememberPortalSignOut,
   type WorkbenchSession,
 } from './lib/workbenchSession';
 import { DownloadExtractPage } from './pages/DownloadExtractPage';
 import { HomePage } from './pages/HomePage';
-import { NoticeDetailPage } from './pages/NoticeDetailPage';
+import { NoticeDetailPage, type NoticeBidPayload } from './pages/NoticeDetailPage';
 import { NoticesPage } from './pages/NoticesPage';
 import { ProductPage } from './pages/ProductPage';
 import { SupportPage } from './pages/SupportPage';
 import { WorkbenchPage } from './pages/WorkbenchPage';
 import type {
   BidbotBridgeStatus,
+  HelperLoginResponse,
   LocalDownloadTask,
   NoticeSummary,
   PortalConfig,
   PortalRoute,
-  WorkbenchHandoffRequest,
+  SendBidJob,
+  SendBidTarget,
 } from './types/api';
 
 function parseHashRoute(): { route: PortalRoute; noticeId: number | null } {
@@ -64,6 +77,62 @@ function parseHashRoute(): { route: PortalRoute; noticeId: number | null } {
   return { route: 'home', noticeId: null };
 }
 
+interface TrackedSendJob {
+  job: SendBidJob;
+  target: SendBidTarget;
+  title: string;
+  sessionUser: string;
+  sessionWorkbenchUrl: string;
+  autoOpenProjectOnSubmit?: boolean;
+}
+
+function getReadyArchives(task: LocalDownloadTask) {
+  return (task.archives || []).filter((a) => a && a.ready && a.archive_id);
+}
+
+function findMatchingLocalTask(
+  tasks: LocalDownloadTask[],
+  query: {
+    local_task_id?: string;
+    notice_id?: number | null;
+    project_code?: string;
+    lot_code?: string;
+    lot_name?: string;
+  },
+): { matchedWithArchive: LocalDownloadTask | null; matchedWithoutArchive: LocalDownloadTask | null } {
+  if (query.local_task_id) {
+    const exact = tasks.find(
+      (t) => t.task_id === query.local_task_id || t.local_task_id === query.local_task_id,
+    );
+    if (exact && exact.status === 'completed') {
+      return getReadyArchives(exact).length > 0
+        ? { matchedWithArchive: exact, matchedWithoutArchive: null }
+        : { matchedWithArchive: null, matchedWithoutArchive: exact };
+    }
+    return { matchedWithArchive: null, matchedWithoutArchive: null };
+  }
+
+  let withoutArchive: LocalDownloadTask | null = null;
+  for (const t of tasks) {
+    if (t.status !== 'completed') continue;
+    const noticeMatch =
+      (query.notice_id != null && t.notice_id != null && Number(t.notice_id) === Number(query.notice_id))
+      || (Boolean(query.project_code) && t.project_code === query.project_code);
+    if (!noticeMatch) continue;
+    const lotMatch =
+      (!query.lot_code && !query.lot_name)
+      || (query.lot_code && t.lot_code === query.lot_code)
+      || (query.lot_name && t.lot_name === query.lot_name)
+      || (!t.lot_code && !t.lot_name);
+    if (!lotMatch) continue;
+    if (getReadyArchives(t).length > 0) {
+      return { matchedWithArchive: t, matchedWithoutArchive: null };
+    }
+    if (!withoutArchive) withoutArchive = t;
+  }
+  return { matchedWithArchive: null, matchedWithoutArchive: withoutArchive };
+}
+
 export const App: React.FC = () => {
   const initial = parseHashRoute();
   const [route, setRoute] = useState<PortalRoute>(initial.route);
@@ -72,25 +141,23 @@ export const App: React.FC = () => {
 
   const [config, setConfig] = useState<PortalConfig | null>(null);
 
-  const [session, setSession] = useState(getWorkbenchSession);
+  // 工作台登录态完全以助手 GET /workbench/session 实时会话为准，绝不读 localStorage 假登录
+  const [wbSession, setWbSession] = useState<WorkbenchSession | null>(null);
+  const wbSessionRef = useRef<WorkbenchSession | null>(null);
+  wbSessionRef.current = wbSession;
+
   const [portalSignedOut, setPortalSignedOut] = useState(isPortalSignedOut);
-  const workbenchUrl = session?.workstationUrl || getSavedWorkbenchUrl(
-    config?.workbench_default_url || import.meta.env.VITE_DEFAULT_WORKBENCH_URL || 'http://127.0.0.1:8000',
-  );
+  const workbenchUrl = wbSession?.workbench_url || getSavedWorkbenchUrl('');
 
-  useEffect(() => {
-    const sync = () => {
-      setSession(getWorkbenchSession());
-      setPortalSignedOut(isPortalSignedOut());
-    };
-    window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
-  }, []);
+  const sessionRevision = useRef(0);
 
-  // 本机 bidbot 桌面端脱敏状态（仅来自 GET http://127.0.0.1:58910/status，全站免登录）
+  // 本机 bidbot 桌面端脱敏状态
   const [bidbotStatus, setBidbotStatus] = useState<BidbotBridgeStatus>(
     createOfflineBidbotStatus,
   );
+  const bidbotStatusRef = useRef<BidbotBridgeStatus>(bidbotStatus);
+  bidbotStatusRef.current = bidbotStatus;
+
   const [gateModal, setGateModal] = useState<{
     open: boolean;
     mode: BidbotGateMode;
@@ -99,18 +166,41 @@ export const App: React.FC = () => {
   const pendingActionRef = useRef<(() => void) | null>(null);
 
   const [localTasks, setLocalTasks] = useState<LocalDownloadTask[]>([]);
+  const localTasksRef = useRef<LocalDownloadTask[]>(localTasks);
+  localTasksRef.current = localTasks;
   const [localDownloadDir, setLocalDownloadDir] = useState<string>('');
   const [loadingTasks, setLoadingTasks] = useState(false);
 
-  // 门户弹窗
+  // 门户弹窗与送标状态
   const [downloadTarget, setDownloadTarget] = useState<UKeyDownloadTarget | null>(null);
-  const [handoff, setHandoff] = useState<Handoff | 'loading' | null>(null);
-  const handoffSequence = useRef(0);
-  const [handoffToast, setHandoffToast] = useState<{ url: string; project: string } | null>(null);
+  const signingCheck = useRef<Promise<SigningCheck> | null>(null);
+  const [handoffModal, setHandoffModal] = useState<{
+    mode: HandoffModalMode;
+    target: SendBidTarget | null;
+    reloginReason?: string;
+  } | null>(null);
+  const [handoffToast, setHandoffToast] = useState<{ url: string; project: string; label?: string } | null>(null);
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'info' | 'error' } | null>(
     null,
   );
+
+  // 静默送标任务跟踪表（按 job_id 独立轮询，支持连续送多个不同标）
+  const [trackedJobs, setTrackedJobs] = useState<Record<string, TrackedSendJob>>({});
+  const trackedJobsRef = useRef<Record<string, TrackedSendJob>>({});
+  trackedJobsRef.current = trackedJobs;
+  // 因 401 暂停、等待同账号同站重登后自动续传的任务集合
+  const paused401TargetsRef = useRef<Array<{
+    target: SendBidTarget;
+    oldUser: string;
+    oldWorkbenchUrl: string;
+  }>>([]);
+  // 首登强制改密期间暂存的待送标目标
+  const pendingAfterPwdChangeRef = useRef<{
+    target: SendBidTarget;
+    username: string;
+    workbenchUrl: string;
+  } | null>(null);
 
   const showToast = useCallback(
     (msg: string, type: 'success' | 'info' | 'error' = 'info') => {
@@ -121,7 +211,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 3500);
+    const t = window.setTimeout(() => setToast(null), 4000);
     return () => window.clearTimeout(t);
   }, [toast]);
 
@@ -150,8 +240,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const onHashChange = () => {
-      handoffSequence.current++;
-      setHandoff(null);
+      releasePendingBlankWorkbenchTab();
       const parsed = parseHashRoute();
       setRoute(parsed.route);
       if (parsed.noticeId) setNoticeId(parsed.noticeId);
@@ -160,45 +249,103 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
+  const refreshWorkbenchSession = useCallback(
+    async (expectedWorkbenchOrigin?: string): Promise<WorkbenchSession | null> => {
+      const rev = sessionRevision.current;
+      const sess = await fetchHelperWorkbenchSession(2000);
+      if (rev !== sessionRevision.current) return wbSessionRef.current;
+      if (sess && sess.authenticated && sess.user?.username) {
+        if (
+          expectedWorkbenchOrigin
+          && normalizeWorkbenchOrigin(sess.workbench_url) !== expectedWorkbenchOrigin
+        ) {
+          // 即使工作站不完全一致，若助手有效也以助手实时会话为准，但仅在匹配时清除退出隐藏标记
+          setWbSession(sess);
+          return sess;
+        }
+        rememberWorkbenchOrigin(sess.workbench_url);
+        rememberPortalSignOut(false);
+        setPortalSignedOut(false);
+        setWbSession(sess);
+        return sess;
+      }
+      setWbSession(null);
+      return null;
+    },
+    [],
+  );
+
+  // 入口读取 ?workbench=<origin>：立即用 history.replaceState 清除 workbench 参数（保留其他参数与锚点），并向助手核验实时会话
+  useEffect(() => {
+    const currentUrl = new URL(window.location.href);
+    const rawWb = currentUrl.searchParams.get('workbench');
+    if (rawWb !== null) {
+      const normalizedOrigin = normalizeWorkbenchOrigin(rawWb);
+      currentUrl.searchParams.delete('workbench');
+      const cleanPath =
+        currentUrl.pathname
+        + (currentUrl.searchParams.toString() ? `?${currentUrl.searchParams.toString()}` : '')
+        + currentUrl.hash;
+      window.history.replaceState(null, '', cleanPath);
+      if (normalizedOrigin) {
+        void refreshWorkbenchSession(normalizedOrigin);
+      } else {
+        void refreshWorkbenchSession();
+      }
+    } else {
+      void refreshWorkbenchSession();
+    }
+  }, [refreshWorkbenchSession]);
+
+  const latestStatus = useRef<Promise<BidbotBridgeStatus> | null>(null);
   const refreshBidbotStatus = useCallback(async (): Promise<BidbotBridgeStatus> => {
-    const st = await fetchBidbotStatus();
+    let req = (latestStatus.current = fetchBidbotStatus());
+    let st = await req;
+    while (req !== latestStatus.current) {
+      req = latestStatus.current;
+      st = await req;
+    }
     setBidbotStatus(st);
     return st;
   }, []);
 
-  // 启动时 + 窗口聚焦/可见时 + 5秒轻轮询同步本机 bidbot 脱敏状态
+  // 启动 + 聚焦 + 可见 + 5 秒轻轮询同步助手状态与工作台实时会话
   useEffect(() => {
     void refreshBidbotStatus();
-    const onFocus = () => {
+    const syncBoth = () => {
       void refreshBidbotStatus();
+      void refreshWorkbenchSession();
     };
     const onVis = () => {
-      if (document.visibilityState === 'visible') {
-        void refreshBidbotStatus();
-      }
+      if (document.visibilityState === 'visible') syncBoth();
     };
-    window.addEventListener('focus', onFocus);
+    window.addEventListener('focus', syncBoth);
     document.addEventListener('visibilitychange', onVis);
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void refreshBidbotStatus();
-      }
+      if (document.visibilityState === 'visible') syncBoth();
     }, 5000);
     return () => {
-      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('focus', syncBoth);
       document.removeEventListener('visibilitychange', onVis);
       window.clearInterval(timer);
     };
-  }, [refreshBidbotStatus]);
+  }, [refreshBidbotStatus, refreshWorkbenchSession]);
 
-  const refreshTasks = useCallback(async () => {
+  const refreshTasks = useCallback(async (opts?: { forceSync?: boolean }) => {
     setLoadingTasks(true);
     try {
       const res = await fetchLocalDownloadTasks();
       if (res.ok) {
-        setLocalTasks(res.tasks || []);
+        const nextTasks = res.tasks || [];
+        setLocalTasks(nextTasks);
         if (res.download_dir) {
           setLocalDownloadDir(res.download_dir);
+        }
+        if (nextTasks.length > 0) {
+          void syncDownloadRecordsToStorage(nextTasks, bidbotStatusRef.current, {
+            sourceTrigger: opts?.forceSync ? 'manual_refresh' : 'sync_task_list',
+            force: Boolean(opts?.forceSync),
+          });
         }
       }
     } catch {
@@ -208,7 +355,6 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // 点击右上角/设置按钮：直接唤起本机 bidbot 精简合一配置窗（未运行则引导下载启动）
   const handleOpenBidbotSettings = useCallback(async () => {
     const res = await openBidbotSettings();
     if (res.ok) {
@@ -225,8 +371,7 @@ export const App: React.FC = () => {
     setGateModal({
       open: true,
       mode: 'not_running',
-      reasonText:
-        '请下载并启动弈举投标助手，启动后将自动打开设置窗口。',
+      reasonText: '请下载并启动弈举投标助手，启动后将自动打开设置窗口。',
     });
   }, [downloadTarget, refreshBidbotStatus, showToast]);
 
@@ -239,12 +384,17 @@ export const App: React.FC = () => {
     }
   }, [showToast]);
 
-  // 点击「下载助手安装包」：只要后端已发布可用安装包，无论本机助手是否在运行都直接触发真实 .exe 下载
   const handleInstallOrConfigureBidbot = useCallback(async () => {
-    const latest = config?.latest_client;
+    const published = await fetchPortalConfig().catch(() => null);
+    if (!published) {
+      showToast('暂时无法查询助手版本，请稍后重试', 'info');
+      return;
+    }
+    setConfig(published);
+    const latest = published.latest_client;
     const installerUrl = latest?.download_url || '';
-    if (latest?.file_available && installerUrl) {
-      const ver = latest.version || '1.0.4';
+    if (latest?.file_available && latest.version && installerUrl) {
+      const ver = latest.version;
       const link = document.createElement('a');
       link.href = installerUrl;
       link.setAttribute('download', `BidCopilot_Setup_${ver}.exe`);
@@ -252,20 +402,12 @@ export const App: React.FC = () => {
       document.body.appendChild(link);
       link.click();
       window.setTimeout(() => link.remove(), 1000);
-      showToast(
-        `正在下载弈举投标助手 v${ver} 安装包，双击安装后将自动启动并弹出配置窗口`,
-        'success',
-      );
+      showToast(`正在下载弈举投标助手 v${ver} 安装包，首次启动时请完成配置`, 'success');
       return;
     }
+    showToast('官网暂未发布可下载的安装包，请联系技术顾问获取最新版「弈举投标助手」安装包', 'info');
+  }, [showToast]);
 
-    showToast(
-      '官网暂未发布可下载的安装包，请联系技术顾问获取最新版「弈举投标助手」安装包',
-      'info',
-    );
-  }, [config, showToast]);
-
-  // 本地任务重试前检查助手配置。
   const ensureBidbotConfigured = useCallback(
     async (onReady: () => void) => {
       const st = await refreshBidbotStatus();
@@ -279,8 +421,7 @@ export const App: React.FC = () => {
         setGateModal({
           open: true,
           mode: 'not_running',
-          reasonText:
-            '请先启动弈举投标助手并完成设置，即可下载和解压招标文件。',
+          reasonText: '请先启动弈举投标助手并完成设置，即可下载和解压招标文件。',
         });
         return;
       }
@@ -288,26 +429,23 @@ export const App: React.FC = () => {
       setGateModal({
         open: true,
         mode: 'not_configured',
-        reasonText:
-          '请在弈举投标助手中完成设置并保存，即可下载和解压招标文件。',
+        reasonText: '请在弈举投标助手中完成设置并保存，即可下载和解压招标文件。',
       });
     },
     [refreshBidbotStatus],
   );
 
-  // 全站公开初始化：仅拉取公开 config，不调用登录态接口
   useEffect(() => {
     void (async () => {
       try {
         const cfg = await fetchPortalConfig();
         setConfig(cfg);
       } catch {
-        // handled on individual views
+        // ignore
       }
     })();
   }, []);
 
-  // 同步本机直推任务列表（免登录）
   const hasActiveLocalTasks = localTasks.some(
     (t) => t.status === 'pending' || t.status === 'running',
   );
@@ -356,6 +494,8 @@ export const App: React.FC = () => {
 
   const openDownloadTargetWithGate = useCallback(
     (target: UKeyDownloadTarget) => {
+      if (signingCheck.current) return;
+      signingCheck.current = checkSigningClient(navigator.userActivation?.isActive === true);
       void refreshBidbotStatus();
       setDownloadTarget(target);
     },
@@ -379,82 +519,471 @@ export const App: React.FC = () => {
     [openDownloadTargetWithGate],
   );
 
-  const closeHandoff = () => {
-    handoffSequence.current++;
-    setHandoff(null);
-  };
-
-  const handleSignOut = () => {
-    signOutPortalSession();
-    setSession(null);
-    setPortalSignedOut(true);
-    closeHandoff();
-    setHandoffToast(null);
-    showToast('已退出登录（本机助手配置已保留）', 'info');
-  };
-
-  const handleSessionChange = (nextSession: WorkbenchSession | null) => {
-    setSession(nextSession);
-    setPortalSignedOut(isPortalSignedOut());
-  };
-
-  const enterWorkbench = (login: WorkbenchSession, project: Handoff) => {
-    const url = buildWorkstationHandoffUrl(login.workstationUrl, project);
-    handleSessionChange(login);
-    closeHandoff();
-    openWorkstationUrl(url);
-    setHandoffToast({ url, project: project.project_name || project.project_code || project.lot_name });
-  };
-
-  const openHandoff = async (payload: WorkbenchHandoffRequest) => {
-    const sequence = ++handoffSequence.current;
-    setHandoffToast(null);
-    if (!isWorkbenchLoggedIn()) setHandoff('loading');
-    try {
-      const response = await requestWorkbenchHandoff({ ...payload, workbench_url: undefined });
-      if (sequence !== handoffSequence.current) return;
-      const project = response.handoff;
-      if (!response.ok || !project?.handoff_url || !normalizeWorkbenchUrl(project.handoff_url)) {
-        throw new Error('交接地址无效');
-      }
-      const login = getWorkbenchSession();
-      if (login) {
-        enterWorkbench(login, project);
+  // ── 打开工作台指定站内路径（优先补票免登，复用 bidvolt_workbench_window 同标签页） ──
+  const openWorkbenchPathWithSso = useCallback(
+    async (targetPath: string, fallbackOrigin?: string) => {
+      const activeSess = wbSessionRef.current;
+      const origin = normalizeWorkbenchOrigin(activeSess?.workbench_url || fallbackOrigin || '');
+      if (!origin) {
+        navigate('workbench');
         return;
       }
-      // 门户未登录时，后端无法感知本机助手完成的解压任务。
-      const ready = localTasks.some((task) =>
-        task.status === 'completed' && project.notice_id && task.notice_id === project.notice_id &&
-        (project.lot_code ? task.lot_code === project.lot_code : task.lot_name === project.lot_name) &&
-        (!project.package_name || task.package_name === project.package_name ||
-          task.packages?.includes(project.package_name)),
-      );
-      setHandoff({ ...project, download_ready: project.download_ready || ready });
-    } catch (error) {
-      if (sequence !== handoffSequence.current) return;
-      setHandoff(null);
-      showToast(error instanceof ApiError ? error.message : '生成投标交接参数失败，请重试', 'error');
-    }
-  };
+      const reserved = reserveWorkbenchTab();
+      try {
+        const ticketRes = await helperRequestSsoTicket();
+        const url = buildWorkbenchSsoUrl(ticketRes.workbench_url || origin, ticketRes.sso_ticket, targetPath);
+        const ok = openWorkbenchTab(url, reserved);
+        if (!ok) {
+          setHandoffToast({ url, project: '点击直达弈举投标工作台' });
+        }
+      } catch (err) {
+        if (err instanceof LocalBridgeError && err.status === 401) {
+          releaseReservedWorkbenchTab(reserved);
+          setWbSession(null);
+          showToast('工作台会话已失效，请重新登录', 'info');
+          navigate('workbench');
+          return;
+        }
+        const directUrl = buildWorkbenchDirectPathUrl(origin, targetPath);
+        const ok = openWorkbenchTab(directUrl, reserved);
+        if (!ok) {
+          setHandoffToast({ url: directUrl, project: '点击直达弈举投标工作台' });
+        }
+      }
+    },
+    [navigate, showToast],
+  );
 
-  const openHandoffFromSummary = (n: NoticeSummary) => {
-    void openHandoff({
-      notice_id: n.notice_id,
-      lot_id: n.first_lot?.id ?? null,
-      lot_code: n.first_lot?.lot_code || '',
-      lot_name: n.first_lot?.lot_name || '',
-    });
-  };
+  const handleOpenWorkbenchNav = useCallback(() => {
+    const active = wbSessionRef.current;
+    if (active?.authenticated && active.user?.username && active.workbench_url) {
+      void openWorkbenchPathWithSso('/home', active.workbench_url);
+      return;
+    }
+    navigate('workbench');
+  }, [navigate, openWorkbenchPathWithSso]);
+
+  const handleSignOut = useCallback(async () => {
+    sessionRevision.current++;
+    await helperWorkbenchLogout();
+    rememberPortalSignOut(true);
+    setWbSession(null);
+    setPortalSignedOut(true);
+    setHandoffModal(null);
+    setHandoffToast(null);
+    paused401TargetsRef.current = [];
+    pendingAfterPwdChangeRef.current = null;
+    showToast('已退出登录（本机助手配置已保留）', 'info');
+  }, [showToast]);
+
+  const restoreAssistant = useCallback(async () => {
+    const revision = sessionRevision.current;
+    const st = await refreshBidbotStatus();
+    if (revision !== sessionRevision.current) return;
+    if (!st.reachable || !st.running || !st.configured || !st.local_ready) {
+      showToast('本机助手尚未就绪，请稍后重试', 'info');
+      return;
+    }
+    rememberPortalSignOut(false);
+    setPortalSignedOut(false);
+  }, [refreshBidbotStatus, showToast]);
+
+  // ── 发起一次静默送标任务并纳入进度跟踪（一击一项目，同分标多原包合并传进这 1 个写标项目） ──
+  const dispatchSilentSendBid = useCallback(
+    async (
+      target: SendBidTarget,
+      activeSess: WorkbenchSession,
+      options?: { autoOpenProjectOnSubmit?: boolean },
+    ) => {
+      try {
+        const started = await helperStartSendBid({
+          notice_id: target.notice_id != null ? String(target.notice_id) : '',
+          lot_code: target.lot_code || '',
+          lot_name: target.lot_name || '',
+          notice_title: target.notice_title || '',
+          project_code: target.project_code || '',
+          package_name: target.package_name || '',
+          local_task_id: target.local_task_id,
+          archive_ids: target.archive_ids,
+        });
+        const title = target.notice_title || target.lot_name || target.project_code || '当前标书项目';
+        let initialJob: SendBidJob = {
+          job_id: started.job_id,
+          status: (started.status as SendBidJob['status']) || 'queued',
+          progress: started.status === 'submitted' ? 100 : 0,
+          project_id: null,
+          project_name: title,
+          project_url: null,
+          run_id: null,
+          parse_status: 'pending',
+          project_count: 1,
+          completed_count: started.status === 'submitted' ? 1 : 0,
+          archive_count: target.archive_ids.length,
+          uploaded_count: started.status === 'submitted' ? target.archive_ids.length : 0,
+          archives: [],
+          error: null,
+          workbench_url: activeSess.workbench_url,
+        };
+        if (started.status === 'submitted') {
+          try {
+            initialJob = await helperGetSendBidJob(started.job_id);
+          } catch {
+            // keep initial fallback
+          }
+        }
+        const shouldAutoOpenNow = Boolean(
+          options?.autoOpenProjectOnSubmit && initialJob.status === 'submitted' && initialJob.project_id,
+        );
+        setTrackedJobs((prev) => ({
+          ...prev,
+          [started.job_id]: {
+            job: initialJob,
+            target,
+            title,
+            sessionUser: activeSess.user?.username || '',
+            sessionWorkbenchUrl: activeSess.workbench_url,
+            autoOpenProjectOnSubmit: shouldAutoOpenNow ? false : Boolean(options?.autoOpenProjectOnSubmit),
+          },
+        }));
+        if (shouldAutoOpenNow && initialJob.project_id) {
+          const targetPath = initialJob.project_url || `/projects/${initialJob.project_id}/tender`;
+          void openWorkbenchPathWithSso(targetPath, initialJob.workbench_url || activeSess.workbench_url);
+        }
+      } catch (err) {
+        if (err instanceof LocalBridgeError) {
+          if (err.status === 401 || err.code === 'SESSION_REVOKED') {
+            setWbSession(null);
+            paused401TargetsRef.current.push({
+              target,
+              oldUser: activeSess.user?.username || '',
+              oldWorkbenchUrl: activeSess.workbench_url,
+            });
+            setHandoffModal({
+              mode: 'relogin_resume',
+              target,
+              reloginReason: '工作台会话已失效，请重新登录以继续送标',
+            });
+            return;
+          }
+          if (err.code === 'PASSWORD_CHANGE_REQUIRED') {
+            pendingAfterPwdChangeRef.current = {
+              target,
+              username: activeSess.user?.username || '',
+              workbenchUrl: activeSess.workbench_url,
+            };
+            showToast('首次登录需先在工作台修改初始密码，改密完成后将自动继续送标', 'info');
+            void openWorkbenchPathWithSso('/write-list', activeSess.workbench_url);
+            return;
+          }
+          showToast(err.message, 'error');
+          return;
+        }
+        showToast('静默送标启动失败，请确认本机助手运行正常', 'error');
+      }
+    },
+    [openWorkbenchPathWithSso, showToast],
+  );
+
+  // 首登改密完成后，助手静默同步会话且 must_change_password 变为 false 时，自动恢复暂停的送标任务
+  useEffect(() => {
+    const pending = pendingAfterPwdChangeRef.current;
+    if (!pending) return;
+    if (
+      wbSession?.authenticated
+      && !wbSession.must_change_password
+      && wbSession.user?.username === pending.username
+      && normalizeWorkbenchOrigin(wbSession.workbench_url) === normalizeWorkbenchOrigin(pending.workbenchUrl)
+    ) {
+      pendingAfterPwdChangeRef.current = null;
+      void dispatchSilentSendBid(pending.target, wbSession);
+    }
+  }, [wbSession, dispatchSilentSendBid]);
+
+  // 每 1.5 秒独立轮询所有在途送标任务，终态停止
+  const activeSendJobIds = Object.values(trackedJobs)
+    .filter((item) => item.job.status === 'queued' || item.job.status === 'creating' || item.job.status === 'uploading')
+    .map((item) => item.job.job_id);
+
+  useEffect(() => {
+    if (activeSendJobIds.length === 0) return;
+    const pollOnce = async () => {
+      for (const jid of activeSendJobIds) {
+        try {
+          const latest = await helperGetSendBidJob(jid);
+          const entry = trackedJobsRef.current[jid];
+          if (!entry) continue;
+          const shouldAutoOpen = Boolean(
+            entry.autoOpenProjectOnSubmit && latest.status === 'submitted' && latest.project_id,
+          );
+          setTrackedJobs((prev) => {
+            const cur = prev[jid];
+            if (!cur) return prev;
+            return {
+              ...prev,
+              [jid]: {
+                ...cur,
+                job: latest,
+                autoOpenProjectOnSubmit: shouldAutoOpen ? false : cur.autoOpenProjectOnSubmit,
+              },
+            };
+          });
+          if (shouldAutoOpen && latest.project_id) {
+            const targetPath = latest.project_url || `/projects/${latest.project_id}/tender`;
+            void openWorkbenchPathWithSso(targetPath, latest.workbench_url || entry.sessionWorkbenchUrl);
+          }
+          if (latest.status === 'failed' && latest.error?.http_status === 401) {
+            setWbSession(null);
+            const alreadyPaused = paused401TargetsRef.current.some(
+              (p) => p.target.local_task_id === entry.target.local_task_id,
+            );
+            if (!alreadyPaused) {
+              paused401TargetsRef.current.push({
+                target: entry.target,
+                oldUser: entry.sessionUser,
+                oldWorkbenchUrl: entry.sessionWorkbenchUrl,
+              });
+            }
+            setHandoffModal((cur) => cur ?? {
+              mode: 'relogin_resume',
+              target: entry.target,
+              reloginReason: '上传过程中会话已失效，请重新登录以续传未完成分片',
+            });
+          } else if (latest.status === 'failed' && latest.error?.code === 'PASSWORD_CHANGE_REQUIRED') {
+            pendingAfterPwdChangeRef.current = {
+              target: entry.target,
+              username: entry.sessionUser,
+              workbenchUrl: entry.sessionWorkbenchUrl,
+            };
+            showToast('首次登录需先在工作台修改初始密码，改密完成后将自动续传剩余标书原包', 'info');
+            void openWorkbenchPathWithSso('/write-list', entry.sessionWorkbenchUrl);
+          }
+        } catch {
+          // transient poll failure, retry next tick
+        }
+      }
+    };
+    const timer = window.setInterval(() => {
+      void pollOnce();
+    }, 1500);
+    void pollOnce();
+    return () => window.clearInterval(timer);
+  }, [activeSendJobIds.join(',')]);
+
+  // ── 统一「去投标」入口：先查原包就绪度 → 缺包弹 2 项下载确认；就绪则未登录弹双字段框 / 已登录留页静默送标 ──
+  const triggerBidFlow = useCallback(
+    async (params: {
+      notice_id?: number | null;
+      project_code?: string;
+      notice_title?: string;
+      notice_type_name?: string;
+      ended?: boolean;
+      lot_id?: number | null;
+      lot_code?: string;
+      lot_name?: string;
+      package_name?: string;
+      local_task_id?: string;
+    }) => {
+      const taskListRes = await fetchLocalDownloadTasks(2500);
+      const freshTasks = taskListRes.ok ? (taskListRes.tasks || []) : localTasksRef.current;
+      if (taskListRes.ok) {
+        setLocalTasks(freshTasks);
+      }
+
+      const { matchedWithArchive, matchedWithoutArchive } = findMatchingLocalTask(freshTasks, {
+        local_task_id: params.local_task_id,
+        notice_id: params.notice_id,
+        project_code: params.project_code,
+        lot_code: params.lot_code,
+        lot_name: params.lot_name,
+      });
+
+      if (!matchedWithArchive) {
+        if (matchedWithoutArchive) {
+          showToast('该历史记录未保留原始压缩包，请重新下载原包或手动选择本地压缩包', 'info');
+        }
+        if (params.notice_id && params.project_code) {
+          openDownloadTargetWithGate({
+            notice_id: params.notice_id,
+            project_code: params.project_code,
+            project_name: params.notice_title || params.project_code,
+            notice_type_name: params.notice_type_name,
+            ended: params.ended,
+            lot_id: params.lot_id ?? null,
+            lot_code: params.lot_code || '',
+            lot_name: params.lot_name || '',
+            package_name: params.package_name || '',
+            batch_all_lots: !params.lot_code && !params.lot_name,
+          });
+        } else {
+          showToast('未找到可发送的原始招标压缩包，请先前往国网标讯大厅重新下载原包', 'info');
+        }
+        return;
+      }
+
+      // 官网不弹选包框：一击一项目，同分标多原包全部静默传进同 1 个写标项目后统一触发 1 次解析
+      const readyArchives = getReadyArchives(matchedWithArchive);
+      const sendTarget: SendBidTarget = {
+        notice_id: params.notice_id ?? matchedWithArchive.notice_id,
+        project_code: params.project_code || matchedWithArchive.project_code,
+        notice_title: params.notice_title || matchedWithArchive.notice_title,
+        lot_id: params.lot_id ?? null,
+        lot_code: params.lot_code || matchedWithArchive.lot_code,
+        lot_name: params.lot_name || matchedWithArchive.lot_name,
+        package_name: params.package_name || matchedWithArchive.package_name,
+        local_task_id: matchedWithArchive.local_task_id || matchedWithArchive.task_id,
+        archive_ids: readyArchives.map((a) => a.archive_id),
+        archive_names: readyArchives.map((a) => a.archive_name),
+      };
+
+      const activeSess = await refreshWorkbenchSession();
+      if (!activeSess || !activeSess.authenticated || !activeSess.user?.username) {
+        // 未登录去投标：原地弹双字段登录框（按钮「登录并去投标」）
+        setHandoffModal({ mode: 'login_and_bid', target: sendTarget });
+        return;
+      }
+
+      // 已登录去投标：留在官网不跳页、不自动开标签，后台静默送标！
+      await dispatchSilentSendBid(sendTarget, activeSess);
+    },
+    [dispatchSilentSendBid, openDownloadTargetWithGate, refreshWorkbenchSession, showToast],
+  );
+
+  const openBidFromSummary = useCallback(
+    (n: NoticeSummary) => {
+      void triggerBidFlow({
+        notice_id: n.notice_id,
+        project_code: n.project_code,
+        notice_title: n.project_name,
+        notice_type_name: n.notice_type_name,
+        ended: n.ended,
+        lot_id: n.first_lot?.id ?? null,
+        lot_code: n.first_lot?.lot_code || '',
+        lot_name: n.first_lot?.lot_name || '',
+      });
+    },
+    [triggerBidFlow],
+  );
+
+  const openBidFromDetail = useCallback(
+    (payload: NoticeBidPayload) => {
+      void triggerBidFlow({
+        notice_id: payload.notice_id,
+        project_code: payload.project_code,
+        notice_title: payload.project_name,
+        notice_type_name: payload.notice_type_name,
+        ended: payload.ended,
+        lot_id: payload.lot_id ?? null,
+        lot_code: payload.lot_code || '',
+        lot_name: payload.lot_name || '',
+        package_name: payload.package_name || '',
+      });
+    },
+    [triggerBidFlow],
+  );
+
+  const openBidFromLocalTask = useCallback(
+    (task: LocalDownloadTask) => {
+      void triggerBidFlow({
+        local_task_id: task.local_task_id || task.task_id,
+        notice_id: task.notice_id,
+        project_code: task.project_code,
+        notice_title: task.notice_title,
+        lot_code: task.lot_code,
+        lot_name: task.lot_name,
+        package_name: task.package_name,
+      });
+    },
+    [triggerBidFlow],
+  );
+
+  const handleHelperLoginCommon = useCallback((res: HelperLoginResponse) => {
+    sessionRevision.current++;
+    rememberWorkbenchOrigin(res.workbench_url);
+    rememberPortalSignOut(false);
+    setPortalSignedOut(false);
+    const nextSess: WorkbenchSession = {
+      authenticated: true,
+      workbench_url: res.workbench_url,
+      user: res.user,
+      must_change_password: res.must_change_password,
+      expires_at: res.expires_at,
+    };
+    setWbSession(nextSess);
+    return nextSess;
+  }, []);
+
+  // 弹窗登录成功回调（区分：未登录去投标 vs 401 重登续传）
+  const handleModalLoginSuccess = useCallback(
+    (res: HelperLoginResponse) => {
+      const currentModal = handoffModal;
+      const nextSess = handleHelperLoginCommon(res);
+      setHandoffModal(null);
+
+      if (currentModal?.mode === 'relogin_resume') {
+        // 401 重登续传：留在官网，仅自动恢复同账号同站暂停的任务
+        const paused = paused401TargetsRef.current;
+        paused401TargetsRef.current = [];
+        const newUser = nextSess.user?.username || '';
+        const newOrigin = normalizeWorkbenchOrigin(nextSess.workbench_url);
+        let resumed = 0;
+        for (const item of paused) {
+          if (
+            item.oldUser === newUser
+            && normalizeWorkbenchOrigin(item.oldWorkbenchUrl) === newOrigin
+          ) {
+            resumed++;
+            void dispatchSilentSendBid(item.target, nextSess);
+          }
+        }
+        if (resumed > 0) {
+          showToast(`已重新登录，正在续传 ${resumed} 个未完成的标书原包`, 'success');
+        } else {
+          showToast('已切换工作台账号，请重新点击需要投标的项目', 'info');
+        }
+        return;
+      }
+
+      // 未登录点「去投标」成功：后台送标建 1 个项目传齐全部原包，同时先免登打开工作台并在送标落项后自动跳往 /projects/{project_id}/tender
+      const target = currentModal?.target;
+      if (target) {
+        if (res.must_change_password) {
+          pendingAfterPwdChangeRef.current = {
+            target,
+            username: nextSess.user?.username || '',
+            workbenchUrl: nextSess.workbench_url,
+          };
+          showToast('首次登录需先在工作台修改密码，改密完成后将自动发送标书原包', 'info');
+        } else {
+          void dispatchSilentSendBid(target, nextSess, { autoOpenProjectOnSubmit: true });
+        }
+      }
+      const ssoUrl = res.sso_ticket
+        ? buildWorkbenchSsoUrl(res.workbench_url, res.sso_ticket, '/write-list')
+        : buildWorkbenchDirectPathUrl(res.workbench_url, '/write-list');
+      if (ssoUrl) {
+        openWorkbenchTab(ssoUrl);
+        setHandoffToast({
+          url: ssoUrl,
+          project: target?.notice_title || target?.project_code || '弈举投标工作台',
+        });
+      }
+    },
+    [dispatchSilentSendBid, handleHelperLoginCommon, handoffModal, showToast],
+  );
+
+  const visibleJobs = Object.values(trackedJobs);
 
   return (
     <div className="copilot-portal-shell" data-active-route={route}>
       <Navbar
         currentRoute={route}
         bidbotStatus={bidbotStatus}
-        workbenchSession={session}
+        workbenchSession={wbSession}
         portalSignedOut={portalSignedOut}
-        onSignOut={handleSignOut}
+        onSignOut={() => void handleSignOut()}
+        onRestoreAssistant={() => void restoreAssistant()}
         onNavigate={navigate}
+        onOpenWorkbenchNav={handleOpenWorkbenchNav}
         onOpenBidbotSettings={() => void handleOpenBidbotSettings()}
         onOpenLocalRootFolder={() => void handleOpenLocalRootFolder()}
       />
@@ -467,7 +996,7 @@ export const App: React.FC = () => {
               onOpenBuy={handleOpenBuy}
               onOpenVideo={handleOpenVideo}
               onTriggerDownload={openDownloadFromSummary}
-              onTriggerBid={openHandoffFromSummary}
+              onTriggerBid={openBidFromSummary}
             />
           )}
 
@@ -480,7 +1009,7 @@ export const App: React.FC = () => {
               initialKeyword={noticeKeyword}
               onNavigate={navigate}
               onTriggerDownload={openDownloadFromSummary}
-              onTriggerBid={openHandoffFromSummary}
+              onTriggerBid={openBidFromSummary}
             />
           )}
 
@@ -490,7 +1019,7 @@ export const App: React.FC = () => {
               config={config}
               onNavigate={navigate}
               onOpenDownloadModal={openDownloadTargetWithGate}
-              onOpenHandoffModal={openHandoff}
+              onOpenHandoffModal={openBidFromDetail}
               onOpenPreview={(target) => setPreviewTarget(target)}
             />
           )}
@@ -502,11 +1031,11 @@ export const App: React.FC = () => {
               localTasks={localTasks}
               downloadDir={localDownloadDir}
               loading={loadingTasks}
-              onRefreshTasks={() => void refreshTasks()}
+              onRefreshTasks={() => void refreshTasks({ forceSync: true })}
               onOpenBidbotSettings={() => void handleOpenBidbotSettings()}
               onInstallOrConfigureBidbot={() => void handleInstallOrConfigureBidbot()}
               onEnsureBidbotConfigured={(cb) => void ensureBidbotConfigured(cb)}
-              onOpenHandoff={openHandoff}
+              onOpenBidFromLocalTask={openBidFromLocalTask}
               onNavigate={navigate}
               onNotify={showToast}
             />
@@ -526,8 +1055,13 @@ export const App: React.FC = () => {
           {route === 'workbench' && (
             <WorkbenchPage
               workbenchUrl={workbenchUrl}
-              session={session}
-              onSessionChange={handleSessionChange}
+              session={wbSession}
+              onLoginSuccess={(res) => {
+                handleHelperLoginCommon(res);
+              }}
+              onOpenWorkbenchHome={() => void openWorkbenchPathWithSso('/home')}
+              onSignOut={() => void handleSignOut()}
+              onInstallBidbot={() => void handleInstallOrConfigureBidbot()}
             />
           )}
         </div>
@@ -536,16 +1070,33 @@ export const App: React.FC = () => {
       <UKeyDownloadModal
         open={Boolean(downloadTarget)}
         target={downloadTarget}
+        initialSigning={signingCheck.current}
         config={config}
         bidbotStatus={bidbotStatus}
         onRefreshBidbotStatus={refreshBidbotStatus}
         onInstallBidbot={() => void handleInstallOrConfigureBidbot()}
         onOpenBidbotSettings={() => void handleOpenBidbotSettings()}
-        onClose={() => setDownloadTarget(null)}
+        onClose={() => { signingCheck.current = null; setDownloadTarget(null); }}
         onCreated={(task) => {
+          const createdTarget = downloadTarget;
+          signingCheck.current = null;
           setDownloadTarget(null);
+          void syncDownloadRecordsToStorage(
+            [
+              {
+                ...task,
+                lot_id: createdTarget?.lot_id ?? '',
+                batch_all_lots:
+                  typeof createdTarget?.batch_all_lots === 'boolean'
+                    ? createdTarget.batch_all_lots
+                    : null,
+              },
+            ],
+            bidbotStatusRef.current,
+            { sourceTrigger: 'create_local_task', force: true },
+          );
           showToast(
-            `已推送至弈举投标助手（${task.project_code}），下载完成后将自动解压到本地文件夹`,
+            `已推送至弈举投标助手（${task.project_code}），下载完成后将自动归档原包并解压到本地文件夹`,
             'success',
           );
           void refreshTasks();
@@ -558,16 +1109,14 @@ export const App: React.FC = () => {
         mode={gateModal.mode}
         reasonText={gateModal.reasonText}
         config={config}
+        onInstallBidbot={() => void handleInstallOrConfigureBidbot()}
         bidbotStatus={bidbotStatus}
         onPollStatus={refreshBidbotStatus}
         onWakeSettings={() => void openBidbotSettings()}
         onConfiguredReady={(st) => {
           setBidbotStatus(st);
           setGateModal((prev) => ({ ...prev, open: false }));
-          showToast(
-            `弈举投标助手已就绪（${st.enterprise_name || st.user_name}）`,
-            'success',
-          );
+          showToast(`弈举投标助手已就绪（${st.enterprise_name || st.user_name}）`, 'success');
           const pending = pendingActionRef.current;
           pendingActionRef.current = null;
           if (pending) pending();
@@ -578,14 +1127,177 @@ export const App: React.FC = () => {
         }}
       />
 
-      {handoff && (
+      {handoffModal && (
         <HandoffModal
-          handoff={handoff}
+          mode={handoffModal.mode}
+          target={handoffModal.target}
           workbenchUrl={workbenchUrl}
-          onLogin={enterWorkbench}
-          onGoDownloadFirst={(nid) => navigate('notice_detail', { noticeId: nid })}
-          onClose={closeHandoff}
+          reloginReason={handoffModal.reloginReason}
+          onLoginSuccess={handleModalLoginSuccess}
+          onInstallBidbot={() => void handleInstallOrConfigureBidbot()}
+          onClose={() => setHandoffModal(null)}
         />
+      )}
+
+      {/* 后台静默送标轻量进度与「已加入标书撰写列表 · 去查看」轻提示（纯行内样式，零修改原版 CSS） */}
+      {visibleJobs.length > 0 && (
+        <div
+          id="bvp-send-bid-stack"
+          role="status"
+          style={{
+            position: 'fixed',
+            right: 22,
+            bottom: handoffToast ? 112 : 24,
+            zIndex: 1050,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+            width: 340,
+            maxWidth: 'calc(100vw - 32px)',
+          }}
+        >
+          {visibleJobs.map(({ job, title, sessionWorkbenchUrl }) => {
+            const isDone = job.status === 'submitted';
+            const isFailed = job.status === 'failed';
+            const archiveCount = Math.max(
+              1,
+              Number(job.archive_count ?? job.archives?.length ?? 1),
+            );
+            const uploadedCount = Number(job.uploaded_count ?? (isDone ? archiveCount : 0));
+            const isMultiArchive = archiveCount > 1;
+            const displayName = job.project_name || title;
+            const targetPath = job.project_url || (job.project_id ? `/projects/${job.project_id}/tender` : '/write-list');
+            return (
+              <div
+                key={job.job_id}
+                data-send-bid-job={job.job_id}
+                data-send-bid-status={job.status}
+                data-project-count="1"
+                data-archive-count={archiveCount}
+                data-project-id={job.project_id || ''}
+                data-target-path={targetPath}
+                style={{
+                  background: '#FFFFFF',
+                  border: isFailed ? '1px solid #FECACA' : '1px solid #C8DDD8',
+                  borderRadius: 12,
+                  padding: '12px 14px',
+                  boxShadow: '0 8px 24px rgba(15, 45, 40, 0.14)',
+                  fontSize: 13,
+                  color: '#142120',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <strong
+                    title={displayName}
+                    style={{
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      fontSize: 13,
+                      color: isFailed ? '#B91C1C' : '#0B5D4B',
+                    }}
+                  >
+                    {isDone
+                      ? (isMultiArchive ? `✓ 已加入标书撰写列表（含 ${archiveCount} 个包）` : '✓ 已加入标书撰写列表')
+                      : isFailed
+                        ? (job.error?.http_status === 401 ? '会话已失效，请重新登录' : '送标未完成')
+                        : (isMultiArchive
+                          ? `正在后台送标（已传 ${uploadedCount}/${archiveCount} 个包）${job.progress}%`
+                          : `正在后台送标 ${job.progress}%`)}
+                  </strong>
+                  <button
+                    type="button"
+                    aria-label="关闭送标提示"
+                    onClick={() =>
+                      setTrackedJobs((prev) => {
+                        const next = { ...prev };
+                        delete next[job.job_id];
+                        return next;
+                      })
+                    }
+                    style={{
+                      background: 'none',
+                      border: 0,
+                      color: '#7C8D8B',
+                      cursor: 'pointer',
+                      fontSize: 16,
+                      lineHeight: 1,
+                      padding: 0,
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    marginTop: 4,
+                    fontSize: 12,
+                    color: '#4E605E',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                  title={displayName}
+                >
+                  {displayName}
+                </div>
+
+                {!isDone && !isFailed && (
+                  <div
+                    style={{
+                      marginTop: 8,
+                      height: 5,
+                      borderRadius: 999,
+                      background: '#E6F0EE',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${Math.max(8, Math.min(100, job.progress))}%`,
+                        height: '100%',
+                        background: '#0F766E',
+                        transition: 'width 0.3s ease',
+                      }}
+                    />
+                  </div>
+                )}
+
+                {isDone && (
+                  <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span style={{ fontSize: 12, color: '#5B6E72' }}>
+                      {isMultiArchive ? `已加入 1 个写标项目（含 ${archiveCount} 个原包）` : '已加入标书撰写列表'}
+                    </span>
+                    <button
+                      type="button"
+                      data-send-bid-view={job.job_id}
+                      onClick={() => void openWorkbenchPathWithSso(targetPath, job.workbench_url || sessionWorkbenchUrl)}
+                      style={{
+                        background: 'none',
+                        border: 0,
+                        padding: 0,
+                        color: '#0F766E',
+                        fontWeight: 600,
+                        fontSize: 12,
+                        cursor: 'pointer',
+                        textDecoration: 'underline',
+                      }}
+                    >
+                      去查看 →
+                    </button>
+                  </div>
+                )}
+
+                {isFailed && job.error?.message && (
+                  <div style={{ marginTop: 6, fontSize: 12, color: '#B91C1C' }}>
+                    {job.error.message}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       )}
 
       {handoffToast && (
@@ -594,7 +1306,14 @@ export const App: React.FC = () => {
           <div>
             <strong>已为您打开弈举投标工作台</strong>
             <span title={handoffToast.project}>{handoffToast.project}</span>
-            <a href={handoffToast.url} target="_blank" rel="noopener noreferrer">未自动打开？点此直达</a>
+            <a
+              href={handoffToast.url}
+              target={WORKBENCH_WINDOW_NAME}
+              onClick={(event) => {
+                event.preventDefault();
+                openWorkbenchTab(handoffToast.url);
+              }}
+            >未自动打开？点此直达</a>
           </div>
           <button className="bvp-handoff-close" type="button" aria-label="关闭提示"
             onClick={() => setHandoffToast(null)}>×</button>

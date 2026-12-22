@@ -118,6 +118,7 @@ name = "招标公告"
 
     monkeypatch.setenv('BIDVOLT_CONFIG_PATH', str(cfg_file))
     monkeypatch.setenv('BIDVOLT_WORKBENCH_URL', 'http://192.168.10.20:8000')
+    monkeypatch.setenv('PORTAL_PUBLIC_MODE', '0')
 
     # 重新加载 app.config 确保使用隔离路径
     import importlib

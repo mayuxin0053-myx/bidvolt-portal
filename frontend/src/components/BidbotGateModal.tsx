@@ -9,6 +9,7 @@ interface BidbotGateModalProps {
   mode: BidbotGateMode;
   reasonText: string;
   config: PortalConfig | null;
+  onInstallBidbot: () => void;
   bidbotStatus: BidbotBridgeStatus;
   onPollStatus: () => Promise<BidbotBridgeStatus>;
   onWakeSettings: () => void;
@@ -21,6 +22,7 @@ export const BidbotGateModal: React.FC<BidbotGateModalProps> = ({
   mode,
   reasonText,
   config,
+  onInstallBidbot,
   bidbotStatus,
   onPollStatus,
   onWakeSettings,
@@ -52,7 +54,7 @@ export const BidbotGateModal: React.FC<BidbotGateModalProps> = ({
 
   if (!open) return null;
 
-  const version = config?.latest_client?.version || '1.0.4';
+  const version = config?.latest_client?.version;
   const installerUrl = config?.latest_client?.download_url || '';
   const installerAvailable = Boolean(config?.latest_client?.file_available && installerUrl);
   const isWaitingConfig = mode === 'not_configured' || (bidbotStatus.reachable && !bidbotStatus.configured);
@@ -85,7 +87,7 @@ export const BidbotGateModal: React.FC<BidbotGateModalProps> = ({
               <p className="bv261-sub">
                 {isWaitingConfig
                   ? '在配置窗口中确认保存路径并保存设置'
-                  : `弈举投标助手（Windows v${version}）`}
+                  : `弈举投标助手（Windows${version ? ` v${version}` : ''}）`}
               </p>
             </div>
           </div>
@@ -121,7 +123,8 @@ export const BidbotGateModal: React.FC<BidbotGateModalProps> = ({
             {!isWaitingConfig && installerAvailable && (
               <a
                 href={installerUrl}
-                download={`BidCopilot_Setup_${version}.exe`}
+                onClick={(e) => { e.preventDefault(); onInstallBidbot(); }}
+                download={version ? `BidCopilot_Setup_${version}.exe` : ''}
                 className="bv261-mini-btn"
                 style={{ textDecoration: 'none' }}
               >

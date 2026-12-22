@@ -1,34 +1,46 @@
 import React, { useEffect, useRef } from 'react';
 import { WorkbenchLoginForm, WorkbenchLogo } from '../pages/WorkbenchPage';
-import type { Handoff, WorkbenchSession } from '../lib/workbenchSession';
+import type { HelperLoginResponse, SendBidTarget } from '../types/api';
 import '../styles/handoff-modal.css';
 
+export type HandoffModalMode = 'login_and_bid' | 'relogin_resume';
+
 interface HandoffModalProps {
-  handoff: Handoff | 'loading';
+  mode: HandoffModalMode;
+  target: SendBidTarget | null;
   workbenchUrl: string;
-  onLogin: (session: WorkbenchSession, handoff: Handoff) => void;
-  onGoDownloadFirst: (noticeId: number) => void;
+  reloginReason?: string;
+  onLoginSuccess: (res: HelperLoginResponse) => void;
+  onInstallBidbot: () => void;
   onClose: () => void;
 }
 
 export const HandoffModal: React.FC<HandoffModalProps> = ({
-  handoff,
+  mode,
+  target,
   workbenchUrl,
-  onLogin,
-  onGoDownloadFirst,
+  reloginReason,
+  onLoginSuccess,
+  onInstallBidbot,
   onClose,
 }) => {
   const dialog = useRef<HTMLDialogElement>(null);
+
   useEffect(() => {
-    const node = dialog.current!;
-    node.showModal();
+    const node = dialog.current;
+    if (!node) return;
+    if (!node.open) {
+      node.showModal();
+    }
     node.querySelector<HTMLInputElement>('input[name=account]')?.focus();
-    return () => node.close();
+    return () => {
+      if (node.open) node.close();
+    };
   }, []);
 
-  const project = handoff === 'loading' ? null : handoff;
-  const lot = [project?.lot_code, project?.lot_name].filter(Boolean).join(' ');
-  const noticeId = project?.notice_id;
+  const isRelogin = mode === 'relogin_resume';
+  const lot = [target?.lot_code, target?.lot_name].filter(Boolean).join(' ');
+  const archiveCount = target?.archive_ids?.length || 0;
 
   return (
     <dialog
@@ -36,7 +48,10 @@ export const HandoffModal: React.FC<HandoffModalProps> = ({
       className="bvp-handoff bvp-wbl-page"
       aria-labelledby="handoff-heading"
       aria-describedby="handoff-guide"
-      onCancel={onClose}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -44,47 +59,48 @@ export const HandoffModal: React.FC<HandoffModalProps> = ({
       <div className="bvp-handoff-body">
         <div className="bvp-handoff-heading">
           <WorkbenchLogo />
-          <h2 id="handoff-heading">登录弈举投标工作台</h2>
+          <h2 id="handoff-heading">
+            {isRelogin ? '会话已失效，请重新登录' : '登录弈举投标工作台'}
+          </h2>
           <button className="bvp-handoff-close" type="button" aria-label="关闭" onClick={onClose}>×</button>
         </div>
-        <p id="handoff-guide">请先登录企业内网投标工作台，登录成功后将自动携带本项目进入编审</p>
+        <p id="handoff-guide">
+          {isRelogin
+            ? (reloginReason || '工作台登录态已失效，使用同一账号重新登录后将自动续传未完成的标书原包')
+            : '登录成功后，助手将在后台把原始招标包直传工作站，同时免登打开工作台'}
+        </p>
 
-        <section className="bvp-workbench-info" aria-live="polite">
-          {project ? (
-            <>
-              <div className="bvp-handoff-project">
-                <strong>{project.project_name || project.project_code || lot || '当前投标项目'}</strong>
-                <span className="bvp-workbench-badge" data-pending={!project.download_ready || undefined}>
-                  {project.download_ready ? '招标文件已就绪' : '尚未下载招标文件'}
-                </span>
-              </div>
-              <div className="bvp-handoff-meta">
-                {project.project_code && <span>编号：{project.project_code}</span>}
-                {lot && <span>分标：{lot}</span>}
-                {project.package_name && <span>标包：{project.package_name}</span>}
-              </div>
-              {!project.download_ready && noticeId && (
-                <div className="bvp-handoff-download">
-                  可先下载文件，也可直接进入工作台。
-                  <button type="button" onClick={() => {
-                    onClose();
-                    onGoDownloadFirst(noticeId);
-                  }}>先去下载招标文件</button>
-                </div>
-              )}
-            </>
-          ) : '正在核验公告分标与下载解压状态…'}
-        </section>
+        {target && (
+          <section className="bvp-workbench-info" aria-live="polite">
+            <div className="bvp-handoff-project">
+              <strong>{target.notice_title || target.project_code || lot || '当前投标项目'}</strong>
+              <span className="bvp-workbench-badge">
+                {archiveCount > 1 ? `已就绪 ${archiveCount} 个原包（合并送入 1 个写标项目）` : '原始招标包已就绪'}
+              </span>
+            </div>
+            <div className="bvp-handoff-meta">
+              {target.project_code && <span>编号：{target.project_code}</span>}
+              {lot && <span>分标：{lot}</span>}
+              {target.package_name && <span>标包：{target.package_name}</span>}
+            </div>
+          </section>
+        )}
 
-        <WorkbenchLoginForm workbenchUrl={workbenchUrl} onLogin={(session) => {
-          if (project) onLogin(session, project);
-        }}>
-          <div className="bvp-handoff-actions">
-            <button className="bvp-workbench-secondary" type="button" onClick={onClose}>取消</button>
-            <button className="bvp-wbl-submit" type="submit" disabled={!project}>登录并前往工作台</button>
-          </div>
-        </WorkbenchLoginForm>
-        <p className="bvp-handoff-trust">密码仅在企业内网认证，不会上传至公网或写入链接</p>
+        <WorkbenchLoginForm
+          initialWorkbenchUrl={workbenchUrl}
+          submitLabel={isRelogin ? '重新登录并续传' : '登录并去投标'}
+          onInstallBidbot={onInstallBidbot}
+          onLoginSuccess={onLoginSuccess}
+          renderActions={({ submitting, submitLabel, disabled }) => (
+            <div className="bvp-handoff-actions">
+              <button className="bvp-workbench-secondary" type="button" onClick={onClose}>取消</button>
+              <button className="bvp-wbl-submit" type="submit" disabled={submitting || disabled}>
+                {submitting ? '正在连接…' : submitLabel}
+              </button>
+            </div>
+          )}
+        />
+        <p className="bvp-handoff-trust">密码仅由本机助手在企业内网认证，绝不上传公网或写入链接</p>
       </div>
     </dialog>
   );

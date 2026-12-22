@@ -15,7 +15,7 @@ from flask_login import current_user, login_required
 from sqlalchemy.orm import joinedload
 
 from app import db
-from app.config import BID_DOWNLOAD_CONFIG
+from app.config import BID_DOWNLOAD_CONFIG, PORTAL_PUBLIC_MODE
 from app.config import UNZIP_CONFIG
 from app.models import BidDownloadTask, Enterprise, Notice, NoticeLot, UnzipTask, STATUS_ACTIVE
 from app.services.chunked_upload import (
@@ -27,6 +27,22 @@ from app.utils.zip_helpers import compute_extract_zip_name
 logger = logging.getLogger(__name__)
 
 bp = Blueprint('bid_downloads', __name__)
+
+
+@bp.before_request
+def _block_public_bid_callback():
+    if not current_app.config.get('PORTAL_PUBLIC_MODE', PORTAL_PUBLIC_MODE):
+        return None
+    path = request.path or ''
+    if path.startswith('/api/bid-download/tasks/callback'):
+        resp = jsonify({
+            'code': 'PUBLIC_UPLOAD_DISABLED',
+            'message': '公网官网已关闭标书文件回传通道，请通过弈举投标助手直传企业内网工作站',
+        })
+        resp.status_code = 410
+        resp.headers['Cache-Control'] = 'no-store'
+        return resp
+    return None
 
 
 def _allowed_zip_file(filename):

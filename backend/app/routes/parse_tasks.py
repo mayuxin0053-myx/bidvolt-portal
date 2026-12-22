@@ -23,7 +23,7 @@ from flask import (
 from flask_login import login_required, current_user
 
 from app import db
-from app.config import LLM_CONFIG, PARSE_UPLOAD_CONFIG
+from app.config import LLM_CONFIG, PARSE_UPLOAD_CONFIG, PORTAL_PUBLIC_MODE
 from app.models import (
     ParseTask, TaskDocument, DocumentChapter, ParseResult,
     UnzipTask, Enterprise, STATUS_ACTIVE,
@@ -36,6 +36,26 @@ from app.utils.permissions import scope_query
 
 logger = logging.getLogger(__name__)
 bp = Blueprint('parse_tasks', __name__)
+
+
+@bp.before_request
+def _block_public_parse_ingress():
+    if not current_app.config.get('PORTAL_PUBLIC_MODE', PORTAL_PUBLIC_MODE):
+        return None
+    path = request.path or ''
+    if (
+        path == '/parse/upload'
+        or path.startswith('/api/parse/upload')
+        or path.startswith('/api/parse/from-unzip/')
+    ):
+        resp = jsonify({
+            'code': 'PUBLIC_PARSE_DISABLED',
+            'message': '公网官网已关闭云端文档解析上传通道，请在企业内网工作台执行解析',
+        })
+        resp.status_code = 410
+        resp.headers['Cache-Control'] = 'no-store'
+        return resp
+    return None
 
 
 # ============================================================

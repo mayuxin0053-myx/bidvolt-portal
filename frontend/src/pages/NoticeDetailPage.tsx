@@ -19,15 +19,26 @@ import type {
   NoticeLotInfo,
   PortalConfig,
   PortalRoute,
-  WorkbenchHandoffRequest,
 } from '../types/api';
+
+export interface NoticeBidPayload {
+  notice_id: number;
+  project_code: string;
+  project_name: string;
+  notice_type_name?: string;
+  ended?: boolean;
+  lot_id?: number | null;
+  lot_code?: string;
+  lot_name?: string;
+  package_name?: string;
+}
 
 interface NoticeDetailPageProps {
   noticeId: number;
   config: PortalConfig | null;
   onNavigate: (route: PortalRoute) => void;
   onOpenDownloadModal: (target: UKeyDownloadTarget) => void;
-  onOpenHandoffModal: (payload: WorkbenchHandoffRequest) => void;
+  onOpenHandoffModal: (payload: NoticeBidPayload) => void;
   onOpenPreview: (target: PreviewTarget) => void;
 }
 
@@ -620,6 +631,10 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
                                     onClick={() =>
                                       onOpenHandoffModal({
                                         notice_id: notice.notice_id,
+                                        project_code: notice.project_code,
+                                        project_name: notice.project_name,
+                                        notice_type_name: notice.notice_type_name,
+                                        ended: notice.ended,
                                         lot_id: lot.id,
                                         lot_code: lot.lot_code,
                                         lot_name: lot.lot_name,
@@ -812,6 +827,10 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
                                     onClick={() =>
                                       onOpenHandoffModal({
                                         notice_id: notice.notice_id,
+                                        project_code: notice.project_code,
+                                        project_name: notice.project_name,
+                                        notice_type_name: notice.notice_type_name,
+                                        ended: notice.ended,
                                         lot_id: lot.id,
                                         lot_code: lot.lot_code,
                                         lot_name: lot.lot_name,

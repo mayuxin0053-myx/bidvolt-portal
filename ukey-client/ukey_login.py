@@ -148,6 +148,7 @@ class SecurityEncryptor:
 class UKeyClient:
     """本地 UKey 服务客户端（优泰 UTC 中间件）"""
     
+    DEFAULT_PRO_ID = "zRr1CJD5JHv8h0WhHsCOjyRDCy1fZb91dm9CoC2Iedea3RBqO+duK6sEhWboKIIZoLYaBdqEiVRqDMfNvHP51bd+z9LWUakNMp4+mkyI1o+EL8dsGZafl+wOYGNPMgy94Q/LxhXIIPceKzwCi/LU+cWPCnIQ6tPgGVBQNWnCiM8="
     UKEY_BASE_URL = "http://127.0.0.1:58902/UTCDaemon/"
     
     def __init__(self):
@@ -348,9 +349,8 @@ class UKeyClient:
         :param pro_id: proID（可选，默认使用固定值）
         :return: (是否可用, 状态消息)
         """
-        DEFAULT_PRO_ID = "zRr1CJD5JHv8h0WhHsCOjyRDCy1fZb91dm9CoC2Iedea3RBqO+duK6sEhWboKIIZoLYaBdqEiVRqDMfNvHP51bd+z9LWUakNMp4+mkyI1o+EL8dsGZafl+wOYGNPMgy94Q/LxhXIIPceKzwCi/LU+cWPCnIQ6tPgGVBQNWnCiM8="
         if pro_id is None:
-            pro_id = DEFAULT_PRO_ID
+            pro_id = self.DEFAULT_PRO_ID
         
         # Step 1: 检查 UKey 服务是否运行
         try:
