@@ -1,14 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { fetchPortalNotices } from '../api/portal';
+import { noticeDeadline, StationStage, ThemeSwitch, useNoticeRail, type NoticeThemeProps } from '../components/NoticeControls';
 import { ProtoIcon, TAG_CLASS_MAP } from '../components/ProtoIcons';
 import type { NoticeSummary, PortalRoute } from '../types/api';
 
-type Theme = 'light' | 'dark';
-
-interface NoticesPageProps {
+interface NoticesPageProps extends NoticeThemeProps {
   initialKeyword?: string;
-  theme: Theme;
-  onThemeChange: (theme: Theme) => void;
   onOpenBuy: (model: 'both') => void;
   onOpenVideo: () => void;
   onNavigate: (route: PortalRoute, params?: { q?: string; noticeId?: number }) => void;
@@ -16,58 +13,8 @@ interface NoticesPageProps {
   onTriggerBid: (notice: NoticeSummary) => void;
 }
 
-function ThemeSwitch({ theme, onThemeChange }: Pick<NoticesPageProps, 'theme' | 'onThemeChange'>) {
-  return (
-    <div className="bvp-nh-theme-switch" role="group" aria-label="标讯大厅主题">
-      <button type="button" aria-pressed={theme === 'light'} onClick={() => onThemeChange('light')}>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="12" r="4" fill="currentColor" />
-          <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4L19 5" />
-        </svg>
-        浅色
-      </button>
-      <button type="button" aria-pressed={theme === 'dark'} onClick={() => onThemeChange('dark')}>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z" fill="currentColor" />
-        </svg>
-        深色
-      </button>
-    </div>
-  );
-}
-
-const promoKey = 'bv.notices.promoCollapsed';
-
 function StationPromo({ onOpenBuy, onOpenVideo }: Pick<NoticesPageProps, 'onOpenBuy' | 'onOpenVideo'>) {
-  const [collapsed, setCollapsed] = useState(() => {
-    try {
-      const saved = localStorage.getItem(promoKey);
-      return saved === null
-        ? window.matchMedia('(min-width: 960px) and (max-width: 1179px)').matches
-        : saved === '1';
-    } catch {
-      return false;
-    }
-  });
-  const stageRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (collapsed || !stageRef.current) return;
-    const viewer = window.BVBox3D?.mount(stageRef.current, { initialModel: 'both', theme: 'dark' });
-    return () => {
-      if (typeof viewer === 'function') viewer();
-      else viewer?.destroy?.();
-    };
-  }, [collapsed]);
-
-  const toggle = () => {
-    setCollapsed(!collapsed);
-    try {
-      localStorage.setItem(promoKey, collapsed ? '0' : '1');
-    } catch {
-      // The rail still works without persistent storage.
-    }
-  };
+  const [collapsed, toggle] = useNoticeRail('bv.notices.promoCollapsed');
 
   return (
     <aside className={collapsed ? 'bvp-nh-rail' : 'bvp-nh-promo'} aria-label="弈举工作站">
@@ -82,7 +29,7 @@ function StationPromo({ onOpenBuy, onOpenVideo }: Pick<NoticesPageProps, 'onOpen
       </button>
       {!collapsed && (
         <>
-          <div className="bvp-nh-promo-stage" ref={stageRef} />
+          <StationStage className="bvp-nh-promo-stage" />
           <div className="bvp-nh-pitch">
             <h2>在企业内网智能写标书</h2>
             <p>拆包直传内网 · 标书底价零泄密</p>
@@ -103,11 +50,7 @@ function StationPromo({ onOpenBuy, onOpenVideo }: Pick<NoticesPageProps, 'onOpen
 }
 
 function NoticeStatus({ notice }: { notice: NoticeSummary }) {
-  let end = (notice.bid_doc_sell_end || '').trim().replace(' ', 'T');
-  if (end.length === 10) end += 'T23:59:59';
-  if (/T[0-9:.]+$/.test(end)) end += '+08:00';
-  const days = Math.ceil((Date.parse(end) - Date.now()) / 86400000);
-  const ended = notice.ended || days <= 0;
+  const { days, ended } = noticeDeadline(notice);
   const type = notice.notice_type_name || '招标公告';
   return (
     <>
