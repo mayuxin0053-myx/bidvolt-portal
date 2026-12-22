@@ -8,6 +8,7 @@ import { ProtoIcon } from './ProtoIcons';
 
 interface NavbarProps {
   currentRoute: PortalRoute;
+  darkHeader: boolean;
   bidbotStatus: BidbotBridgeStatus;
   workbenchSession: WorkbenchSession | null;
   portalSignedOut: boolean;
@@ -43,6 +44,7 @@ function SettlementMobile({ identity }: { identity: BidbotBridgeStatus }) {
 
 export const Navbar: React.FC<NavbarProps> = ({
   currentRoute,
+  darkHeader,
   bidbotStatus,
   workbenchSession,
   portalSignedOut,
@@ -103,7 +105,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               onNavigate('home');
             }}
           >
-            <img className="yiju-lockup" alt="YIJU" src={currentRoute === 'home' ? lightLockup : lockup} />
+            <img className="yiju-lockup" alt="YIJU" src={darkHeader ? lightLockup : lockup} />
             <span className="yiju-brand-name">弈举智能投标</span>
           </a>
 

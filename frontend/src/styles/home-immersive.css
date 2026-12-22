@@ -3,54 +3,54 @@
   background: #030b0b;
 }
 
-#copilot-app .copilot-portal-shell[data-active-route="home"] #copilot-header {
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header {
   background: rgba(3, 11, 11, 0.68);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   box-shadow: 0 1px 0 rgba(103, 232, 209, 0.10);
 }
 
-#copilot-app .copilot-portal-shell[data-active-route="home"] #copilot-header .yiju-brand {
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .yiju-brand {
   color: #f4fffd;
 }
 
-#copilot-app .copilot-portal-shell[data-active-route="home"] #copilot-header .nav-links > li > a {
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-links > li > a {
   color: rgba(224, 242, 239, 0.76);
 }
 
-#copilot-app .copilot-portal-shell[data-active-route="home"] #copilot-header .nav-links > li > a:is(:hover, .active) {
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-links > li > a:is(:hover, .active) {
   color: #67e8d1;
 }
 
-#copilot-app .copilot-portal-shell[data-active-route="home"] #copilot-header .nav-links > li > a.active::after {
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-links > li > a.active::after {
   background: #67e8d1;
 }
 
-#copilot-app .copilot-portal-shell[data-active-route="home"] #copilot-header .nav-right > .yiju-downloads {
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > .yiju-downloads {
   background: rgba(103, 232, 209, 0.10);
   border-color: rgba(103, 232, 209, 0.26);
   color: #e4fbf7;
 }
 
-#copilot-app .copilot-portal-shell[data-active-route="home"] #copilot-header .nav-right > .yiju-downloads:hover {
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > .yiju-downloads:hover {
   background: rgba(103, 232, 209, 0.18);
   border-color: #67e8d1;
   color: #ffffff;
 }
 
-#copilot-app .copilot-portal-shell[data-active-route="home"] #copilot-header .nav-right > a:not(.yiju-downloads),
-#copilot-app .copilot-portal-shell[data-active-route="home"] #copilot-header .nav-right > button[data-nav="restore-assistant"],
-#copilot-app .copilot-portal-shell[data-active-route="home"] #copilot-header .user-dropdown-toggle {
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > a:not(.yiju-downloads),
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > button[data-nav="restore-assistant"],
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-toggle {
   color: #dff5f1 !important;
 }
 
-#copilot-app .copilot-portal-shell[data-active-route="home"] #copilot-header .user-avatar {
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-avatar {
   background: rgba(103, 232, 209, 0.18);
   color: #67e8d1;
   border: 1px solid rgba(103, 232, 209, 0.34);
 }
 
-#copilot-app .copilot-portal-shell[data-active-route="home"] #copilot-header .user-dropdown-menu {
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-menu {
   background: #ffffff;
   color: #142120;
   border: 1px solid #d5e5e2;
@@ -402,26 +402,26 @@
   .bvp-hv2-footer div { flex-basis: 100%; gap: 8px 16px; }
 }
 @media (max-width: 900px) {
-  #copilot-app .copilot-portal-shell[data-active-route="home"] #copilot-header,
-  #copilot-app .copilot-portal-shell[data-active-route="home"] #copilot-header nav {
+  #copilot-app .copilot-portal-shell:is([data-active-route="home"], [data-active-route="notices"]) #copilot-header,
+  #copilot-app .copilot-portal-shell:is([data-active-route="home"], [data-active-route="notices"]) #copilot-header nav {
     height: auto;
     padding: 0;
   }
-  #copilot-app .copilot-portal-shell[data-active-route="home"] #copilot-header #copilot-nav-container {
+  #copilot-app .copilot-portal-shell:is([data-active-route="home"], [data-active-route="notices"]) #copilot-header #copilot-nav-container {
     grid-template-columns: 1fr auto;
     grid-template-rows: 50px 40px;
     height: auto;
     gap: 0;
     padding: 0 12px !important;
   }
-  #copilot-app .copilot-portal-shell[data-active-route="home"] #copilot-header .nav-links {
+  #copilot-app .copilot-portal-shell:is([data-active-route="home"], [data-active-route="notices"]) #copilot-header .nav-links {
     grid-area: 2 / 1 / 3 / -1;
     width: 100%;
     height: 40px;
     gap: clamp(8px, 2.5vw, 14px);
     overflow-x: auto;
   }
-  #copilot-app .copilot-portal-shell[data-active-route="home"] #copilot-header .nav-links > li > a {
+  #copilot-app .copilot-portal-shell:is([data-active-route="home"], [data-active-route="notices"]) #copilot-header .nav-links > li > a {
     height: 40px;
     padding: 0;
     font-size: 13px !important;

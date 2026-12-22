@@ -138,6 +138,22 @@ export const App: React.FC = () => {
   const [route, setRoute] = useState<PortalRoute>(initial.route);
   const [noticeId, setNoticeId] = useState<number | null>(initial.noticeId);
   const [noticeKeyword, setNoticeKeyword] = useState('');
+  const [noticesTheme, setNoticesTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return localStorage.getItem('bv.notices.theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+  const handleChangeNoticesTheme = (next: 'light' | 'dark') => {
+    setNoticesTheme(next);
+    try {
+      localStorage.setItem('bv.notices.theme', next);
+    } catch {
+      // Storage may be disabled. Keep the selection for this session.
+    }
+  };
+  const darkHeader = route === 'home' || (route === 'notices' && noticesTheme === 'dark');
 
   const [config, setConfig] = useState<PortalConfig | null>(null);
 
@@ -974,9 +990,15 @@ export const App: React.FC = () => {
   const visibleJobs = Object.values(trackedJobs);
 
   return (
-    <div className="copilot-portal-shell" data-active-route={route}>
+    <div
+      className="copilot-portal-shell"
+      data-active-route={route}
+      data-dark-header={darkHeader || undefined}
+      data-notices-theme={route === 'notices' ? noticesTheme : undefined}
+    >
       <Navbar
         currentRoute={route}
+        darkHeader={darkHeader}
         bidbotStatus={bidbotStatus}
         workbenchSession={wbSession}
         portalSignedOut={portalSignedOut}
@@ -1007,6 +1029,10 @@ export const App: React.FC = () => {
           {route === 'notices' && (
             <NoticesPage
               initialKeyword={noticeKeyword}
+              theme={noticesTheme}
+              onThemeChange={handleChangeNoticesTheme}
+              onOpenBuy={handleOpenBuy}
+              onOpenVideo={handleOpenVideo}
               onNavigate={navigate}
               onTriggerDownload={openDownloadFromSummary}
               onTriggerBid={openBidFromSummary}
