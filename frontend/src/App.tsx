@@ -153,7 +153,8 @@ export const App: React.FC = () => {
       // Storage may be disabled. Keep the selection for this session.
     }
   };
-  const darkHeader = route === 'home' || (route === 'notices' && noticesTheme === 'dark');
+  const isNoticesModule = route === 'notices' || route === 'notice_detail';
+  const darkHeader = route === 'home' || (isNoticesModule && noticesTheme === 'dark');
 
   const [config, setConfig] = useState<PortalConfig | null>(null);
 
@@ -994,7 +995,7 @@ export const App: React.FC = () => {
       className="copilot-portal-shell"
       data-active-route={route}
       data-dark-header={darkHeader || undefined}
-      data-notices-theme={route === 'notices' ? noticesTheme : undefined}
+      data-notices-theme={isNoticesModule ? noticesTheme : undefined}
     >
       <Navbar
         currentRoute={route}
@@ -1041,6 +1042,10 @@ export const App: React.FC = () => {
 
           {route === 'notice_detail' && noticeId && (
             <NoticeDetailPage
+              key={noticeId}
+              theme={noticesTheme}
+              onThemeChange={handleChangeNoticesTheme}
+              onOpenBuy={handleOpenBuy}
               noticeId={noticeId}
               config={config}
               onNavigate={navigate}
