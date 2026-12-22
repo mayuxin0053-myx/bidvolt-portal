@@ -144,7 +144,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
               >
                 {hasUpgrade ? '下载新版弈举投标助手' : '下载弈举投标助手'}
               </button>
-              <small>当前推荐 v{latestPublishedVersion || '1.0.4'} · Windows</small>
+              <small>{latestPublishedVersion ? `当前推荐 v${latestPublishedVersion} · ` : ''}Windows</small>
             </div>
           </article>
 

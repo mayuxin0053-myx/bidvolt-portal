@@ -19,7 +19,7 @@ from flask_login import current_user, login_required
 
 from app import db
 from app.utils.time_helpers import fmt_cn
-from app.config import PREVIEW_CONFIG, UNZIP_CONFIG
+from app.config import PORTAL_PUBLIC_MODE, PREVIEW_CONFIG, UNZIP_CONFIG
 from app.models import BidDownloadTask, Enterprise, ParseTask, UnzipTask, STATUS_ACTIVE
 from app.services.chunked_upload import (
     ChunkedUploadError, ChunkedUploadForbidden, ChunkedUploadNotFound,
@@ -29,6 +29,24 @@ from app.utils.zip_helpers import compute_extract_zip_name, fix_zip_filename, re
 
 bp = Blueprint('unzip', __name__)
 logger = logging.getLogger(__name__)
+
+
+@bp.before_request
+def _block_public_unzip_ingress():
+    if not current_app.config.get('PORTAL_PUBLIC_MODE', PORTAL_PUBLIC_MODE):
+        return None
+    path = request.path or ''
+    if path.startswith('/api/unzip/upload') or (
+        path.startswith('/api/unzip/tasks/') and path.endswith('/raw')
+    ):
+        resp = jsonify({
+            'code': 'PUBLIC_UNZIP_DISABLED',
+            'message': '公网官网已关闭云端压缩包上传与解压原文接口',
+        })
+        resp.status_code = 410
+        resp.headers['Cache-Control'] = 'no-store'
+        return resp
+    return None
 
 
 # ---------------------------------------------------------------------------

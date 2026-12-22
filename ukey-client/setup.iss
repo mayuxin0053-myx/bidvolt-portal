@@ -3,7 +3,7 @@
 ; 特性：中文安装向导、默认免 UAC 当前用户安装、覆盖升级自动关闭旧实例且保留 %APPDATA%\BidCopilot 配置、注册 bidbot:// 协议
 
 #ifndef AppVersion
-  #define AppVersion "1.0.4"
+  #define AppVersion "1.1.0"
 #endif
 #ifndef AppName
   #define AppName "BidCopilot"
@@ -46,6 +46,7 @@ RestartApplications=no
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
 UsePreviousGroup=no
+Uninstallable=not IsIsolated
 
 [Languages]
 Name: "chinesesimplified"; MessagesFile: "compiler:Default.isl,ChineseSimplified.isl"
@@ -59,31 +60,44 @@ Source: "logo.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
 ; 只清理指向本安装目录的旧版快捷方式。新桌面图标仍取决于 desktopicon 选项。
-Type: files; Name: "{autodesktop}\弈举标书下载助手.lnk"; Check: IsOldShortcut('{autodesktop}\弈举标书下载助手.lnk', False)
-Type: files; Name: "{autoprograms}\弈举标书下载助手\弈举标书下载助手.lnk"; Check: IsOldShortcut('{autoprograms}\弈举标书下载助手\弈举标书下载助手.lnk', False)
-Type: files; Name: "{autoprograms}\弈举标书下载助手\卸载 弈举标书下载助手.lnk"; Check: IsOldShortcut('{autoprograms}\弈举标书下载助手\卸载 弈举标书下载助手.lnk', True)
-Type: dirifempty; Name: "{autoprograms}\弈举标书下载助手"
+Type: files; Name: "{autodesktop}\弈举标书下载助手.lnk"; Check: (not IsIsolated) and IsOldShortcut('{autodesktop}\弈举标书下载助手.lnk', False)
+Type: files; Name: "{autoprograms}\弈举标书下载助手\弈举标书下载助手.lnk"; Check: (not IsIsolated) and IsOldShortcut('{autoprograms}\弈举标书下载助手\弈举标书下载助手.lnk', False)
+Type: files; Name: "{autoprograms}\弈举标书下载助手\卸载 弈举标书下载助手.lnk"; Check: (not IsIsolated) and IsOldShortcut('{autoprograms}\弈举标书下载助手\卸载 弈举标书下载助手.lnk', True)
+Type: dirifempty; Name: "{autoprograms}\弈举标书下载助手"; Check: not IsIsolated
 
 [Icons]
-Name: "{group}\{#AppDisplayName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\logo.ico"
-Name: "{group}\卸载 {#AppDisplayName}"; Filename: "{uninstallexe}"; IconFilename: "{app}\logo.ico"
-Name: "{autodesktop}\{#AppDisplayName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\logo.ico"; Tasks: desktopicon
+Name: "{group}\{#AppDisplayName}"; Filename: "{app}\{#AppExeName}"; Parameters: "--open-settings"; IconFilename: "{app}\logo.ico"; Check: not IsIsolated
+Name: "{group}\卸载 {#AppDisplayName}"; Filename: "{uninstallexe}"; IconFilename: "{app}\logo.ico"; Check: not IsIsolated
+Name: "{autodesktop}\{#AppDisplayName}"; Filename: "{app}\{#AppExeName}"; Parameters: "--open-settings"; IconFilename: "{app}\logo.ico"; Tasks: desktopicon; Check: not IsIsolated
 
 [Registry]
 ; 注册当前用户级 bidbot:// URL 协议（无需管理员权限），支持官网直接唤起本地投标助手配置窗
-Root: HKCU; Subkey: "Software\Classes\bidbot"; ValueType: string; ValueName: ""; ValueData: "URL:BidVolt BidBot Protocol"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\bidbot"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
-Root: HKCU; Subkey: "Software\Classes\bidbot\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\logo.ico"
-Root: HKCU; Subkey: "Software\Classes\bidbot\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\bidbot"; ValueType: string; ValueName: ""; ValueData: "URL:BidVolt BidBot Protocol"; Flags: uninsdeletekey; Check: not IsIsolated
+Root: HKCU; Subkey: "Software\Classes\bidbot"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Check: not IsIsolated
+Root: HKCU; Subkey: "Software\Classes\bidbot\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\logo.ico"; Check: not IsIsolated
+Root: HKCU; Subkey: "Software\Classes\bidbot\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" ""%1"""; Check: not IsIsolated
 
 [Run]
-Filename: "{app}\{#AppExeName}"; Description: "立即启动{#AppDisplayName}（首次使用将自动弹出 UKey 与企业结算配置窗）"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExeName}"; Description: "立即启动{#AppDisplayName}（首次使用将自动弹出 UKey 与企业结算配置窗）"; Flags: nowait postinstall skipifsilent; Check: not IsIsolated
 
 [UninstallDelete]
 ; 仅清理安装目录内的旧日志，绝对保留 %APPDATA%\BidCopilot\config.toml 与 local_tasks.json
 Type: filesandordirs; Name: "{app}\logs"
 
 [Code]
+function IsIsolated: Boolean;
+begin
+  Result := ExpandConstant('{param:ISOLATED|0}') = '1';
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if IsIsolated and (IsAdminInstallMode or (not WizardSilent) or
+      (CompareText(ExpandFileName(WizardDirValue), ExpandFileName(ExpandConstant('{localappdata}\Temp\BidCopilot-InstallCheck\BidCopilot'))) <> 0)) then
+    Result := '隔离验证仅允许静默安装至专用临时目录。';
+end;
+
 function IsOldShortcut(LinkName: String; IsUninstaller: Boolean): Boolean;
 var
   Shell, Link: Variant;

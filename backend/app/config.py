@@ -248,22 +248,45 @@ DEFAULT_ADMIN = _cfg.get('default_admin', {})
 
 # 官网门户跨系统配置（只读环境变量/配置，不改变既有业务表结构）
 _portal_cfg = _cfg.get('portal', {})
+_public_mode_raw = os.environ.get('PORTAL_PUBLIC_MODE')
+if _public_mode_raw is None:
+    _public_mode_val = _portal_cfg.get('public_mode', True)
+    PORTAL_PUBLIC_MODE = bool(_public_mode_val)
+else:
+    PORTAL_PUBLIC_MODE = str(_public_mode_raw).strip().lower() not in ('0', 'false', 'no', 'off')
+
 PORTAL_CONFIG = {
+    'public_mode': PORTAL_PUBLIC_MODE,
     'workbench_default_url': (
         os.environ.get('BIDVOLT_WORKBENCH_URL')
         or _portal_cfg.get('workbench_default_url')
-        or 'http://127.0.0.1:8000'
+        or ''
     ).strip(),
     'ops_auth_mode': (
         os.environ.get('BIDVOLT_OPS_AUTH_MODE')
         or _portal_cfg.get('ops_auth_mode')
-        or 'local_session'
+        or 'bidvolt_ops'
     ).strip(),
     'ops_auth_url': (
         os.environ.get('BIDVOLT_OPS_AUTH_URL')
         or _portal_cfg.get('ops_auth_url')
         or ''
     ).strip(),
+    'ops_resolve_base_url': (
+        os.environ.get('OPS_RESOLVE_BASE_URL')
+        or _portal_cfg.get('ops_resolve_base_url')
+        or ''
+    ).strip().rstrip('/'),
+    'ops_resolve_token': (
+        os.environ.get('OPS_RESOLVE_TOKEN')
+        or _portal_cfg.get('ops_resolve_token')
+        or ''
+    ).strip(),
+    'ops_resolve_timeout': float(
+        os.environ.get('OPS_RESOLVE_TIMEOUT')
+        or _portal_cfg.get('ops_resolve_timeout')
+        or 5.0
+    ),
     'ukey_daemon_url': (
         os.environ.get('BIDVOLT_UKEY_DAEMON_URL')
         or _portal_cfg.get('ukey_daemon_url')

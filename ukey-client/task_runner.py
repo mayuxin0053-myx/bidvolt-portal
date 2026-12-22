@@ -80,6 +80,10 @@ class TaskRunner:
 
     def run_once(self, cfg: dict[str, Any]) -> CycleResult:
         """执行一个完整的轮询周期：批量拉取 pending 任务 → 复用浏览器会话串行下载。"""
+        import app_config
+        if not app_config.is_legacy_polling_allowed():
+            logger.info("公网模式下已隔离旧版 server.base_url 轮询回传通道，已跳过本次轮询")
+            return CycleResult("idle", message="公网模式下已禁用旧版服务器轮询回传")
         self.poll_count += 1
         _emit(self.events.on_poll_start, self.poll_count)
         _emit(self.events.on_status_change, "轮询中")

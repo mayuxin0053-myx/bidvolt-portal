@@ -836,13 +836,21 @@
       return true;
     } catch {return false}
   }
-  function receipt(dialog,record,saved,assets) {
+  function createRequestId() {
+    if (typeof crypto!=='undefined' && typeof crypto.randomUUID==='function') {
+      return crypto.randomUUID();
+    }
+    return 'req-'+Date.now().toString(36)+'-'+String(crypto.getRandomValues(new Uint32Array(1))[0].toString(16)).padStart(8,'0');
+  }
+  const storageApiBase=(import.meta.env?.VITE_STORAGE_API_BASE || '').trim().replace(/\/+$/,'');
+  function receipt(dialog,record,serverReceiptNo,serverMsg,assets) {
     const form=dialog.querySelector('form');
+    const displayNo=serverReceiptNo||record.id;
     form.innerHTML=[
-      '<div class="bvx-result" role="status"><span class="bvx-check">✓</span><h2 tabindex="-1">请联系顾问确认预约</h2>',
+      '<div class="bvx-result" role="status"><span class="bvx-check">✓</span><h2 tabindex="-1">'+(serverReceiptNo?'已收到您的购买咨询':'请联系顾问确认预约')+'</h2>',
       record.modelName ? '<p>'+record.modelName+'</p>' : '',
-      '<p>意向编号 <strong>'+record.id+'</strong></p>',
-      '<p>'+(saved?'意向仅保存在本机，请联系顾问确认':'本机保存失败，请联系顾问确认')+'</p>',
+      '<p>'+(serverReceiptNo?'咨询回执号 ':'意向编号 ')+'<strong>'+displayNo+'</strong></p>',
+      '<p>'+(serverMsg||'意向已保存，请联系顾问确认（仅预约沟通，尚未下单或扣款）')+'</p>',
       '<img alt="官方微信客服码"><div>官方微信客服码</div>',
       '<a href="tel:'+assets.hotline+'">'+assets.hotline+'</a>',
       '<button class="bvx-primary" type="button">复制联系方式</button><span aria-live="polite"></span></div>'
@@ -891,13 +899,33 @@
       '<label>联系人 <em>*</em><input name="contact" autocomplete="name" required maxlength="50" placeholder="您的称呼"></label>',
       '<label>联系电话 <em>*</em><input name="phone" type="tel" autocomplete="tel" required maxlength="32" placeholder="手机或固定电话"></label>',
       '<label>预计使用人数 / 场景备注（选填）<textarea name="notes" maxlength="500" rows="2" placeholder="例如，约 10 人协同编审标书"></textarea></label></div>',
-      '<div class="bvx-note">意向仅保存在本机，请联系顾问确认</div>',
+      '<div class="bvx-note">'+(storageApiBase?'提交将生成咨询回执号，仅用于顾问回访沟通':'意向仅保存在本机，请联系顾问确认')+'</div>',
+      '<div class="bvx-submit-error" role="alert" hidden></div>',
       '<div class="bvx-actions"><a href="tel:'+assets.hotline+'">官方咨询热线 <b>'+assets.hotline+'</b></a>',
       '<button type="submit" class="bvx-primary">保存购买 / 部署意向</button></div></form>'
     ].join(''));
     currentDialog=dialog;
     dialog.addEventListener('close',()=>{if (currentDialog===dialog) currentDialog=null},{once:true});
     const form=dialog.querySelector('form');
+    const errorBox=form.querySelector('.bvx-submit-error');
+    const submitBtn=form.querySelector('button[type="submit"]');
+    let pendingRequestId='';
+    let submitting=false;
+    function clearError() {
+      if (errorBox) {
+        errorBox.textContent='';
+        errorBox.hidden=true;
+      }
+    }
+    function showError(msg) {
+      if (errorBox) {
+        errorBox.textContent=msg;
+        errorBox.hidden=false;
+        errorBox.style.color='#b91c1c';
+        errorBox.style.fontSize='13px';
+        errorBox.style.marginTop='8px';
+      }
+    }
     const plans=form.querySelector('.bvx-plans fieldset');
     const syncPlans=()=>{
       plans.disabled=form.elements.model.value!=='pro';
@@ -906,9 +934,19 @@
     form.elements.plan.value=plan==='local'?'local':'api';
     syncPlans();
     form.querySelector('.bvx-choices').addEventListener('change',syncPlans);
-    form.addEventListener('input',e=>e.target.setCustomValidity(''));
-    form.addEventListener('submit',e=>{
+    form.addEventListener('input',e=>{
+      e.target.setCustomValidity('');
+      pendingRequestId='';
+      clearError();
+    });
+    form.addEventListener('change',()=>{
+      pendingRequestId='';
+      clearError();
+    });
+    form.addEventListener('submit',async e=>{
       e.preventDefault();
+      if (submitting) return;
+      clearError();
       for (const input of form.querySelectorAll('[required]')) {
         input.value=input.value.trim();
         if (!input.value) input.setCustomValidity('请填写'+input.parentElement.firstChild.textContent.trim());
@@ -917,13 +955,77 @@
         }
       }
       if (!form.reportValidity()) return;
-      const record=Object.fromEntries(new FormData(form));
+      const formObj=Object.fromEntries(new FormData(form));
+      const deployMode=formObj.model==='pro' ? (formObj.plan==='local' ? 'local_model' : 'api') : null;
+      const requestId=pendingRequestId||createRequestId();
+      pendingRequestId=requestId;
+      const record={
+        ...formObj,
+        deploy_mode:deployMode,
+        notes:String(formObj.notes||'').trim(),
+        createdAt:new Date().toISOString(),
+        id:'BV-'+Date.now().toString(36).toUpperCase()+'-'+String(crypto.getRandomValues(new Uint16Array(1))[0]).padStart(5,'0'),
+      };
       if (record.model==='pro') {
-        record.modelName='弈举投标工作站 Pro（'+(record.plan==='local'?'本地模型版':'官方 API 版')+'）';
+        record.modelName='弈举投标工作站 Pro（'+(deployMode==='local_model'?'本地模型版':'官方 API 版')+'）';
       }
-      record.createdAt=new Date().toISOString();
-      record.id='BV-'+Date.now().toString(36).toUpperCase()+'-'+String(crypto.getRandomValues(new Uint16Array(1))[0]).padStart(5,'0');
-      receipt(dialog,record,saveIntent(record),assets);
+      if (!storageApiBase) {
+        const saved=saveIntent(record);
+        pendingRequestId='';
+        receipt(
+          dialog,
+          record,
+          '',
+          saved ? '意向仅保存在本机，请联系顾问确认' : '本机保存失败，请联系顾问确认',
+          assets
+        );
+        return;
+      }
+      submitting=true;
+      const prevBtnText=submitBtn?submitBtn.textContent:'保存购买 / 部署意向';
+      if (submitBtn) {
+        submitBtn.disabled=true;
+        submitBtn.textContent='提交中…';
+      }
+      try {
+        const resp=await fetch(storageApiBase+'/purchase-inquiries',{
+          method:'POST',
+          headers:{
+            'Content-Type':'application/json',
+            'Idempotency-Key':requestId,
+          },
+          cache:'no-store',
+          credentials:'omit',
+          body:JSON.stringify({
+            request_id:requestId,
+            model:record.model,
+            deploy_mode:deployMode,
+            company:record.company,
+            contact:record.contact,
+            phone:record.phone,
+            notes:record.notes,
+            client_intent_id:record.id,
+            client_created_at:record.createdAt,
+          }),
+        });
+        const data=await resp.json().catch(()=>({}));
+        if (!resp.ok || !data?.ok || !data?.receipt_no) {
+          showError('提交失败：'+(data?.error||('服务返回 HTTP '+resp.status))+'。您的输入已保留，请检查后重试。');
+          return;
+        }
+        record.receipt_no=data.receipt_no;
+        saveIntent(record);
+        pendingRequestId='';
+        receipt(dialog,record,data.receipt_no,data.message,assets);
+      } catch {
+        showError('提交失败：暂时无法连接咨询登记服务，您的输入已保留，请稍后重试。');
+      } finally {
+        submitting=false;
+        if (submitBtn && dialog.contains(submitBtn)) {
+          submitBtn.disabled=false;
+          submitBtn.textContent=prevBtnText;
+        }
+      }
     });
     return dialog;
   }
@@ -1135,7 +1237,7 @@
         session.stop();
         if (theater===session) theater=null;
       },{once:true});
-      dialog.querySelector('.bvx-purchase').onclick=()=>{closeVideo();window.BVBuyModal.open()};
+      dialog.querySelector('.bvx-purchase').onclick=()=>{closeVideo();window.BVBuyModal.open('both')};
     }
     const {dialog,stop}=theater;
     stop();

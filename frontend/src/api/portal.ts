@@ -15,6 +15,7 @@ import type {
   PortalConfig,
   PortalSessionResponse,
   PortalStats,
+  ResolveWorkstationResponse,
   UnzipFileEntry,
   UnzipTask,
   WorkbenchHandoffRequest,
@@ -24,7 +25,7 @@ import type {
 // ── 1. 门户配置与会话 ──
 
 export function fetchPortalConfig(): Promise<PortalConfig> {
-  return apiRequest<PortalConfig>('/api/portal/config');
+  return apiRequest<PortalConfig>('/api/portal/config', { cache: 'no-store' });
 }
 
 export function fetchPortalSession(): Promise<PortalSessionResponse> {
@@ -237,10 +238,68 @@ export function checkClientUpdate(currentVersion = '0.0.0'): Promise<{
   release_notes?: string;
   download_url?: string;
 }> {
-  return apiRequest(`/api/client/check-update${buildQuery({ current_version: currentVersion })}`);
+  return apiRequest(`/api/client/check-update${buildQuery({ current_version: currentVersion })}`, { cache: 'no-store' });
 }
 
-// ── 6. 一键投标工作台交接 ──
+// ── 6. 工作站云端只读查址（仅提交 username 与可选 company_name，严禁发送密码） ──
+
+export class ResolveWorkstationError extends Error {
+  status: number;
+  code: string;
+  retryAfter?: number;
+
+  constructor(message: string, status: number, code: string, retryAfter?: number) {
+    super(message);
+    this.name = 'ResolveWorkstationError';
+    this.status = status;
+    this.code = code;
+    this.retryAfter = retryAfter;
+  }
+}
+
+export async function resolveWorkstationByAccount(
+  username: string,
+  companyName?: string,
+): Promise<ResolveWorkstationResponse> {
+  const payload: { username: string; company_name?: string } = {
+    username: username.trim(),
+  };
+  const trimmedCompany = (companyName || '').trim();
+  if (trimmedCompany) {
+    payload.company_name = trimmedCompany;
+  }
+  const resp = await fetch('/api/workbench/resolve-by-account', {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = (await resp.json().catch(() => ({}))) as {
+    workstations?: ResolveWorkstationResponse['workstations'];
+    code?: string;
+    message?: string;
+    error?: string;
+  };
+  if (!resp.ok) {
+    const retryRaw = resp.headers.get('Retry-After');
+    const retryAfter = retryRaw ? Number.parseInt(retryRaw, 10) : undefined;
+    throw new ResolveWorkstationError(
+      data.message || data.error || '查询企业工作站地址失败，请稍后重试',
+      resp.status,
+      data.code || 'RESOLVE_ERROR',
+      Number.isFinite(retryAfter) ? retryAfter : undefined,
+    );
+  }
+  return {
+    workstations: Array.isArray(data.workstations) ? data.workstations : [],
+  };
+}
+
+// ── 7. 保留历史元数据构造（已不再作为主流程依赖） ──
 
 export function requestWorkbenchHandoff(
   payload: WorkbenchHandoffRequest,

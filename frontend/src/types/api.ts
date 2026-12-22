@@ -357,8 +357,21 @@ export interface LocalTaskFileItem {
 
 export type LocalDownloadTaskStatus = 'pending' | 'running' | 'completed' | 'failed' | string;
 
+export interface LocalTaskArchive {
+  archive_id: string;
+  notice_id: string;
+  lot_code: string;
+  package_name: string;
+  archive_name: string;
+  size: number;
+  sha256: string;
+  created_at: string;
+  ready: boolean;
+}
+
 export interface LocalDownloadTask {
   task_id: string;
+  local_task_id?: string;
   notice_id: number | null;
   project_code: string;
   notice_title: string;
@@ -380,6 +393,82 @@ export interface LocalDownloadTask {
   total_size: number;
   total_size_text: string;
   files: LocalTaskFileItem[];
+  archives?: LocalTaskArchive[];
+}
+
+export interface WorkstationCandidate {
+  name: string;
+  workbench_url: string;
+}
+
+export interface ResolveWorkstationResponse {
+  workstations: WorkstationCandidate[];
+}
+
+export interface HelperWorkbenchUser {
+  id?: number | string;
+  username: string;
+}
+
+export interface HelperWorkbenchSession {
+  authenticated: boolean;
+  workbench_url: string;
+  user: HelperWorkbenchUser | null;
+  must_change_password: boolean;
+  expires_at: string | null;
+}
+
+export interface HelperLoginResponse extends HelperWorkbenchSession {
+  sso_ticket: string;
+  ticket_expires_in: number;
+}
+
+export interface SendBidJobError {
+  http_status: number;
+  code: string;
+  message?: string;
+}
+
+export interface SendBidArchiveResult {
+  archive_id: string;
+  archive_name: string;
+  client_file_id: string;
+  file_id?: string | null;
+  size?: number;
+  sha256?: string;
+  status: 'pending' | 'uploading' | 'uploaded' | 'failed';
+}
+
+export interface SendBidJob {
+  job_id: string;
+  status: 'queued' | 'creating' | 'uploading' | 'submitted' | 'failed';
+  progress: number;
+  project_id: string | null;
+  project_name?: string;
+  project_url?: string | null;
+  run_id: string | null;
+  parse_status?: string;
+  idempotency_key?: string;
+  project_count?: number;
+  completed_count?: number;
+  archive_count?: number;
+  uploaded_count?: number;
+  archives?: SendBidArchiveResult[];
+  error: SendBidJobError | null;
+  workbench_url?: string;
+}
+
+export interface SendBidTarget {
+  notice_id?: number | null;
+  project_code?: string;
+  notice_title?: string;
+  lot_id?: number | null;
+  lot_code?: string;
+  lot_name?: string;
+  package_name?: string;
+  local_task_id: string;
+  archive_ids: string[];
+  archive_names: string[];
 }
 
 export interface CreateLocalTaskPayload {

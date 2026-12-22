@@ -11,8 +11,11 @@
 import type {
   BidbotBridgeStatus,
   CreateLocalTaskPayload,
+  HelperLoginResponse,
+  HelperWorkbenchSession,
   LocalDownloadTask,
   LocalTasksListResponse,
+  SendBidJob,
   UKeyProbeResult,
 } from '../types/api';
 
@@ -32,6 +35,13 @@ const WORKBENCH_URL_STORAGE_KEY = 'bidvolt_portal_workbench_url_v1';
 const BIDBOT_BRIDGE_STORAGE_KEY = 'bidvolt_portal_bidbot_bridge_url_v1';
 
 const DEFAULT_BIDBOT_BRIDGE_URL = 'http://127.0.0.1:58910';
+
+function localPortalBridge(): string {
+  const base = getSavedBidbotBridgeUrl();
+  if (!['http://127.0.0.1:5173', 'http://localhost:5173'].includes(window.location.origin) ||
+      !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base)) return '';
+  return base.replace('://localhost:', '://127.0.0.1:');
+}
 
 // 与 ukey-client/ukey_login.py:351 保持一致的默认 proID
 const DEFAULT_PRO_ID =
@@ -54,7 +64,7 @@ export function getSavedBidbotBridgeUrl(fallback = DEFAULT_BIDBOT_BRIDGE_URL): s
   }
 }
 
-export function getSavedWorkbenchUrl(fallback = 'http://127.0.0.1:8000'): string {
+export function getSavedWorkbenchUrl(fallback = ''): string {
   try {
     return window.localStorage.getItem(WORKBENCH_URL_STORAGE_KEY) || fallback;
   } catch {
@@ -100,7 +110,9 @@ export async function fetchBidbotStatus(timeoutMs = 1800): Promise<BidbotBridgeS
   try {
     const resp = await fetch(`${base}/status`, {
       method: 'GET',
+      credentials: 'omit',
       cache: 'no-store',
+      headers: { 'X-BidVolt-Bridge': '1' },
       signal: controller.signal,
     });
     if (!resp.ok) {
@@ -133,6 +145,89 @@ export async function fetchBidbotStatus(timeoutMs = 1800): Promise<BidbotBridgeS
   }
 }
 
+/** 只在本机企业下拉打开时读取，不并入全站状态、存储或上报。 */
+export async function fetchSettlementMobile(identity: BidbotBridgeStatus, signal: AbortSignal): Promise<string> {
+  const base = localPortalBridge();
+  if (!base) return '暂不可用';
+  if (isNewerVersion(identity.version, '1.0.5') ||
+      (window.location.hostname === 'localhost' && identity.version === '1.0.5')) return '请升级投标助手';
+  try {
+    const response = await fetch(`${base}/status?contact=1`, {
+      signal, cache: 'no-store', credentials: 'omit', redirect: 'error',
+      headers: { 'X-BidVolt-Bridge': '1' },
+    });
+    if (!response.ok) return '暂不可用';
+    const current = await response.json();
+    if (!current?.ok || !current.running || !current.configured ||
+        current.enterprise_name !== identity.enterprise_name || current.user_name !== identity.user_name ||
+        current.credit_code_masked !== identity.credit_code_masked) return '暂不可用';
+    return typeof current.settlement_mobile === 'string' ? current.settlement_mobile.trim() || '未填写' : '暂不可用';
+  } catch {
+    return '暂不可用';
+  }
+}
+
+const signingStates = ['ready', 'missingKey', 'certificateError', 'unknown', 'starting', 'notFound', 'restricted', 'failed', 'timeout', 'offline'] as const;
+export type SigningCheck = {
+  state: typeof signingStates[number] | 'pending' | 'unsupported';
+  message: string;
+  helper: BidbotBridgeStatus;
+};
+
+export async function checkSigningClient(
+  allowStart = false,
+  refreshHelper = fetchBidbotStatus,
+): Promise<SigningCheck> {
+  const base = localPortalBridge();
+  const helper = await refreshHelper();
+  // 只信任助手的状态枚举。助手离线、版本过旧时，不从网页直接读取证书。
+  if (!helper.reachable || !helper.running) return { helper, state: 'pending', message: '' };
+  if (!base || base !== localPortalBridge()) {
+    return { helper, state: 'unknown', message: '当前页面无法连接本机签章检测，请从本机官网重新检测。' };
+  }
+  if (!/^\d+\.\d+\.\d+$/.test(helper.version) || isNewerVersion(helper.version, '1.0.7')) {
+    return { helper, state: 'unsupported', message: '当前助手版本不支持签章检测，请升级投标助手后重新检测。' };
+  }
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 4500);
+  try {
+    const response = await fetch(`${base}/signing/${allowStart ? 'ensure' : 'check'}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-BidVolt-Bridge': '1' }, body: '{}',
+      cache: 'no-store', credentials: 'omit', redirect: 'error', signal: controller.signal,
+    });
+    if (response.ok && base === localPortalBridge()) {
+      const data = await response.json();
+      if (data?.ok === true && signingStates.includes(data.state) && typeof data.message === 'string') {
+        if (data.state === 'unknown') {
+          if (data.clientResponded === true && !isNewerVersion(helper.version, '1.0.9')) {
+            return { helper, state: 'certificateError', message: data.message || '' };
+          }
+          if (isNewerVersion(helper.version, '1.0.9')) {
+            return { helper, state: 'unknown', message: '当前助手无法区分未读取到电子钥匙和签章服务异常。请检查客户端和电子钥匙，或升级至 1.0.9 及以上版本。' };
+          }
+          return { helper, state: 'unknown', message: data.message || '无法识别签章服务响应。请检查优泰 Office 签章客户端后重新检测。' };
+        }
+        return { helper, state: data.state, message: data.message };
+      }
+    }
+  } catch {
+    if (controller.signal.aborted) return { helper, state: 'timeout', message: '等待签章服务响应超时，无法确认电子钥匙状态。请检查优泰客户端后重新检测。' };
+  } finally {
+    window.clearTimeout(timer);
+  }
+  return { helper, state: 'unknown', message: '暂时无法确认签章服务状态，请检查优泰客户端后重新检测。' };
+}
+
+// 旧版助手的历史失败记录可能包含本机绝对路径或堆栈，只在显示时转换。
+export function localFailure(text: string | undefined, fallback: string): string {
+  if (!text) return fallback;
+  const retry = '请在「助手设置」中选择可写文件夹，保存后重试。';
+  if (/WinError\s*448/i.test(text)) return `Windows 阻止访问不受信任的装入点（448）。${retry}`;
+  if (/open_folder_failed/i.test(text)) return '无法打开目录，请升级投标助手并检查保存路径或资源管理器后重试。';
+  if (/Traceback|\[(?:WinError|Errno)|[a-z]:[\\/]|^[a-z_]+$/i.test(text)) return fallback;
+  return text;
+}
+
 export async function createLocalDownloadTask(
   payload: CreateLocalTaskPayload,
   timeoutMs = 4000,
@@ -143,7 +238,9 @@ export async function createLocalDownloadTask(
   try {
     const resp = await fetch(`${base}/tasks`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'X-BidVolt-Bridge': '1' },
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
@@ -155,7 +252,7 @@ export async function createLocalDownloadTask(
     };
     if (!resp.ok || !data.ok || !data.task) {
       throw new LocalBridgeError(
-        data.error || `下发本机下载任务失败 (HTTP ${resp.status})`,
+        localFailure(data.error, '请检查助手设置中的保存路径后重试。'),
         resp.status,
         data.code || '',
       );
@@ -180,7 +277,9 @@ export async function fetchLocalDownloadTasks(timeoutMs = 2500): Promise<LocalTa
   try {
     const resp = await fetch(`${base}/tasks`, {
       method: 'GET',
+      credentials: 'omit',
       cache: 'no-store',
+      headers: { 'X-BidVolt-Bridge': '1' },
       signal: controller.signal,
     });
     if (!resp.ok) {
@@ -210,7 +309,9 @@ export async function fetchLocalDownloadTask(
   try {
     const resp = await fetch(`${base}/tasks/${encodeURIComponent(taskId)}`, {
       method: 'GET',
+      credentials: 'omit',
       cache: 'no-store',
+      headers: { 'X-BidVolt-Bridge': '1' },
       signal: controller.signal,
     });
     if (!resp.ok) return null;
@@ -233,7 +334,9 @@ export async function openLocalFolder(
   try {
     const resp = await fetch(`${base}/open-folder`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'X-BidVolt-Bridge': '1' },
       body: JSON.stringify(params),
       signal: controller.signal,
     });
@@ -244,7 +347,7 @@ export async function openLocalFolder(
     };
     if (!resp.ok || !data.ok) {
       throw new LocalBridgeError(
-        data.error || `打开本地文件夹失败 (HTTP ${resp.status})`,
+        localFailure(data.error, '请检查助手设置中的保存路径和资源管理器后重试。'),
         resp.status,
       );
     }
@@ -288,9 +391,12 @@ export async function extractLocalArchiveViaBidbot(
   try {
     const resp = await fetch(`${base}/extract-local`, {
       method: 'POST',
+      credentials: 'omit',
+      cache: 'no-store',
       headers: {
         'Content-Type': 'application/octet-stream',
         'X-Filename': encodeURIComponent(file.name || '本地压缩包.zip'),
+        'X-BidVolt-Bridge': '1',
       },
       body: file,
       signal: controller.signal,
@@ -302,7 +408,7 @@ export async function extractLocalArchiveViaBidbot(
     };
     if (!resp.ok || !data.ok || !data.task) {
       throw new LocalBridgeError(
-        data.error || `本地解压压缩包失败 (HTTP ${resp.status})`,
+        localFailure(data.error, '请检查压缩包和助手设置中的保存路径后重试。'),
         resp.status,
       );
     }
@@ -342,7 +448,9 @@ export async function openBidbotSettings(
   try {
     const resp = await fetch(`${base}/open-settings`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'X-BidVolt-Bridge': '1' },
       body: '{}',
       signal: controller.signal,
     });
@@ -380,7 +488,7 @@ function nowTimeText(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-export async function probeLocalUKey(endpoint: string, timeoutMs = 4000): Promise<UKeyProbeResult> {
+export async function probeLocalUKey(endpoint: string, timeoutMs = 4000): Promise<UKeyProbeResult & { keyMissing?: boolean }> {
   const target = (endpoint || 'http://127.0.0.1:58902/UTCDaemon/').trim();
   const checkedAt = nowTimeText();
   const controller = new AbortController();
@@ -420,10 +528,10 @@ export async function probeLocalUKey(endpoint: string, timeoutMs = 4000): Promis
       result?: Array<{ SubjectName?: string; NotBefore?: string; NotAfter?: string }>;
     };
 
-    if (String(data.code) === '0') {
-      const certs = Array.isArray(data.result) ? data.result : [];
-      if (certs.length > 0) {
-        const cert = certs[0];
+    if (String(data.code) === '0' && Array.isArray(data.result)) {
+      const certs = data.result;
+      const cert = certs.find(item => !!item?.SubjectName);
+      if (cert) {
         const subject = cert.SubjectName || '';
         const cn = subject ? subject.split(',')[0].trim() : '国网数字证书';
         const notBefore = cert.NotBefore || '';
@@ -443,6 +551,7 @@ export async function probeLocalUKey(endpoint: string, timeoutMs = 4000): Promis
       return {
         daemonReachable: true,
         ukeyDetected: false,
+        keyMissing: certs.length === 0,
         certSubject: '',
         certNotBefore: '',
         certNotAfter: '',
@@ -476,6 +585,254 @@ export async function probeLocalUKey(endpoint: string, timeoutMs = 4000): Promis
       checkedAt,
       endpoint: target,
     };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+// ── 本机助手工作台会话与后台静默送标回环接口（全部带 X-BidVolt-Bridge: 1, credentials: 'omit', cache: 'no-store'） ──
+
+const BRIDGE_HEADERS = {
+  'X-BidVolt-Bridge': '1',
+};
+
+export async function fetchHelperWorkbenchSession(
+  timeoutMs = 2000,
+): Promise<HelperWorkbenchSession | null> {
+  const base = getSavedBidbotBridgeUrl();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(`${base}/workbench/session`, {
+      method: 'GET',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: BRIDGE_HEADERS,
+      signal: controller.signal,
+    });
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as Partial<HelperWorkbenchSession>;
+    return {
+      authenticated: Boolean(data.authenticated),
+      workbench_url: String(data.workbench_url || ''),
+      user: data.user && typeof data.user.username === 'string' ? data.user : null,
+      must_change_password: Boolean(data.must_change_password),
+      expires_at: data.expires_at ? String(data.expires_at) : null,
+    };
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function helperWorkbenchLogin(
+  payload: { workbench_url: string; username: string; password: string },
+  timeoutMs = 15000,
+): Promise<HelperLoginResponse> {
+  const base = getSavedBidbotBridgeUrl();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(`${base}/workbench/login`, {
+      method: 'POST',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        ...BRIDGE_HEADERS,
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const data = (await resp.json().catch(() => ({}))) as Partial<HelperLoginResponse> & {
+      code?: string;
+      message?: string;
+      error?: string;
+    };
+    if (!resp.ok) {
+      throw new LocalBridgeError(
+        data.message || data.error || '工作台登录失败，请检查账号密码或网络连接',
+        resp.status,
+        data.code || 'LOGIN_FAILED',
+      );
+    }
+    return {
+      authenticated: Boolean(data.authenticated ?? true),
+      workbench_url: String(data.workbench_url || payload.workbench_url),
+      user: data.user && typeof data.user.username === 'string' ? data.user : { username: payload.username },
+      must_change_password: Boolean(data.must_change_password),
+      expires_at: data.expires_at ? String(data.expires_at) : null,
+      sso_ticket: String(data.sso_ticket || ''),
+      ticket_expires_in: Number(data.ticket_expires_in || 30),
+    };
+  } catch (err) {
+    if (err instanceof LocalBridgeError) throw err;
+    throw new LocalBridgeError(
+      '无法连接本机弈举投标助手，请确认助手已启动',
+      0,
+      'OFFLINE',
+    );
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function helperWorkbenchLogout(timeoutMs = 4000): Promise<{ authenticated: boolean }> {
+  const base = getSavedBidbotBridgeUrl();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(`${base}/workbench/logout`, {
+      method: 'POST',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        ...BRIDGE_HEADERS,
+      },
+      body: '{}',
+      signal: controller.signal,
+    });
+    if (!resp.ok) return { authenticated: false };
+    const data = (await resp.json().catch(() => ({}))) as { authenticated?: boolean };
+    return { authenticated: Boolean(data.authenticated) };
+  } catch {
+    return { authenticated: false };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function helperRequestSsoTicket(
+  timeoutMs = 8000,
+): Promise<{ sso_ticket: string; ticket_expires_in: number; workbench_url?: string }> {
+  const base = getSavedBidbotBridgeUrl();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(`${base}/workbench/sso-ticket`, {
+      method: 'POST',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        ...BRIDGE_HEADERS,
+      },
+      body: '{}',
+      signal: controller.signal,
+    });
+    const data = (await resp.json().catch(() => ({}))) as {
+      sso_ticket?: string;
+      ticket_expires_in?: number;
+      workbench_url?: string;
+      code?: string;
+      message?: string;
+    };
+    if (!resp.ok || !data.sso_ticket) {
+      throw new LocalBridgeError(
+        data.message || '获取工作台免登门票失败',
+        resp.status,
+        data.code || 'SSO_TICKET_FAILED',
+      );
+    }
+    return {
+      sso_ticket: data.sso_ticket,
+      ticket_expires_in: Number(data.ticket_expires_in || 30),
+      workbench_url: data.workbench_url,
+    };
+  } catch (err) {
+    if (err instanceof LocalBridgeError) throw err;
+    throw new LocalBridgeError('无法连接本机弈举投标助手', 0, 'OFFLINE');
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function helperStartSendBid(
+  payload: {
+    notice_id?: string;
+    lot_code?: string;
+    lot_name?: string;
+    notice_title?: string;
+    project_code?: string;
+    package_name?: string;
+    local_task_id: string;
+    archive_ids?: string[];
+  },
+  timeoutMs = 10000,
+): Promise<{ job_id: string; status: string }> {
+  const base = getSavedBidbotBridgeUrl();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(`${base}/workbench/send-bid`, {
+      method: 'POST',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        ...BRIDGE_HEADERS,
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const data = (await resp.json().catch(() => ({}))) as {
+      job_id?: string;
+      status?: string;
+      code?: string;
+      message?: string;
+      error?: string;
+    };
+    if (!resp.ok || !data.job_id) {
+      throw new LocalBridgeError(
+        data.message || data.error || '发起静默送标失败',
+        resp.status,
+        data.code || 'SEND_BID_FAILED',
+      );
+    }
+    return {
+      job_id: data.job_id,
+      status: String(data.status || 'queued'),
+    };
+  } catch (err) {
+    if (err instanceof LocalBridgeError) throw err;
+    throw new LocalBridgeError('未连接到本机弈举投标助手，请确认助手已启动', 0, 'OFFLINE');
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function helperGetSendBidJob(
+  jobId: string,
+  timeoutMs = 5000,
+): Promise<SendBidJob> {
+  const base = getSavedBidbotBridgeUrl();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(`${base}/workbench/send-bid/${encodeURIComponent(jobId)}`, {
+      method: 'GET',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: BRIDGE_HEADERS,
+      signal: controller.signal,
+    });
+    const data = (await resp.json().catch(() => ({}))) as SendBidJob & {
+      code?: string;
+      message?: string;
+    };
+    if (!resp.ok) {
+      throw new LocalBridgeError(
+        data.message || '查询送标进度失败',
+        resp.status,
+        data.code || 'JOB_NOT_FOUND',
+      );
+    }
+    return data;
+  } catch (err) {
+    if (err instanceof LocalBridgeError) throw err;
+    throw new LocalBridgeError('查询送标进度超时', 0, 'OFFLINE');
   } finally {
     window.clearTimeout(timer);
   }

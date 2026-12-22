@@ -36,8 +36,10 @@ from server_client import TaskExecutionService
 from task_runner import CycleResult, RunnerEvents, TaskRunner
 from ukey_login import UKeyClient
 from portal_settings_dialog import (
+    PORTAL_BRIDGE_PORT,
     PortalBridgeServer,
     PortalSettingsDialog,
+    is_bridge_alive,
     is_portal_configured,
     register_bidbot_url_protocol,
     try_wake_existing_instance,
@@ -53,11 +55,17 @@ logger = logging.getLogger(__name__)
 
 
 class DesktopClientApp:
-    def __init__(self, root: tk.Tk, auto_open_settings: bool = False):
+    def __init__(self, root: tk.Tk, auto_open_settings: bool = False, show_main_window: bool = False):
         self.root = root
         self._auto_open_portal_settings = bool(auto_open_settings)
+        self._show_main_window = bool(show_main_window)
         self._portal_settings_dlg: PortalSettingsDialog | None = None
         self._portal_bridge: PortalBridgeServer | None = None
+        if not self._show_main_window:
+            try:
+                self.root.withdraw()
+            except Exception:
+                pass
         self.root.title(f"{APP_NAME_CN} v{APP_VERSION}")
         self.scale = ui.dpi_scale(self.root)
         self.root.resizable(True, True)
@@ -106,27 +114,37 @@ class DesktopClientApp:
         self._fix_window_bg_brush()
         self._center_window()
         self._schedule_periodic_update_check()
-        if self._is_tray_icon_enabled():
-            self._start_tray_icon()
-
-        self.root.protocol("WM_DELETE_WINDOW", self.on_close_request)
+        self.root.protocol("WM_DELETE_WINDOW", self._hide_diagnostics)
         self.root.bind("<Map>", self._on_window_map)
         self.root.bind("<Unmap>", self._on_window_unmap)
         self._is_minimized = False
 
         # 本机直推下载与自动解压任务管理器（完全不依赖 Web 服务）
-        self._local_tasks = LocalDownloadManager(on_change=self._on_local_task_change)
+        self._local_tasks = LocalDownloadManager(on_change=self._on_local_task_change, auto_start=False)
 
         # 本机环回官网桥接服务（仅 127.0.0.1:58910）+ 当前用户 bidbot:// 协议注册
-        register_bidbot_url_protocol()
         self._portal_bridge = PortalBridgeServer(
-            on_open_settings=lambda: self.root.after(0, self.open_portal_settings_dialog),
+            on_open_settings=lambda: self.root.after(0, self.open_portal_settings_dialog_from_wake),
             task_manager=self._local_tasks,
         )
-        self._portal_bridge.start()
+        if not self._portal_bridge.start():
+            # 同时启动时只有成功监听的一方可以启动工作线程、写协议或创建托盘。
+            self._portal_bridge = None
+            logger.warning("本机官网桥接端口已被占用，退出重复实例")
+            if self._auto_open_portal_settings:
+                try_wake_existing_instance()
+            self.root.destroy()
+            return
+        self._local_tasks.start()
+        if PORTAL_BRIDGE_PORT == 58910:
+            register_bidbot_url_protocol()
+        self._start_tray_icon()
 
-        # 启动流程：空配置 → 打开精简合一配置窗；已有配置 → 自动登录；自动登录失败 → 配置页
-        self.root.after(200, self._run_startup_flow)
+        if self._show_main_window:
+            self.root.after(0, self._force_window_to_front)
+
+        # 启动流程：先完成启动判断与窗口策略，再进入本机直连就绪。
+        self.root.after(0, self._run_startup_flow)
 
         # 启动时清理过期下载文件，之后每小时执行一次
         self._cleanup_old_downloads()
@@ -1237,8 +1255,13 @@ class DesktopClientApp:
     _MANAGED_DIR_RE = re.compile(r"^task_.+_\d{8}_\d{6}$")
 
     def _periodic_cleanup(self):
-        """每小时触发一次过期清理。"""
+        """每小时触发一次过期清理（含原包归档 30 天到期清理）。"""
         self._cleanup_old_downloads()
+        if hasattr(self, "_local_tasks") and self._local_tasks is not None:
+            try:
+                self._local_tasks.cleanup_expired_archives()
+            except Exception:
+                pass
         self._cleanup_after_id = self.root.after(3600_000, self._periodic_cleanup)
 
     def _resolve_download_base(self) -> Path | None:
@@ -1884,8 +1907,8 @@ class DesktopClientApp:
         return value == "true"
 
     def _apply_tray_icon_setting(self):
-        """根据当前配置动态启停系统托盘图标。"""
-        if self._is_tray_icon_enabled():
+        """根据当前配置动态启停系统托盘图标；主窗隐藏时始终保留托盘入口。"""
+        if self._is_tray_icon_enabled() or self.root.state() == "withdrawn":
             self._start_tray_icon()
         else:
             self._stop_tray_icon()
@@ -1927,23 +1950,24 @@ class DesktopClientApp:
                 tk_state = "normal"
             is_win = sys.platform == "win32"
             hwnd = int(self.root.winfo_id(), 0) if is_win else 0
+            top_hwnd = (ctypes.windll.user32.GetParent(hwnd) or hwnd) if is_win and hwnd else 0
             is_iconic = (tk_state == "iconic") or (
-                is_win and bool(ctypes.windll.user32.IsIconic(hwnd))
+                is_win and top_hwnd and bool(ctypes.windll.user32.IsIconic(top_hwnd))
             )
 
-            if is_iconic:
-                # 真最小化：完整恢复
+            if tk_state == "withdrawn" or is_iconic:
+                # 隐藏或真最小化：完整恢复
                 self.root.deiconify()
                 self.root.state("normal")
-                if is_win:
+                if is_win and top_hwnd:
                     SW_RESTORE = 9
-                    ctypes.windll.user32.ShowWindow(hwnd, SW_RESTORE)
+                    ctypes.windll.user32.ShowWindow(top_hwnd, SW_RESTORE)
 
             # 已是 normal：仅做轻量级提前台，避免重绘闪烁
             self.root.lift()
             self.root.focus_force()
-            if is_win:
-                ctypes.windll.user32.SetForegroundWindow(hwnd)
+            if is_win and top_hwnd:
+                ctypes.windll.user32.SetForegroundWindow(top_hwnd)
         except Exception:
             pass
 
@@ -2060,7 +2084,7 @@ class DesktopClientApp:
         return DesktopClientApp._is_app_installed(["UKEY ESeal", "优泰", "UTCDaemon"])
 
     def _check_runtime_prerequisites(self):
-        """启动时检测 Chrome 和 UKey 是否安装，输出日志；首次未安装则弹窗提示。"""
+        """启动时检测 Chrome 和 UKey 是否安装，输出日志；后台静默启动不弹出阻塞式提示。"""
         missing = []
 
         chrome_ok = self._check_chrome_installed()
@@ -2068,27 +2092,17 @@ class DesktopClientApp:
             logger.info("环境检测: Chrome 浏览器 已安装")
         else:
             self.log("Chrome 浏览器 未安装，下载地址: https://www.google.cn/chrome/")
-            missing.append(
-                "Chrome 浏览器\n"
-                "下载地址: https://www.google.cn/chrome/"
-            )
+            missing.append("Chrome 浏览器")
 
         ukey_ok = self._check_ukey_software_installed()
         if ukey_ok:
             logger.info("环境检测: 电子钥匙中间件 已安装")
         else:
             self.log("电子钥匙中间件 未安装，下载地址: https://bosp.sgm.sgcc.com.cn/static/pdf/gysutc.zip")
-            missing.append(
-                "电子钥匙中间件（UKEY ESeal System）\n"
-                "下载地址: https://bosp.sgm.sgcc.com.cn/static/pdf/gysutc.zip"
-            )
+            missing.append("电子钥匙中间件（UKEY ESeal System）")
 
-        # 仅首次缺失时弹窗
         if missing:
             marker = user_data_dir() / ".prerequisites_checked"
-            if not marker.exists():
-                msg = "以下依赖未安装，部分功能将不可用：\n\n" + "\n\n".join(missing)
-                messagebox.showwarning("运行环境检测", msg)
             try:
                 marker.parent.mkdir(parents=True, exist_ok=True)
                 marker.write_text("1", encoding="utf-8")
@@ -2096,7 +2110,10 @@ class DesktopClientApp:
                 pass
 
     def _has_remote_server_config(self, cfg: dict[str, Any]) -> bool:
-        """判断是否显式配置了远程 Web 服务（现为纯可选项，本机直推下载完全不依赖它）。"""
+        """公网模式下强制隔离旧版 server.base_url 轮询与 ZIP 回传通道，严禁向公网回传压缩包。"""
+        import app_config
+        if not app_config.is_legacy_polling_allowed():
+            return False
         server_url = str(cfg.get("server_base_url", "")).strip()
         web_user = str(cfg.get("web_username", "")).strip()
         web_pass = str(cfg.get("web_password", "")).strip()
@@ -2149,9 +2166,13 @@ class DesktopClientApp:
         self._check_runtime_prerequisites()
 
         cfg = self.get_runtime_config()
+        configured = is_portal_configured(cfg)
 
-        if self._auto_open_portal_settings or not is_portal_configured(cfg):
-            logger.info("首次运行或未完成 UKey/结算配置，自动弹出精简合一配置窗")
+        if self._auto_open_portal_settings or not configured:
+            if configured:
+                logger.info("收到设置唤起请求，打开精简合一配置窗")
+            else:
+                logger.info("首次运行或未完成 UKey/结算配置，自动弹出精简合一配置窗")
             self.open_portal_settings_dialog()
             if not self._has_remote_server_config(cfg):
                 self._enter_local_direct_mode(cfg)
@@ -2206,7 +2227,8 @@ class DesktopClientApp:
         if self.tray_icon is not None or pystray is None:
             return
         menu = pystray.Menu(
-            pystray.MenuItem("显示窗口", self._show_window_from_tray, default=True),
+            pystray.MenuItem("助手设置", self._open_settings_from_tray, default=True),
+            pystray.MenuItem("查看日志/主界面", self._show_window_from_tray),
             pystray.MenuItem("打开网站", self._open_website_from_tray),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("检查更新", self._check_update_from_tray),
@@ -2224,6 +2246,16 @@ class DesktopClientApp:
             pass
         self.tray_icon = None
         self.tray_thread = None
+
+    def _hide_diagnostics(self):
+        self._start_tray_icon()
+        if self.tray_icon is None:
+            self.on_close_request()
+            return
+        self.root.withdraw()
+
+    def _open_settings_from_tray(self, icon=None, item=None):
+        self.root.after(0, self.open_portal_settings_dialog_from_wake)
 
     def _show_window_from_tray(self, icon=None, item=None):
         def _show():
@@ -2266,10 +2298,20 @@ class DesktopClientApp:
                 return
         self._shutdown_app()
 
+    def open_portal_settings_dialog_from_wake(self):
+        """响应本机唤起或托盘点击：按真实配置状态记录日志并仅打开精简合一配置窗。"""
+        cfg = self.get_runtime_config()
+        if is_portal_configured(cfg):
+            logger.info("收到设置唤起请求，打开精简合一配置窗")
+        else:
+            logger.info("首次运行或未完成 UKey/结算配置，自动弹出精简合一配置窗")
+        self.open_portal_settings_dialog()
+
     def open_portal_settings_dialog(self):
-        """弹出官网同款墨绿风「UKey 与企业结算」精简合一配置窗（单例置顶复用）。"""
+        """弹出精简合一配置窗（单例置顶复用，绝不连带显示大日志主窗）。"""
+        if not getattr(self, "_show_main_window", False) and self.root.state() != "withdrawn":
+            self._hide_diagnostics()
         if self._portal_settings_dlg is not None and self._portal_settings_dlg.is_alive():
-            self._portal_settings_dlg.reload_from_disk()
             self._portal_settings_dlg.bring_to_front()
             return
 
@@ -2285,6 +2327,7 @@ class DesktopClientApp:
             self.root,
             on_saved=_on_saved,
             on_closed=_on_closed,
+            task_manager=getattr(self, "_local_tasks", None),
         )
 
     def _shutdown_app(self):
@@ -2350,8 +2393,13 @@ def main():
         a == "--open-settings" or a.startswith("bidbot://settings")
         for a in args_lower
     )
-    if want_open_settings and try_wake_existing_instance():
-        return
+    want_show_main = any(a in ("--show-main", "--debug-ui") for a in args_lower)
+    if want_open_settings:
+        if try_wake_existing_instance():
+            return
+    elif not want_show_main:
+        if is_bridge_alive():
+            return
 
     # Windows DPI 感知：让 tkinter 在高 DPI 屏幕上渲染清晰图标和文字
     try:
@@ -2363,7 +2411,15 @@ def main():
             pass
 
     root = tk.Tk()
-    DesktopClientApp(root, auto_open_settings=want_open_settings)
+    if not want_show_main:
+        root.withdraw()  # 必须早于图标、布局和任何可能处理 Tk 空闲事件的操作。
+    app = DesktopClientApp(
+        root,
+        auto_open_settings=want_open_settings,
+        show_main_window=want_show_main,
+    )
+    if getattr(app, "_portal_bridge", None) is None:
+        return
     root.mainloop()
 
 

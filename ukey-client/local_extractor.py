@@ -3,8 +3,8 @@
 核心能力：
 1. 中文文件名编码自动识别（UTF-8 flag / CP437→GBK / GB18030 / UTF-8），杜绝国网标书乱码；
 2. 魔数识别压缩格式（兼容部分 .zip 实为 tar/gz/rar/7z 的异常包）；
-3. 严格防 Zip Slip 路径穿越 + Windows 非法字符清洗 + 长路径 `\\\\?\\` 支持；
-4. 递归展开嵌套压缩包并自动清理已展开的内层压缩包；
+3. 严格防 Zip Slip 路径穿越 + Windows 非法字符清洗 + 长路径 `\\\\?\\`（含 UNC）支持；
+4. 递归展开嵌套压缩包并清理解压目录内已展开的内层压缩包（绝不修改或删除传入的原始归档包）；
 5. 自动展平多余的单层壳目录，让用户打开目录直接看到正文 Word / PDF；
 6. 自动生成 UTF-8 `文件清单.txt`。
 """
@@ -20,6 +20,8 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+from app_config import check_folder, valid_filename
 
 logger = logging.getLogger(__name__)
 
@@ -39,15 +41,18 @@ _ILLEGAL_WIN_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
 
 
 def _long_path(p: str) -> str:
-    """Windows 长路径支持，突破 MAX_PATH 260 字符限制。"""
+    """Windows 长路径支持，突破 MAX_PATH 260 字符限制（含 UNC 路径）。"""
     if os.name == "nt" and os.path.isabs(p) and not p.startswith("\\\\?\\"):
-        return "\\\\?\\" + os.path.normpath(p)
+        normalized = os.path.normpath(p)
+        if normalized.startswith("\\\\"):
+            return "\\\\?\\UNC\\" + normalized[2:]
+        return "\\\\?\\" + normalized
     return p
 
 
 def _strip_lp(p: str) -> str:
     if os.name == "nt" and p.startswith("\\\\?\\"):
-        return p[4:]
+        return "\\\\" + p[8:] if p.startswith("\\\\?\\UNC\\") else p[4:]
     return p
 
 
@@ -81,22 +86,22 @@ def build_unique_project_folder(
     lot_name: str = "",
 ) -> Path:
     """在用户指定保存目录下生成清晰、合法且不重名的项目子文件夹路径。"""
-    root = Path(base_download_dir).resolve()
-    root.mkdir(parents=True, exist_ok=True)
-
+    root = check_folder(base_download_dir)
     parts = [p.strip() for p in (project_code, notice_title, lot_name) if str(p or "").strip()]
     raw_name = "_".join(parts) if parts else f"招标文件_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     folder_name = sanitize_filename_part(raw_name, max_len=72)
 
-    candidate = root / folder_name
-    if not candidate.exists():
-        return candidate
-
-    for idx in range(2, 1000):
-        cand = root / f"{folder_name}_{idx}"
-        if not cand.exists():
-            return cand
-    return root / f"{folder_name}_{datetime.now().strftime('%H%M%S')}"
+    if not valid_filename(folder_name):
+        raise ValueError("项目目录名称无效")
+    # 独占建目录避免同名任务并发覆盖、复用已有链接或历史项目。
+    for idx in range(1, 1000):
+        candidate = root / (folder_name if idx == 1 else f"{folder_name}_{idx}")
+        try:
+            candidate.mkdir()
+        except FileExistsError:
+            continue
+        return check_folder(candidate)
+    raise FileExistsError("项目目录重名过多")
 
 
 def fix_zip_filename(raw_name: str, flag_bits: int = 0) -> str:
@@ -119,7 +124,6 @@ def fix_zip_filename(raw_name: str, flag_bits: int = 0) -> str:
 def _safe_rel_components(raw_path: str) -> list[str]:
     """将压缩包内部路径归一化为安全的相对路径片段，彻底防御 Zip Slip 穿越。"""
     norm = str(raw_path or "").replace("\\", "/")
-    # 剥离 Windows 盘符（如 C:/...）与开头的斜杠
     norm = re.sub(r"^[a-zA-Z]:", "", norm).lstrip("/")
     components: list[str] = []
     for part in norm.split("/"):
@@ -131,6 +135,8 @@ def _safe_rel_components(raw_path: str) -> list[str]:
         safe_part = _ILLEGAL_WIN_CHARS.sub("_", p).strip(" .")
         if safe_part in ("", ".", ".."):
             continue
+        if not valid_filename(safe_part):
+            raise ValueError("压缩包内文件名无效")
         components.append(safe_part)
     return components
 
@@ -261,11 +267,11 @@ def _expand_nested_archives(root_dir: Path, max_depth: int = 8) -> None:
                 _extract_single_archive(fpath, sub_dir)
                 os.remove(_long_path(str(fpath)))
                 progressed = True
+            except OSError:
+                raise
             except Exception as e:
-                logger.warning("嵌套压缩包展开失败（保留原文件）%s: %s", fpath.name, e)
+                logger.warning("嵌套压缩包展开失败（保留原文件）type=%s", type(e).__name__)
                 failed.add(str(fpath))
-                if os.path.isdir(_long_path(str(sub_dir))):
-                    shutil.rmtree(_long_path(str(sub_dir)), ignore_errors=True)
         if not progressed:
             break
 
@@ -283,7 +289,6 @@ def flatten_single_wrapper_dirs(root_dir: Path) -> None:
         if not os.path.isdir(_long_path(str(only_child))):
             break
 
-        # 先把子目录内容挪到临时名以规避同名冲突
         tmp_holder = root_dir / f"__bv_flat_{hashlib.md5(entries[0].encode('utf-8')).hexdigest()[:8]}"
         os.rename(_long_path(str(only_child)), _long_path(str(tmp_holder)))
         for item in os.listdir(_long_path(str(tmp_holder))):
@@ -367,9 +372,10 @@ def extract_archives_to_folder(
     notice_title: str = "",
     lot_name: str = "",
 ) -> tuple[list[dict[str, Any]], int]:
-    """将一份或多份国网下载产物递归解压、展平并生成 `文件清单.txt` 到 output_dir。"""
-    dest = Path(output_dir).resolve()
-    os.makedirs(_long_path(str(dest)), exist_ok=True)
+    """将一份或多份下载产物（副本）递归解压、展平并生成 `文件清单.txt` 到 output_dir。
+    严禁修改或删除传入的原始压缩包。
+    """
+    dest = check_folder(output_dir)
 
     valid_sources = [Path(p) for p in archive_paths if p and os.path.exists(_long_path(str(p)))]
     if not valid_sources:
@@ -384,7 +390,6 @@ def extract_archives_to_folder(
                 target = dest / f"{sanitize_filename_part(src.stem, max_len=42)}_{idx}"
             _extract_single_archive(src, target)
         else:
-            # 非压缩文件（如直接下载的 PDF/DOCX）直接复制到目标目录
             safe_name = sanitize_filename_part(src.name, max_len=80)
             shutil.copy2(_long_path(str(src)), _long_path(str(dest / safe_name)))
 
