@@ -1,0 +1,7 @@
+# 禁止把真实环境密钥、运行时卷数据或备份快照提交到 Git
+.env
+.env.local
+volumes/
+backups/
+!env/.env.3090.example
+!env/.env.cloud.example

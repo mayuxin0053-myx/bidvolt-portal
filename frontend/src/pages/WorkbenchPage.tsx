@@ -16,6 +16,7 @@ import {
   type WorkbenchSession,
 } from '../lib/workbenchSession';
 import type { HelperLoginResponse, WorkstationCandidate } from '../types/api';
+import { rememberLoginCompany, type RecoveryLogin } from '../lib/workbenchRecovery';
 
 interface WorkbenchPageProps {
   workbenchUrl: string;
@@ -43,6 +44,7 @@ const icon = (path: string) => (
 
 export interface WorkbenchLoginFormProps {
   initialWorkbenchUrl?: string;
+  recovery?: RecoveryLogin;
   submitLabel?: string;
   disabled?: boolean;
   onLoginSuccess: (res: HelperLoginResponse) => void;
@@ -57,27 +59,29 @@ export interface WorkbenchLoginFormProps {
 
 export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
   initialWorkbenchUrl = '',
+  recovery,
   submitLabel = '登录',
   disabled = false,
   onLoginSuccess,
   onInstallBidbot,
   renderActions,
 }) => {
-  const [account, setAccount] = useState('');
+  const [account, setAccount] = useState(recovery?.username || '');
   const [password, setPassword] = useState('');
   const [visible, setVisible] = useState(false);
 
   // 409 ACCOUNT_AMBIGUOUS 时原地动态展开 1 个企业全称输入框（绝不做下拉联想）
-  const [showCompanyField, setShowCompanyField] = useState(false);
+  const [showCompanyField, setShowCompanyField] = useState(Boolean(recovery?.requireCompany));
   const [companyName, setCompanyName] = useState('');
 
   // 多台工作站候选（选定前绝不向工作站发送密码）
-  const [candidates, setCandidates] = useState<WorkstationCandidate[]>([]);
+  const [candidates, setCandidates] = useState<WorkstationCandidate[]>(recovery?.candidates || []);
   const [selectedUrl, setSelectedUrl] = useState('');
 
   // 底部极小折叠「自定义工作站地址」
   const [showCustomBox, setShowCustomBox] = useState(false);
   const [customUrl, setCustomUrl] = useState(initialWorkbenchUrl);
+  const [updatedOrigin, setUpdatedOrigin] = useState(recovery?.updatedOrigin);
 
   // 无助手 / LNA 拒绝时的兜底面板（清空密码，仅预填账号跳工作台）
   const [fallbackStation, setFallbackStation] = useState<{
@@ -114,6 +118,7 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
   };
 
   const resetResolveContext = () => {
+    setUpdatedOrigin(undefined);
     setCandidates([]);
     setSelectedUrl('');
     setFallbackStation(null);
@@ -156,6 +161,12 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
       if (customOrigin) {
         targetUrl = customOrigin;
         targetName = customOrigin;
+      } else if (updatedOrigin && cleanAccount === recovery?.username) {
+        // 盒子重启时直接登录助手已确认的新地址，避免再次查到旧心跳。
+        targetUrl = targetName = updatedOrigin;
+      } else if (candidates.length > 1 && !selectedUrl) {
+        setFormNotice({ type: 'info', text: '请选择要连接的企业工作站' });
+        return;
       } else if (candidates.length > 1 && selectedUrl) {
         const picked = candidates.find((c) => c.workbench_url === selectedUrl);
         targetUrl = selectedUrl;
@@ -215,6 +226,8 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
         });
         clearPassword();
         rememberWorkbenchOrigin(loginRes.workbench_url || targetUrl);
+        rememberLoginCompany(loginRes, showCompanyField ? cleanCompany
+          : !customOrigin && cleanAccount === recovery?.username ? recovery.companyName : undefined);
         onLoginSuccess(loginRes);
       } catch (err) {
         clearPassword();
@@ -594,7 +607,7 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
         )}
       </section>
       <p style={{ margin: '16px 0 0', fontSize: 12, color: '#7C8D8B', textAlign: 'center' }}>
-        密码仅由本机助手在企业局域网直连工作站认证，绝不上传云端 · 技术支持 15312065105
+        密码仅由本机助手在企业局域网直连工作站认证，绝不上传云端{window.BVBoxAssets?.hotline && ` · 技术支持 ${window.BVBoxAssets.hotline}`}
       </p>
     </div>
   );

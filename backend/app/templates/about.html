@@ -84,26 +84,53 @@
 <div class="content-section">
     <h3 class="section-heading">投标助手客户端下载</h3>
     <div class="section-body">
-        {% if latest_client %}
+        {% set version = latest_client.version if latest_client else fallback_version %}
         <div style="display:flex; flex-wrap:wrap; align-items:center; gap:16px;">
             <div style="flex:1; min-width:240px;">
-                <div><strong>最新版本：</strong>v{{ latest_client.version }}</div>
-                <div><strong>文件大小：</strong>{{ '%.1f'|format(latest_client.file_size / 1048576) }} MB</div>
-                {% if latest_client.published_at %}
-                <div><strong>发布时间：</strong>{{ latest_client.published_at.strftime('%Y-%m-%d %H:%M') }}</div>
-                {% endif %}
-                {% if latest_client.release_notes %}
-                <div style="margin-top:8px;"><strong>更新说明：</strong>{{ latest_client.release_notes }}</div>
+                <div><strong>推荐版本：</strong>v<span id="installer-version">{{ version }}</span></div>
+                {% if latest_client %}
+                <div id="installer-details">
+                    <div><strong>文件大小：</strong>{{ '%.1f'|format(latest_client.file_size / 1048576) }} MB</div>
+                    {% if latest_client.published_at %}
+                    <div><strong>发布时间：</strong>{{ latest_client.published_at.strftime('%Y-%m-%d %H:%M') }}</div>
+                    {% endif %}
+                    {% if latest_client.release_notes %}
+                    <div style="margin-top:8px;"><strong>更新说明：</strong>{{ latest_client.release_notes }}</div>
+                    {% endif %}
+                </div>
                 {% endif %}
             </div>
             <div>
-                <a href="{{ url_for('client_versions.api_download_version', version=latest_client.version) }}"
-                   class="btn btn-primary">&#11015; 下载客户端 v{{ latest_client.version }}</a>
+                <a id="installer-link" href="{{ url_for('client_versions.api_download_version', version=version) }}"
+                   download="BidCopilot_Setup_{{ version }}.exe"
+                   class="btn btn-primary">&#11015; 下载客户端 v{{ version }}</a>
             </div>
         </div>
-        {% else %}
-        <div class="text-secondary">暂无可下载的客户端版本，请联系管理员发布。</div>
-        {% endif %}
     </div>
 </div>
+<script>
+(async () => {
+    // 与新版官网一致，优先使用检查更新接口。请求失败时保留服务端渲染的下载链接。
+    const link = document.getElementById('installer-link');
+    const current = document.getElementById('installer-version');
+    try {
+        const response = await fetch('{{ url_for("client_versions.api_check_update", current_version="0.0.0") }}',
+            { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!data.available || data.file_available === false || !data.download_url ||
+            !/^\d+\.\d+\.\d+$/.test(data.version) ||
+            data.version.localeCompare('{{ fallback_version }}', 'en', { numeric: true }) < 0) return;
+        const url = new URL(data.download_url, location.origin);
+        if (url.origin !== location.origin || url.username || url.password) return;
+        if (data.version !== current.textContent) document.getElementById('installer-details')?.remove();
+        current.textContent = data.version;
+        link.href = url.href;
+        link.download = `BidCopilot_Setup_${data.version}.exe`;
+        link.textContent = `⬇ 下载客户端 v${data.version}`;
+    } catch {
+        // 保留服务端链接。
+    }
+})();
+</script>
 {% endblock %}

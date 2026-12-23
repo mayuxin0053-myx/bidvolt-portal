@@ -1,0 +1,158 @@
+# ==============================================================================
+# BidVolt 官网 Docker Compose 生产部署编排
+# - 兼容 3090 Windows 服务器（与运营平台同机联调）
+# - 平滑兼容后期纯云端 Linux 服务器（切换 DATABASE_URL=postgresql+psycopg://...）
+# - 整套内存上限合计 1408 MiB（≤ 1.5 GB），为同机其他服务保留资源
+# - 单一标讯采集点红线：portal-backend 强制 ENABLE_SCRAPER=0，仅独立 portal-scraper 运行采集
+# ==============================================================================
+
+name: ${COMPOSE_PROJECT_NAME:-bidvolt-portal}
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+x-backend-env: &backend-common-env
+  TZ: "Asia/Shanghai"
+  # compose exec 登记版本时继承此路径，与入口脚本生成的配置一致。
+  BIDVOLT_CONFIG_PATH: "/tmp/portal-config.toml"
+  PORTAL_PUBLIC_MODE: "${PORTAL_PUBLIC_MODE:-1}"
+  FLASK_SECRET_KEY: "${FLASK_SECRET_KEY:-change-me-before-production}"
+  DEFAULT_ADMIN_USERNAME: "${DEFAULT_ADMIN_USERNAME:-admin}"
+  DEFAULT_ADMIN_PASSWORD: "${DEFAULT_ADMIN_PASSWORD:-change-me-admin-password}"
+  DEFAULT_ADMIN_EMAIL: "${DEFAULT_ADMIN_EMAIL:-admin@localhost}"
+  DATABASE_URL: "${DATABASE_URL:-sqlite:////data/db/app.db}"
+  DB_POOL_SIZE: "${DB_POOL_SIZE:-10}"
+  DB_MAX_OVERFLOW: "${DB_MAX_OVERFLOW:-20}"
+  DB_POOL_RECYCLE: "${DB_POOL_RECYCLE:-1800}"
+  USE_NGINX_X_ACCEL: "${USE_NGINX_X_ACCEL:-1}"
+  NGINX_X_ACCEL_PREFIX: "/_internal_client_packages"
+  CLIENT_PACKAGES_DIR: "/data/client_packages"
+  ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL: "${ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL:-0}"
+  NOTICE_DOWNLOAD_ALL_MAX_MB: "${NOTICE_DOWNLOAD_ALL_MAX_MB:-50}"
+  PORTAL_TRUST_PROXY: "${PORTAL_TRUST_PROXY:-1}"
+  BIDVOLT_WORKBENCH_URL: "${BIDVOLT_WORKBENCH_URL:-}"
+  BIDVOLT_OPS_AUTH_MODE: "${BIDVOLT_OPS_AUTH_MODE:-bidvolt_ops}"
+  BIDVOLT_OPS_AUTH_URL: "${BIDVOLT_OPS_AUTH_URL:-}"
+  OPS_RESOLVE_URL: "${OPS_RESOLVE_URL:-}"
+  OPS_RESOLVE_BASE_URL: "${OPS_RESOLVE_BASE_URL:-}"
+  OPS_INTERNAL_TOKEN: "${OPS_INTERNAL_TOKEN:-}"
+  OPS_RESOLVE_TOKEN: "${OPS_RESOLVE_TOKEN:-}"
+  OPS_RECORDS_API_BASE: "${OPS_RECORDS_API_BASE:-}"
+  OPS_RESOLVE_TIMEOUT: "${OPS_RESOLVE_TIMEOUT:-5.0}"
+  BIDVOLT_UKEY_DAEMON_URL: "${BIDVOLT_UKEY_DAEMON_URL:-http://127.0.0.1:58902/UTCDaemon/}"
+  LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+  SCRAPER_INITIAL_START_DATE: "${SCRAPER_INITIAL_START_DATE:-2026-01-01}"
+  SCRAPER_REQUEST_INTERVAL: "${SCRAPER_REQUEST_INTERVAL:-0.5}"
+
+services:
+  portal-nginx:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.frontend
+      args:
+        VITE_DEFAULT_WORKBENCH_URL: "${VITE_DEFAULT_WORKBENCH_URL:-}"
+        VITE_UKEY_DAEMON_URL: "${VITE_UKEY_DAEMON_URL:-http://127.0.0.1:58902/UTCDaemon/}"
+    image: "${PORTAL_NGINX_IMAGE:-bidvolt-portal-nginx:latest}"
+    restart: unless-stopped
+    ports:
+      - "${PORTAL_BIND_ADDR:-0.0.0.0}:${PORTAL_HTTP_PORT:-18088}:80"
+    environment:
+      TZ: "Asia/Shanghai"
+      PORTAL_SERVER_NAME: "${PORTAL_SERVER_NAME:-_}"
+      PORTAL_BACKEND_HOST: "portal-backend"
+      PORTAL_BACKEND_PORT: "8080"
+      PORTAL_API_CACHE_TTL: "${PORTAL_API_CACHE_TTL:-45s}"
+      PORTAL_DOWNLOAD_RATE_LIMIT: "${PORTAL_DOWNLOAD_RATE_LIMIT:-0}"
+    volumes:
+      - "${PORTAL_CLIENT_PACKAGES_DIR:-./volumes/client_packages}:/data/client_packages:ro"
+    depends_on:
+      portal-backend:
+        condition: service_healthy
+    networks:
+      - portal-net
+    cpus: 0.50
+    mem_limit: 256m
+    mem_reservation: 64m
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/nginx-health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  portal-backend:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.backend
+    image: "${PORTAL_BACKEND_IMAGE:-bidvolt-portal-backend:latest}"
+    restart: unless-stopped
+    # 仅容器内网 8080 通信，严禁直接暴露宿主机端口
+    expose:
+      - "8080"
+    command: ["web"]
+    environment:
+      <<: *backend-common-env
+      # 红线：Web 容器强制禁用内置爬虫调度器
+      ENABLE_SCRAPER: "0"
+      GUNICORN_WORKERS: "${GUNICORN_WORKERS:-2}"
+      GUNICORN_THREADS: "${GUNICORN_THREADS:-4}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - "${PORTAL_DATA_DIR:-./volumes/db}:/data/db"
+      - "${PORTAL_DOWNLOADS_DIR:-./volumes/downloads}:/data/downloads"
+      - "${PORTAL_CLIENT_PACKAGES_DIR:-./volumes/client_packages}:/data/client_packages:ro"
+      - "${PORTAL_LOGS_DIR:-./volumes/logs}:/data/logs"
+    networks:
+      - portal-net
+    cpus: 1.00
+    mem_limit: 768m
+    mem_reservation: 256m
+    logging: *default-logging
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request, sys; r = urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3); sys.exit(0 if r.status == 200 else 1)",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+
+  portal-scraper:
+    image: "${PORTAL_BACKEND_IMAGE:-bidvolt-portal-backend:latest}"
+    profiles:
+      - scraper
+    restart: unless-stopped
+    command: ["scraper"]
+    # 采集进程不监听 Web 端口，避免继承后端镜像的 HTTP 探针。
+    healthcheck:
+      disable: true
+    environment:
+      <<: *backend-common-env
+      ENABLE_SCRAPER: "${ENABLE_SCRAPER:-1}"
+      SCRAPER_LOCK_FILE: "/data/db/ecp_scraper.lock"
+    volumes:
+      - "${PORTAL_DATA_DIR:-./volumes/db}:/data/db"
+      - "${PORTAL_DOWNLOADS_DIR:-./volumes/downloads}:/data/downloads"
+      - "${PORTAL_LOGS_DIR:-./volumes/logs}:/data/logs"
+    depends_on:
+      portal-backend:
+        condition: service_healthy
+    networks:
+      - portal-net
+    cpus: 0.50
+    mem_limit: 384m
+    mem_reservation: 128m
+    logging: *default-logging
+
+networks:
+  portal-net:
+    driver: bridge

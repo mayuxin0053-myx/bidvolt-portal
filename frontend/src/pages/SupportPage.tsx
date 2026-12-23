@@ -1,9 +1,10 @@
+import type { ClientInstaller } from '../lib/clientInstaller';
 import React, { useState } from 'react';
 import { isNewerVersion } from '../api/ukey';
-import type { BidbotBridgeStatus, PortalConfig, PortalRoute } from '../types/api';
+import type { BidbotBridgeStatus, PortalRoute } from '../types/api';
 
 interface SupportPageProps {
-  config: PortalConfig | null;
+  installer: ClientInstaller;
   bidbotStatus: BidbotBridgeStatus;
   onInstallOrConfigureBidbot: () => void;
   onOpenBuy: (model: 'both' | 'mini' | 'pro') => void;
@@ -55,21 +56,18 @@ const CARD_ICONS = [
   'M3 15v-4a9 9 0 0 1 18 0v6q0 4-6 4h-3M3 11h4v6H3zM21 11h-4v6h4',
 ];
 
-const HOTLINE = '15312065105';
-
 export const SupportPage: React.FC<SupportPageProps> = ({
-  config,
+  installer,
   bidbotStatus,
   onInstallOrConfigureBidbot,
   onOpenBuy,
   onNavigate,
   onNotify,
 }) => {
+  const HOTLINE = window.BVBoxAssets?.hotline || '';
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
-  const latestPublishedVersion = config?.latest_client?.file_available
-    ? config.latest_client.version
-    : '';
+  const latestPublishedVersion = installer.version;
   const hasUpgrade = Boolean(
     bidbotStatus.reachable &&
       bidbotStatus.version &&

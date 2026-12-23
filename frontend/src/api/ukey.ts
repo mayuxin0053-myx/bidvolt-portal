@@ -203,7 +203,7 @@ export async function checkSigningClient(
             return { helper, state: 'certificateError', message: data.message || '' };
           }
           if (isNewerVersion(helper.version, '1.0.9')) {
-            return { helper, state: 'unknown', message: '当前助手无法区分未读取到电子钥匙和签章服务异常。请检查客户端和电子钥匙，或升级至 1.0.9 及以上版本。' };
+            return { helper, state: 'unknown', message: '当前助手无法区分未读取到电子钥匙和签章服务异常。请检查客户端和电子钥匙，或升级至最新版投标助手。' };
           }
           return { helper, state: 'unknown', message: data.message || '无法识别签章服务响应。请检查优泰 Office 签章客户端后重新检测。' };
         }
@@ -704,8 +704,38 @@ export async function helperWorkbenchLogout(timeoutMs = 4000): Promise<{ authent
   }
 }
 
+export async function helperRefreshOrigin(workbenchUrl: string): Promise<
+  (HelperWorkbenchSession & { switched: boolean }) | { revoked: true; workbench_url: string }
+> {
+  const resp = await fetch(`${getSavedBidbotBridgeUrl()}/workbench/refresh-origin`, {
+    method: 'POST',
+    credentials: 'omit',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json', ...BRIDGE_HEADERS },
+    body: JSON.stringify({ workbench_url: workbenchUrl }),
+    signal: AbortSignal.timeout(9000),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    // 仅接受助手已提交的 401 换址结果，过期请求不能覆盖后来登录的地址。
+    if (resp.status === 401 && data.code === 'SESSION_REVOKED' && data.workbench_url === workbenchUrl) {
+      return { revoked: true, workbench_url: workbenchUrl };
+    }
+    throw new LocalBridgeError(data.message || '未能更新工作站地址', resp.status, data.code);
+  }
+  return {
+    switched: data.switched === true,
+    authenticated: data.authenticated === true,
+    workbench_url: String(data.workbench_url || ''),
+    user: data.user ? { id: data.user.id, username: data.user.username } : null,
+    must_change_password: Boolean(data.must_change_password),
+    expires_at: data.expires_at || null,
+  };
+}
+
+// 要等到助手直连工作站的超时（补票 10 秒、建项 15 秒）后才能收到可恢复的 504。
 export async function helperRequestSsoTicket(
-  timeoutMs = 8000,
+  timeoutMs = 13000,
 ): Promise<{ sso_ticket: string; ticket_expires_in: number; workbench_url?: string }> {
   const base = getSavedBidbotBridgeUrl();
   const controller = new AbortController();
@@ -760,7 +790,7 @@ export async function helperStartSendBid(
     local_task_id: string;
     archive_ids?: string[];
   },
-  timeoutMs = 10000,
+  timeoutMs = 20000,
 ): Promise<{ job_id: string; status: string }> {
   const base = getSavedBidbotBridgeUrl();
   const controller = new AbortController();

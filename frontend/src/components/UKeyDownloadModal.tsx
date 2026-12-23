@@ -1,3 +1,4 @@
+import type { ClientInstaller } from '../lib/clientInstaller';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   checkSigningClient,
@@ -8,7 +9,7 @@ import {
   type SigningCheck,
 } from '../api/ukey';
 import { ProtoIcon } from './ProtoIcons';
-import type { BidbotBridgeStatus, LocalDownloadTask, PortalConfig } from '../types/api';
+import type { BidbotBridgeStatus, LocalDownloadTask } from '../types/api';
 import '../styles/download-precheck-modal.css';
 
 export interface UKeyDownloadTarget {
@@ -29,10 +30,10 @@ interface UKeyDownloadModalProps {
   open: boolean;
   target: UKeyDownloadTarget | null;
   initialSigning?: Promise<SigningCheck> | null;
-  config: PortalConfig | null;
+  installer: ClientInstaller;
   bidbotStatus: BidbotBridgeStatus;
   onRefreshBidbotStatus?: () => Promise<BidbotBridgeStatus>;
-  onInstallBidbot?: () => void;
+  onInstallBidbot: () => void;
   onOpenBidbotSettings: () => void;
   onClose: () => void;
   onCreated: (task: LocalDownloadTask) => void;
@@ -100,7 +101,7 @@ export const UKeyDownloadModal: React.FC<UKeyDownloadModalProps> = (props) => {
 function DownloadPrecheck({
   target,
   initialSigning,
-  config,
+  installer,
   bidbotStatus,
   onRefreshBidbotStatus,
   onInstallBidbot,
@@ -167,28 +168,12 @@ function DownloadPrecheck({
 
   const allReady = helperState === 'ready' && signingState === 'ready';
   const project = [target.project_name, target.lot_name, target.package_name].filter(Boolean).join(' · ');
-  const installerUrl = config?.latest_client?.download_url;
-  const latestClientVersion = config?.latest_client?.version || '';
-  const offerUpgrade = signingState === 'unknown' && Boolean(version) && isNewerVersion(version as string, '1.0.9') &&
-    Boolean(config?.latest_client?.file_available) &&
-    Boolean(latestClientVersion) &&
-    !isNewerVersion(latestClientVersion, '1.0.9');
+  const offerUpgrade = signingState === 'unknown' && Boolean(version) &&
+    isNewerVersion(version as string, '1.0.9') && isNewerVersion(version as string, installer.version);
 
   useEffect(() => {
     setErrorMsg('');
   }, [helperState]);
-
-  const installHelper = () => {
-    if (onInstallBidbot) return onInstallBidbot();
-    if (!installerUrl) {
-      setErrorMsg('暂未提供助手安装包，请稍后重试。');
-      return;
-    }
-    const link = document.createElement('a');
-    link.href = installerUrl;
-    link.download = '';
-    link.click();
-  };
 
   const recheck = () => {
     setErrorMsg('');
@@ -321,7 +306,7 @@ function DownloadPrecheck({
               <>
                 <p>首次使用请先下载并安装（安装后可设置保存目录）；已安装请从桌面或开始菜单启动。</p>
                 <div className="download-check-actions">
-                  <button type="button" onClick={installHelper}>下载弈举投标助手安装包</button>
+                  <button type="button" onClick={onInstallBidbot}>下载弈举投标助手安装包</button>
                   <button type="button" onClick={() => {
                     onOpenBidbotSettings();
                     recheck();
@@ -336,7 +321,7 @@ function DownloadPrecheck({
                 <p>{renderSigningDescription()}</p>
                 <div className="download-check-actions">
                   {showSigningUpgrade && (
-                    <button type="button" onClick={installHelper}>升级投标助手</button>
+                    <button type="button" onClick={onInstallBidbot}>升级投标助手</button>
                   )}
                   {showSigningDownload && (
                     <a href={SIGN_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">

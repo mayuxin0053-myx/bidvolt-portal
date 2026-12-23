@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { WorkbenchLoginForm, WorkbenchLogo } from '../pages/WorkbenchPage';
 import type { HelperLoginResponse, SendBidTarget } from '../types/api';
+import type { RecoveryLogin } from '../lib/workbenchRecovery';
 import '../styles/handoff-modal.css';
 
 export type HandoffModalMode = 'login_and_bid' | 'relogin_resume';
@@ -10,6 +11,7 @@ interface HandoffModalProps {
   target: SendBidTarget | null;
   workbenchUrl: string;
   reloginReason?: string;
+  recovery?: RecoveryLogin;
   onLoginSuccess: (res: HelperLoginResponse) => void;
   onInstallBidbot: () => void;
   onClose: () => void;
@@ -20,6 +22,7 @@ export const HandoffModal: React.FC<HandoffModalProps> = ({
   target,
   workbenchUrl,
   reloginReason,
+  recovery,
   onLoginSuccess,
   onInstallBidbot,
   onClose,
@@ -60,12 +63,12 @@ export const HandoffModal: React.FC<HandoffModalProps> = ({
         <div className="bvp-handoff-heading">
           <WorkbenchLogo />
           <h2 id="handoff-heading">
-            {isRelogin ? '会话已失效，请重新登录' : '登录弈举投标工作台'}
+            {isRelogin && !recovery ? '会话已失效，请重新登录' : '登录弈举投标工作台'}
           </h2>
           <button className="bvp-handoff-close" type="button" aria-label="关闭" onClick={onClose}>×</button>
         </div>
         <p id="handoff-guide">
-          {isRelogin
+          {isRelogin || recovery
             ? (reloginReason || '工作台登录态已失效，使用同一账号重新登录后将自动续传未完成的标书原包')
             : '登录成功后，助手将在后台把原始招标包直传工作站，同时免登打开工作台'}
         </p>
@@ -87,8 +90,9 @@ export const HandoffModal: React.FC<HandoffModalProps> = ({
         )}
 
         <WorkbenchLoginForm
-          initialWorkbenchUrl={workbenchUrl}
-          submitLabel={isRelogin ? '重新登录并续传' : '登录并去投标'}
+          recovery={recovery}
+          initialWorkbenchUrl={recovery?.updatedOrigin || workbenchUrl}
+          submitLabel={!target ? '重新登录' : isRelogin ? '重新登录并续传' : '登录并去投标'}
           onInstallBidbot={onInstallBidbot}
           onLoginSuccess={onLoginSuccess}
           renderActions={({ submitting, submitLabel, disabled }) => (

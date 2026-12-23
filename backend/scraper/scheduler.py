@@ -13,10 +13,12 @@
 """
 
 import argparse
+from contextlib import contextmanager
 import logging
 import os
 import warnings
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 
@@ -24,12 +26,78 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 warnings.filterwarnings('ignore', message='Unverified HTTPS request')
 
 # 使用统一日志框架
-from app.config import setup_logging
+from app.config import LOG_CONFIG, setup_logging
 setup_logging('scheduler')
 logger = logging.getLogger(__name__)
 
 SCRAPE_JOB_NAME = 'ecp_notice'
 FIRST_RUN_LOOKBACK_DAYS = 30
+BEIJING_TZ = ZoneInfo('Asia/Shanghai')
+
+
+def is_scraper_enabled(env=None) -> bool:
+    """检查是否允许启动标讯抓取调度器。
+
+    - 若显式设置了 ENABLE_SCRAPER=0/false/no/off，返回 False（防止 Web 容器误启爬虫）；
+    - 若显式设置了 ENABLE_SCRAPER=1/true/yes/on，返回 True；
+    - 未设置环境变量时，直接运行本模块默认返回 True 以保持手工 CLI 向后兼容。
+    """
+    env_map = os.environ if env is None else env
+    raw = env_map.get('ENABLE_SCRAPER')
+    if raw is None or str(raw).strip() == '':
+        return True
+    return str(raw).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+@contextmanager
+def acquire_scraper_lock(lock_path: str | None = None):
+    """单点标讯采集文件锁，杜绝同宿主机/共享卷内并发启动多个调度器。"""
+    target = (
+        lock_path
+        or os.environ.get('SCRAPER_LOCK_FILE')
+        or os.path.join(LOG_CONFIG['dir'], 'ecp_scraper.lock')
+    )
+    parent = os.path.dirname(os.path.abspath(target))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+
+    fh = open(target, 'a+b')
+    locked = False
+    try:
+        if os.name == 'nt':
+            import msvcrt
+            fh.seek(0)
+            try:
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                locked = True
+            except OSError as exc:
+                raise RuntimeError(f'已有另一个标讯调度器实例持有锁: {target}') from exc
+        else:
+            import fcntl
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                locked = True
+            except OSError as exc:
+                raise RuntimeError(f'已有另一个标讯调度器实例持有锁: {target}') from exc
+
+        fh.seek(0)
+        fh.truncate()
+        fh.write(f'{os.getpid()}\n'.encode('ascii'))
+        fh.flush()
+        yield target
+    finally:
+        if locked:
+            try:
+                if os.name == 'nt':
+                    import msvcrt
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+        fh.close()
 
 
 def _get_resume_start(now_utc=None):
@@ -290,42 +358,52 @@ def main():
         return
 
     if args.once is not None:
+        if not is_scraper_enabled():
+            logger.info("ENABLE_SCRAPER 已关闭，跳过单次抓取")
+            return
         start_date = args.once if args.once else None
         logger.info("手动触发单次抓取, 起始日期: %s", start_date or '配置默认')
-        run_scrape_job(start_date=start_date)
+        with acquire_scraper_lock():
+            run_scrape_job(start_date=start_date)
         return
 
-    # 定时调度：每天 07:10、12:10、20:10 执行
-    scheduler = BlockingScheduler()
-
-    def incremental_job():
-        """从上次成功抓取检查点继续执行。"""
-        run_scrape_job(use_checkpoint=True)
-
-    scheduler.add_job(
-        incremental_job,
-        trigger='cron',
-        hour='7,12,20',
-        minute=10,
-        id='ecp_scrape',
-        name='ECP公告定时增量抓取',
-        misfire_grace_time=3600,
-        coalesce=True,
-    )
-
-    # 启动时立即从上次成功抓取检查点执行；首次启动回溯 30 天
-    logger.info("调度器启动，立即从上次成功抓取检查点执行...")
-    try:
-        run_scrape_job(use_checkpoint=True)
-    except KeyboardInterrupt:
-        logger.info("用户中断，退出")
+    if not is_scraper_enabled():
+        logger.info("ENABLE_SCRAPER 已关闭，标讯定时调度器不启动（请仅在 portal-scraper 单实例中启用）")
         return
 
-    logger.info("定时任务已注册: 每天 07:10、12:10、20:10 执行")
-    try:
-        scheduler.start()
-    except (KeyboardInterrupt, SystemExit):
-        logger.info("调度器已停止")
+    with acquire_scraper_lock():
+        # 定时调度：北京时间每天 07:10、12:10、20:10 执行
+        scheduler = BlockingScheduler(timezone=BEIJING_TZ)
+
+        def incremental_job():
+            """从上次成功抓取检查点继续执行。"""
+            run_scrape_job(use_checkpoint=True)
+
+        scheduler.add_job(
+            incremental_job,
+            trigger='cron',
+            hour='7,12,20',
+            minute=10,
+            timezone=BEIJING_TZ,
+            id='ecp_scrape',
+            name='ECP公告定时增量抓取',
+            misfire_grace_time=3600,
+            coalesce=True,
+        )
+
+        # 启动时立即从上次成功抓取检查点执行；首次启动回溯 30 天
+        logger.info("调度器启动（单实例锁已获取，时区 Asia/Shanghai），立即从上次成功抓取检查点执行...")
+        try:
+            run_scrape_job(use_checkpoint=True)
+        except KeyboardInterrupt:
+            logger.info("用户中断，退出")
+            return
+
+        logger.info("定时任务已注册: 北京时间每天 07:10、12:10、20:10 执行")
+        try:
+            scheduler.start()
+        except (KeyboardInterrupt, SystemExit):
+            logger.info("调度器已停止")
 
 
 if __name__ == '__main__':

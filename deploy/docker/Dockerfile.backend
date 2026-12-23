@@ -1,0 +1,63 @@
+# syntax=docker/dockerfile:1.7
+# ==============================================================================
+# BidVolt 官网后端镜像（同时支持 Web / Gunicorn 与单点标讯采集 portal-scraper）
+# - 基础镜像：python:3.11-slim
+# - 非 root 用户运行（portal:10001）
+# - 严禁将 客户端安装包或本地 SQLite 数据库打包进镜像层
+# ==============================================================================
+
+FROM python:3.11-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    TZ=Asia/Shanghai \
+    PORTAL_BACKEND_DIR=/app/backend \
+    PORTAL_PUBLIC_MODE=1 \
+    ENABLE_SCRAPER=0 \
+    USE_NGINX_X_ACCEL=1 \
+    NGINX_X_ACCEL_PREFIX=/_internal_client_packages \
+    CLIENT_PACKAGES_DIR=/data/client_packages \
+    ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL=0
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tzdata ca-certificates libpq5 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 portal \
+    && useradd --uid 10001 --gid 10001 --home-dir /app --shell /usr/sbin/nologin portal \
+    && mkdir -p /app/backend /app/deploy_scripts /data/db /data/downloads /data/client_packages /data/logs /data/uploads \
+    && chown -R portal:portal /app /data
+
+WORKDIR /app/backend
+
+COPY backend/requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt \
+    && pip install --no-cache-dir gunicorn "psycopg[binary]" psycopg2-binary
+
+COPY --chown=portal:portal backend/ /app/backend/
+COPY --chown=portal:portal deploy/docker/scripts/seed_client_version.py /app/deploy_scripts/seed_client_version.py
+COPY deploy/docker/backend-entrypoint.sh /usr/local/bin/portal-entrypoint.sh
+
+# 双重兜底：确保任何本地数据库、敏感配置或安装包不会被打包进镜像层
+RUN sed -i 's/\r$//' /usr/local/bin/portal-entrypoint.sh \
+    && chmod 0755 /usr/local/bin/portal-entrypoint.sh \
+    && rm -rf /app/backend/.venv /app/backend/.pytest_cache \
+       /app/backend/app.db /app/backend/app.db-wal /app/backend/app.db-shm \
+       /app/backend/config.toml /app/backend/.env \
+       /app/backend/logs/* /app/backend/downloads/* \
+       /app/backend/unzip_uploads/* /app/backend/unzip_extracted/* \
+       /app/backend/parse_uploads/* /app/backend/parse_extracted/* \
+       /app/backend/chunked_uploads/* \
+       /app/backend/app/client_versions/*.exe /app/backend/app/client_versions/*.msi \
+    && chown -R portal:portal /app /data
+
+USER portal
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=20s --timeout=5s --start-period=25s --retries=3 \
+    CMD python -c "import urllib.request, sys; r = urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3); sys.exit(0 if r.status == 200 else 1)"
+
+ENTRYPOINT ["/usr/local/bin/portal-entrypoint.sh"]
+CMD ["web"]
