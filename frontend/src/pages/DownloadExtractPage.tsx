@@ -1,21 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import {
-  createLocalDownloadTask,
-  isNewerVersion,
-  localFailure,
-  openLocalFolder,
-} from '../api/ukey';
+import { createLocalDownloadTask, isNewerVersion, localFailure, openLocalFolder } from '../api/ukey';
 import { syncDownloadRecordsToStorage } from '../api/storage';
 import { ProtoIcon } from '../components/ProtoIcons';
-import type {
-  BidbotBridgeStatus,
-  LocalDownloadTask,
-  PortalConfig,
-  PortalRoute,
-  WorkbenchHandoffRequest,
-} from '../types/api';
+import { StationStage, ThemeSwitch, useNoticeRail, type NoticeThemeProps } from '../components/NoticeControls';
+import type { BidbotBridgeStatus, LocalDownloadTask, PortalConfig, PortalRoute } from '../types/api';
 
-interface DownloadExtractPageProps {
+interface DownloadExtractPageProps extends NoticeThemeProps {
   config: PortalConfig | null;
   bidbotStatus: BidbotBridgeStatus;
   localTasks: LocalDownloadTask[];
@@ -27,83 +17,88 @@ interface DownloadExtractPageProps {
   onEnsureBidbotConfigured: (onReady: () => void) => void;
   onOpenBidFromLocalTask: (task: LocalDownloadTask) => void;
   onNavigate: (route: PortalRoute, params?: { noticeId?: number }) => void;
+  onOpenBuy: (model: 'both') => void;
+  onOpenVideo: () => void;
   onNotify: (msg: string, type?: 'success' | 'info' | 'error') => void;
 }
 
+type StatusFilter = 'all' | 'completed' | 'active' | 'error';
+
 function getStatusBadge({ status, error_msg, message, stage }: LocalDownloadTask) {
-  if (status === 'completed') {
-    return { text: '已解压到本地', className: 'bv-308h-status is-done' };
-  }
-  if (status === 'running') {
-    return { text: '下载解压中…', className: 'bv-308h-status is-running' };
-  }
-  if (status === 'pending') {
-    return { text: '本机排队中', className: 'bv-308h-status is-pending' };
-  }
+  if (status === 'completed') return { text: '已解压', className: 'is-done' };
+  if (status === 'running') return { text: '下载解压中', className: 'is-running' };
+  if (status === 'pending') return { text: '等待处理', className: 'is-pending' };
   const interrupted = ['interrupted', 'disconnected', '连接中断'].includes(status) ||
     (status === 'failed' && [error_msg, message, stage].some((text) => text?.includes('连接中断')));
   if (interrupted || ['failed', 'error', '下载失败'].includes(status)) {
-    return {
-      text: interrupted ? '连接中断' : '下载失败',
-      className: 'bv-308h-status is-failed',
-      retryable: true,
-    };
+    return { text: interrupted ? '连接中断' : '下载失败', className: 'is-failed', retryable: true };
   }
-  return { text: status || '处理中', className: 'bv-308h-status' };
+  return { text: status || '处理中', className: 'is-neutral' };
+}
+
+function isErrorTask(task: LocalDownloadTask) {
+  return getStatusBadge(task).retryable === true;
+}
+
+function formatTaskTime(value: string) {
+  if (!value) return '—';
+  const date = new Date(value.replace(' ', 'T'));
+  if (Number.isNaN(date.getTime())) return value.slice(0, 16);
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(date).replace(/\//g, '-');
+}
+
+function fileMeta(file: { name?: string; path?: string; rel_path?: string; ext?: string }) {
+  const path = file.rel_path || file.name || file.path || '未命名文件';
+  const ext = (file.ext || path.split('.').pop() || '').toLowerCase().replace('.', '');
+  if (['doc', 'docx'].includes(ext)) return { label: 'W', type: 'word', path };
+  if (['xls', 'xlsx', 'csv'].includes(ext)) return { label: 'X', type: 'sheet', path };
+  if (ext === 'pdf') return { label: 'A', type: 'pdf', path };
+  if (['zip', 'rar', '7z'].includes(ext)) return { label: 'Z', type: 'archive', path };
+  return { label: ext.slice(0, 1).toUpperCase() || '·', type: 'other', path };
 }
 
 export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
-  config,
-  bidbotStatus,
-  localTasks,
-  loading,
-  onRefreshTasks,
-  onOpenBidbotSettings,
-  onInstallOrConfigureBidbot,
-  onEnsureBidbotConfigured,
-  onOpenBidFromLocalTask,
-  onNavigate,
-  onNotify,
+  config, bidbotStatus, localTasks, downloadDir, loading, onRefreshTasks, onOpenBidbotSettings,
+  onInstallOrConfigureBidbot, onEnsureBidbotConfigured, onOpenBidFromLocalTask, onNavigate,
+  theme, onThemeChange, onOpenBuy, onOpenVideo, onNotify,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
-  const latestPublishedVersion = config?.latest_client?.file_available
-    ? config.latest_client.version
-    : '';
+  const [promoCollapsed, togglePromo] = useNoticeRail('bv.downloads.promoCollapsed');
+
+  const latestPublishedVersion = config?.latest_client?.file_available ? config.latest_client.version : '';
   const version = bidbotStatus.version || latestPublishedVersion;
-  const hasUpgrade = Boolean(
-    bidbotStatus.reachable &&
-      bidbotStatus.version &&
-      latestPublishedVersion &&
-      isNewerVersion(bidbotStatus.version, latestPublishedVersion),
-  );
+  const hasUpgrade = Boolean(bidbotStatus.reachable && bidbotStatus.version && latestPublishedVersion && isNewerVersion(bidbotStatus.version, latestPublishedVersion));
+  const helperOk = bidbotStatus.reachable && bidbotStatus.configured;
+  const helperStatusText = helperOk ? '已运行' : bidbotStatus.reachable ? '待配置' : '未启动';
 
   const filteredTasks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return localTasks;
-    return localTasks.filter((t) => {
-      const filesText = (t.files || []).map((f) => f.path || f.rel_path || f.name).join(' ');
-      return [
-        t.notice_title,
-        t.project_code,
-        t.lot_code,
-        t.lot_name,
-        t.package_name,
-        t.stage,
-        t.output_dir,
-        filesText,
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(q);
+    return localTasks.filter((task) => {
+      const inStatus = statusFilter === 'all'
+        || (statusFilter === 'completed' && task.status === 'completed')
+        || (statusFilter === 'active' && ['running', 'pending'].includes(task.status))
+        || (statusFilter === 'error' && isErrorTask(task));
+      if (!inStatus) return false;
+      if (!q) return true;
+      const filesText = (task.files || []).map((file) => file.path || file.rel_path || file.name).join(' ');
+      return [task.notice_title, task.project_code, task.lot_code, task.lot_name, task.package_name, task.stage, task.message, task.output_dir, filesText].join(' ').toLowerCase().includes(q);
     });
-  }, [localTasks, searchQuery]);
+  }, [localTasks, searchQuery, statusFilter]);
 
-  const toggleExpand = (taskId: string) => {
-    setExpandedKeys((prev) => ({ ...prev, [taskId]: !prev[taskId] }));
-  };
+  const counts = useMemo(() => ({
+    all: localTasks.length,
+    completed: localTasks.filter((task) => task.status === 'completed').length,
+    active: localTasks.filter((task) => ['running', 'pending'].includes(task.status)).length,
+    error: localTasks.filter(isErrorTask).length,
+  }), [localTasks]);
+
+  const toggleExpand = (taskId: string) => setExpandedKeys((prev) => ({ ...prev, [taskId]: !prev[taskId] }));
 
   const handleOpenRootFolder = async () => {
     setOpeningId('__root__');
@@ -112,9 +107,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
       onNotify('已打开文件目录', 'success');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : '打开本地保存目录失败', 'error');
-    } finally {
-      setOpeningId(null);
-    }
+    } finally { setOpeningId(null); }
   };
 
   const handleOpenTaskFolder = async (task: LocalDownloadTask) => {
@@ -124,9 +117,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
       onNotify(`已打开项目文件夹：${res.path}`, 'success');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : '打开本地文件夹失败', 'error');
-    } finally {
-      setOpeningId(null);
-    }
+    } finally { setOpeningId(null); }
   };
 
   const handleRetryLocal = (task: LocalDownloadTask) => {
@@ -135,318 +126,65 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
       setRetryingId(task.task_id);
       try {
         const createdTask = await createLocalDownloadTask({
-          notice_id: task.notice_id,
-          project_code: task.project_code,
-          notice_title: task.notice_title,
-          lot_code: task.lot_code,
-          lot_name: task.lot_name,
-          package_name: task.package_name,
-          packages: task.packages,
+          notice_id: task.notice_id, project_code: task.project_code, notice_title: task.notice_title,
+          lot_code: task.lot_code, lot_name: task.lot_name, package_name: task.package_name, packages: task.packages,
         });
-        void syncDownloadRecordsToStorage([createdTask], bidbotStatus, {
-          sourceTrigger: 'retry_local_task',
-          force: true,
-        });
+        void syncDownloadRecordsToStorage([createdTask], bidbotStatus, { sourceTrigger: 'retry_local_task', force: true });
         onNotify(`已重新推送本机下载任务：${task.project_code}`, 'success');
         onRefreshTasks();
       } catch (err) {
         onNotify(err instanceof Error ? err.message : '重新发起下载失败', 'error');
-      } finally {
-        setRetryingId(null);
-      }
+      } finally { setRetryingId(null); }
     });
   };
 
-  const helperOk = bidbotStatus.reachable && bidbotStatus.configured;
-  const helperStatusText = helperOk ? '已运行' : bidbotStatus.reachable ? '待配置' : '未启动';
-
   return (
-    <div className="bv260-dl-page bvp-tools-page bvp-tools-downloads" id="bv260-dl-extract-page">
-      <style>{`
-        @keyframes bvDownloadSpin { to { transform: rotate(360deg); } }
-        #bv260-refresh-local-btn:disabled svg, #bv260-dl-grid .bv-download-retry[aria-busy="true"] svg {
-          animation: bvDownloadSpin 1s linear infinite;
-        }
-        #bv260-dl-grid .bv-download-retry {
-          display: inline-flex; align-items: center; justify-content: center;
-          width: 34px; height: 34px; color: #DC2626; border-radius: 50%;
-        }
-        #bv260-dl-grid .bv-download-retry:hover { background: #FEF2F2; }
-        #bv260-dl-grid .bv260-row-ops button {
-          height: 34px; padding: 0 9px; border-radius: 6px;
-          font-size: 13px; font-weight: 500; line-height: 1; text-decoration: none;
-        }
-        #bv260-dl-grid .bv260-btn--detail { background: #fff; border: 1px solid #D4E3E0; color: #364B4F; }
-        #bv260-dl-grid .bv260-btn--detail:hover { background: #f2fbf9; border-color: #9fc7c0; color: #0b5d56; }
-        #bv260-dl-grid .bv260-btn--bid { background: #0F766E; border: 1px solid #0F766E; color: #fff; }
-        #bv260-dl-grid .bv260-btn--bid:hover { background: #0d5e57; border-color: #0d5e57; }
-      `}</style>
-      <div className="bvp-tools-workbar">
-        <div className="bvp-tools-controls">
-          <div className="bvp-tools-device">
-            <ProtoIcon name="download" size={16} />
-            弈举投标助手{version && ` v${version}`}
-            <span id="bvp-tools-helper" className={helperOk ? 'is-ready' : undefined}>
-              {helperStatusText}
-            </span>
-          </div>
-          <button type="button" id="bvp-tools-installer" onClick={onInstallOrConfigureBidbot}>
-            <ProtoIcon name="download" size={14} />
-            {hasUpgrade ? `更新至 v${latestPublishedVersion}` : '下载弈举投标助手'}
-          </button>
+    <div className="bvp-de-page" id="bv260-dl-extract-page" data-theme={theme}>
+      <header className="bvp-de-header">
+        <div className="bvp-de-title-block">
+          <div className="bvp-de-eyebrow"><span className="bvp-de-spark" aria-hidden="true">✣</span>冬至安康，岁末顺遂 · 愿您投标必中</div>
+          <div className="bvp-de-title-row"><h1>下载招标文件并解压</h1><span className="bvp-de-count" id="bv260-dl-count">共 {localTasks.length} 项</span></div>
         </div>
-        <div className="bvp-tools-controls">
-          <button
-            type="button"
-            id="bvp-tools-open-root"
-            disabled={!bidbotStatus.reachable || openingId !== null}
-            onClick={() => void handleOpenRootFolder()}
-          >
-            <ProtoIcon name="folder" size={14} />
-            打开文件目录
-          </button>
-          <button type="button" id="bv260-page-settings-btn" onClick={onOpenBidbotSettings}>
-            <ProtoIcon name="settings" size={14} />
-            助手设置
-          </button>
-        </div>
-      </div>
+        <div className="bvp-de-header-actions"><ThemeSwitch theme={theme} onThemeChange={onThemeChange} /><button type="button" className="bvp-de-jump" onClick={() => onNavigate('notices')}>去国网标讯大厅 <ProtoIcon name="arrowRight" size={15} /></button></div>
+      </header>
 
-      <div className="bv260-dl-head">
-        <div className="bv-bucket-head-title-row">
-          <h2 className="bv260-dl-title">已下载招标文件（自动解压）</h2>
-          <span className="bv-bucket-head-badge" id="bv260-dl-count">
-            {localTasks.length}
-          </span>
-        </div>
+      <div className="bvp-de-layout">
+        <aside className={promoCollapsed ? 'bvp-de-promo is-collapsed' : 'bvp-de-promo'} aria-label="弈举工作站">
+          <button type="button" className="bvp-de-promo-toggle" onClick={togglePromo} aria-expanded={!promoCollapsed} aria-label={promoCollapsed ? '展开弈举工作站' : '收起弈举工作站'}><span aria-hidden="true">«</span><span>{promoCollapsed ? '展开' : '收起'}</span></button>
+          {!promoCollapsed && <><StationStage className="bvp-de-promo-stage" /><div className="bvp-de-promo-copy"><h2>原包直传内网写标书</h2><p>免U盘拷贝 · 底价不出内网</p></div><div className="bvp-de-promo-actions"><button type="button" className="bvp-de-buy" onClick={() => onOpenBuy('both')}>立即选购</button><button type="button" className="bvp-de-video" onClick={onOpenVideo}><span aria-hidden="true">▶</span>观看演示</button></div></>}
+        </aside>
 
-        <div className="bv260-dl-tools">
-          <div className="bv260-dl-search-wrap">
-            <ProtoIcon name="search" size={14} />
-            <input
-              type="text"
-              className="bv260-dl-search"
-              id="bv260-dl-search-input"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索项目名称 / 编号 / 已解压文件…"
-            />
+        <section className="bvp-de-content">
+          <div className="bvp-de-status-card bvp-tools-workbar">
+            <div className="bvp-de-status-main bvp-tools-device"><span className="bvp-de-status-label">投标助手状态</span><strong className="bvp-de-assistant-name"><span className={`bvp-de-status-dot ${helperOk ? 'is-ready' : 'is-offline'}`} aria-hidden="true" />弈举投标助手{version && ` v${version}`} · {helperStatusText}</strong><span className="bvp-de-save-dir">保存目录：{downloadDir || bidbotStatus.download_dir || '未配置'}</span></div>
+            <div className="bvp-de-status-actions"><button type="button" onClick={() => void handleOpenRootFolder()} disabled={!bidbotStatus.reachable || openingId !== null}><ProtoIcon name="folder" size={14} />打开文件目录</button><button type="button" id="bv260-page-settings-btn" onClick={onOpenBidbotSettings}><ProtoIcon name="settings" size={14} />助手设置</button><button type="button" id="bvp-tools-installer" onClick={onInstallOrConfigureBidbot}><ProtoIcon name="download" size={14} />{hasUpgrade ? `更新至 v${latestPublishedVersion}` : '下载助手'}</button></div>
+            <span id="bvp-tools-helper" className="bvp-de-visually-hidden">{helperStatusText}</span><button type="button" id="bvp-tools-open-root" className="bvp-de-visually-hidden" aria-label="打开文件目录" onClick={() => void handleOpenRootFolder()} />
           </div>
-          <button
-            type="button"
-            className="bv260-btn bv260-btn--detail"
-            id="bv260-refresh-local-btn"
-            title="刷新进度"
-            aria-label="刷新进度"
-            style={{ width: 34, height: 34, padding: 0 }}
-            disabled={loading}
-            onClick={onRefreshTasks}
-          >
-            <ProtoIcon name="refresh" size={14} />
-          </button>
-        </div>
-      </div>
 
-      <div className="bv260-dl-grid" id="bv260-dl-grid">
-        {!bidbotStatus.reachable ? (
-          <div className="bv-308h-empty">
-            请先安装并启动弈举投标助手，再刷新下载进度。
-          </div>
-        ) : !bidbotStatus.configured && localTasks.length === 0 ? (
-          <div className="bv-308h-empty">
-            弈举投标助手已运行，请点击上方「助手设置」完成本机配置。
-          </div>
-        ) : loading && localTasks.length === 0 ? (
-          <div className="bv-308h-empty">正在读取本机下载与解压进度…</div>
-        ) : filteredTasks.length === 0 ? (
-          <div className="bv-308h-empty">
-            <div>
-              {localTasks.length > 0
-                ? '未找到匹配的本机已下载招标文件'
-                : '本机暂无已下载招标文件。'}
-            </div>
-            {localTasks.length === 0 && (
-              <div style={{ marginTop: 12 }}>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => onNavigate('notices')}
-                >
-                  前往国网标讯大厅
-                </button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <table className="bv-308h-table">
-            <colgroup>
-              <col />
-              <col width="140" />
-              <col width="156" />
-              <col width="150" />
-              <col width="200" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th>项目 / 标包信息</th>
-                <th>本地解压文件</th>
-                <th>更新时间</th>
-                <th>状态</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredTasks.map((task) => {
-                const expanded = Boolean(expandedKeys[task.task_id]);
-                const badge = getStatusBadge(task);
-                const lotMeta = [task.lot_code, task.lot_name, task.package_name]
-                  .filter(Boolean)
-                  .join(' / ');
-                const timeText = String(
-                  task.completed_at || task.started_at || task.created_at || '—',
-                ).slice(0, 16);
-                const files = Array.isArray(task.files) ? task.files : [];
-                const isDone = task.status === 'completed';
+          <div className="bvp-de-list-card">
+            <div className="bvp-de-list-head"><h2>已下载与解压清单</h2><div className="bvp-de-list-tools"><div className="bvp-de-search-wrap"><ProtoIcon name="search" size={15} /><input type="text" id="bv260-dl-search-input" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="搜索项目编号或解压文件名…" aria-label="搜索项目编号或解压文件名" /></div><button type="button" className="bvp-de-icon-btn" id="bv260-refresh-local-btn" title="刷新进度" aria-label="刷新进度" disabled={loading} onClick={onRefreshTasks}><ProtoIcon name="refresh" size={15} /></button></div></div>
+            <div className="bvp-de-filter-row" role="tablist" aria-label="任务状态筛选">{([['all', '全部'], ['completed', '已解压'], ['active', '进行中'], ['error', '异常']] as Array<[StatusFilter, string]>).map(([key, label]) => <button type="button" key={key} role="tab" aria-selected={statusFilter === key} className={statusFilter === key ? 'is-active' : undefined} onClick={() => setStatusFilter(key)}>{label}<span>{counts[key]}</span></button>)}</div>
 
-                return (
-                  <React.Fragment key={task.task_id}>
-                    <tr data-local-task-id={task.task_id}>
-                      <td>
-                        <button
-                          type="button"
-                          className="bv-308h-name"
-                          aria-expanded={expanded}
-                          onClick={() => toggleExpand(task.task_id)}
-                        >
-                          <span className="bv-308h-arrow">{expanded ? '▾' : '▸'}</span>
-                          {task.notice_title || task.project_code}
-                        </button>
-                        <div className="bv-308h-meta">
-                          <code>{task.project_code || '—'}</code>
-                          <span>{lotMeta || '整标采购文件包'}</span>
-                        </div>
-                        {task.status === 'running' || task.status === 'pending' ? (
-                          <div className="bvp-local-stage-note">当前阶段：{task.stage || task.message}</div>
-                        ) : badge.retryable && task.error_msg && task.error_msg !== badge.text ? (
-                          <div className="bvp-local-stage-note is-err">失败原因：{localFailure(task.error_msg, '请检查助手设置中的保存路径后重试。')}</div>
-                        ) : null}
-                      </td>
-
-                      <td>
-                        <button
-                          type="button"
-                          aria-expanded={expanded}
-                          onClick={() => toggleExpand(task.task_id)}
-                        >
-                          {isDone
-                            ? `${task.file_count} 份 · ${task.total_size_text || '—'}`
-                            : badge.retryable
-                              ? '未解压'
-                              : '处理中…'}
-                        </button>
-                      </td>
-
-                      <td>{timeText}</td>
-
-                      <td>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          <span className={badge.className}>{badge.text}</span>
-                          {badge.retryable && (
-                            <button
-                              type="button"
-                              className="bv-download-retry"
-                              title="重新下载"
-                              aria-label="重新下载"
-                              disabled={retryingId !== null}
-                              aria-busy={retryingId === task.task_id}
-                              onClick={() => handleRetryLocal(task)}
-                            >
-                              <ProtoIcon name="refresh" size={15} />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-
-                      <td>
-                        <div className="bv260-row-ops">
-                          <button
-                            type="button"
-                            className="bv260-btn bv260-btn--detail"
-                            onClick={() => {
-                              if (task.notice_id && Number.isSafeInteger(task.notice_id) && task.notice_id > 0) {
-                                onNavigate('notice_detail', { noticeId: task.notice_id });
-                              } else {
-                                toggleExpand(task.task_id);
-                              }
-                            }}
-                          >
-                            查看详情
-                          </button>
-                          <button
-                            type="button"
-                            className="bv260-btn bv260-btn--bid"
-                            onClick={() => onOpenBidFromLocalTask(task)}
-                          >
-                            去投标
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-
-                    {expanded && (
-                      <tr className="bv-308h-detail">
-                        <td colSpan={5}>
-                          <div className="bv-308h-panel">
-                            {isDone && task.output_dir && (
-                              <div className="bvp-local-dir-row">
-                                <span className="bvp-local-dir-path" title={task.output_dir}>
-                                  本地目录：<code>{task.output_dir}</code>
-                                </span>
-                                <button
-                                  type="button"
-                                  className="bvp-local-dir-open-btn"
-                                  disabled={openingId !== null}
-                                  onClick={() => void handleOpenTaskFolder(task)}
-                                >
-                                  <ProtoIcon name="folder" size={13} />
-                                  <span>在资源管理器中打开</span>
-                                </button>
-                              </div>
-                            )}
-                            {!isDone ? (
-                              <div style={{ fontSize: 12, color: '#5b6e72', padding: '6px 4px' }}>
-                                {badge.retryable
-                                  ? '下载未完成，可点击状态旁红色刷新图标重新下载'
-                                  : `正在处理：${task.stage || task.message || '等待弈举投标助手执行'}`}
-                              </div>
-                            ) : files.length === 0 ? (
-                              <div style={{ fontSize: 12, color: '#5b6e72', padding: '6px 4px' }}>
-                                解压目录已生成，暂未扫描到子文件，请点击「在资源管理器中打开」查看。
-                              </div>
-                            ) : (
-                              files.map((f) => (
-                                <div className="bvp-local-file-row" key={f.path || f.rel_path || f.name}>
-                                  <span
-                                    className="bvp-local-file-name"
-                                    title={f.path || f.rel_path || f.name}
-                                  >
-                                    {f.path || f.rel_path || f.name}
-                                  </span>
-                                  <span className="bvp-local-file-size">{f.size_text || '—'}</span>
-                                  <span className="bvp-local-file-tag">已解压落盘</span>
-                                </div>
-                              ))
-                            )}
-                          </div>
-                        </td>
+            <div className="bvp-de-grid" id="bv260-dl-grid">
+              {!bidbotStatus.reachable ? <div className="bvp-de-empty"><strong>弈举投标助手尚未启动</strong><span>请先安装并启动助手，再刷新下载进度。</span></div> : !bidbotStatus.configured && localTasks.length === 0 ? <div className="bvp-de-empty"><strong>完成本机配置后开始下载</strong><span>弈举投标助手已运行，请点击上方「助手设置」完成保存目录配置。</span></div> : loading && localTasks.length === 0 ? <div className="bvp-de-empty"><strong>正在读取本机进度</strong><span>正在同步下载与解压记录，请稍候…</span></div> : filteredTasks.length === 0 ? <div className="bvp-de-empty"><strong>{localTasks.length ? '没有匹配的下载任务' : '本机暂无已下载招标文件'}</strong><span>{localTasks.length ? '换一个关键词或状态筛选条件试试。' : '从国网标讯大厅选择项目后，下载任务会出现在这里。'}</span>{!localTasks.length && <button type="button" onClick={() => onNavigate('notices')}>前往国网标讯大厅 <ProtoIcon name="arrowRight" size={14} /></button>}</div> : (
+                <table className="bvp-de-table"><colgroup><col /><col className="bvp-de-col-files" /><col className="bvp-de-col-status" /><col className="bvp-de-col-time" /><col className="bvp-de-col-actions" /></colgroup><thead><tr><th>项目 / 标包</th><th>解压文件</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody>
+                  {filteredTasks.map((task) => {
+                    const expanded = Boolean(expandedKeys[task.task_id]); const badge = getStatusBadge(task); const files = Array.isArray(task.files) ? task.files : []; const lotMeta = [task.project_code, task.lot_code, task.lot_name || task.package_name].filter(Boolean).join(' · '); const timeText = formatTaskTime(task.completed_at || task.started_at || task.created_at);
+                    return <React.Fragment key={task.task_id}>
+                      <tr data-local-task-id={task.task_id} className={expanded ? 'is-expanded' : undefined}>
+                        <td data-label="项目 / 标包"><button type="button" className="bvp-de-task-name" aria-expanded={expanded} onClick={() => toggleExpand(task.task_id)}><span className="bvp-de-chevron" aria-hidden="true">{expanded ? '⌄' : '›'}</span><span>{task.notice_title || task.project_code || '未命名项目'}</span></button><div className="bvp-de-task-meta">{lotMeta || '整标采购文件包'}</div>{['running', 'pending'].includes(task.status) && <div className="bvp-de-stage-note">当前阶段：{task.stage || task.message || '等待助手处理'}</div>}{badge.retryable && task.error_msg && <div className="bvp-de-stage-note is-error">失败原因：{localFailure(task.error_msg, '请检查助手设置中的保存路径后重试。')}</div>}</td>
+                        <td data-label="解压文件"><button type="button" className="bvp-de-file-count" aria-expanded={expanded} onClick={() => toggleExpand(task.task_id)}><span className="bvp-de-file-count-number">{task.status === 'completed' ? task.file_count : '—'}</span><span>{task.status === 'completed' ? `份 · ${task.total_size_text || '—'}` : badge.retryable ? '未解压' : '处理中'}</span></button></td>
+                        <td data-label="状态"><div className="bvp-de-status-cell"><span className={`bvp-de-status-pill ${badge.className}`}>{badge.text}</span>{badge.retryable && <button type="button" className="bvp-de-retry" title="重新下载" aria-label="重新下载" disabled={retryingId !== null} aria-busy={retryingId === task.task_id} onClick={() => handleRetryLocal(task)}><ProtoIcon name="refresh" size={14} /></button>}</div></td>
+                        <td data-label="更新时间" className="bvp-de-time">{timeText}</td><td data-label="操作"><div className="bvp-de-row-actions"><button type="button" className="bvp-de-detail-btn" onClick={() => task.notice_id && Number.isSafeInteger(task.notice_id) && task.notice_id > 0 ? onNavigate('notice_detail', { noticeId: task.notice_id }) : toggleExpand(task.task_id)}>详情</button><button type="button" className="bvp-de-bid-btn" onClick={() => onOpenBidFromLocalTask(task)}>去投标</button></div></td>
                       </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
+                      {expanded && <tr className="bvp-de-detail-row"><td colSpan={5}><div className="bvp-de-file-drawer">{task.output_dir && <div className="bvp-de-dir-row"><span title={task.output_dir}>本地文件夹：<code>{task.output_dir}</code></span><button type="button" disabled={openingId !== null} onClick={() => void handleOpenTaskFolder(task)}><ProtoIcon name="folder" size={13} />在文件夹中打开</button></div>}{task.status !== 'completed' ? <div className="bvp-de-file-empty">{badge.retryable ? '下载未完成，可点击状态旁的刷新按钮重新下载。' : `正在处理：${task.stage || task.message || '等待弈举投标助手执行'}`}</div> : files.length === 0 ? <div className="bvp-de-file-empty">解压目录已生成，暂未扫描到子文件，请点击「在文件夹中打开」查看。</div> : <div className="bvp-de-file-list">{files.map((file) => { const meta = fileMeta(file); return <div className="bvp-de-file-row" key={file.path || file.rel_path || file.name}><span className={`bvp-de-file-icon is-${meta.type}`}>{meta.label}</span><span className="bvp-de-file-path" title={file.path || file.rel_path || file.name}>{meta.path}</span><span className="bvp-de-file-size">{file.size_text || '—'}</span><span className="bvp-de-file-tag">已解压</span></div>; })}</div>}</div></td></tr>}
+                    </React.Fragment>;
+                  })}
+                </tbody></table>
+              )}
+            </div>
+          </div>
+        </section>
       </div>
     </div>
   );
