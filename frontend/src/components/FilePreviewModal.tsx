@@ -44,6 +44,15 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({ target, onCl
     };
   }, [target, isText]);
 
+  useEffect(() => {
+    if (!target) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [target, onClose]);
+
   if (!target) return null;
 
   return (
@@ -74,8 +83,8 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({ target, onCl
             >
               下载原件
             </a>
-            <button type="button" className="btn btn-danger btn-sm" onClick={onClose}>
-              关闭 &times;
+            <button type="button" className="btn btn-secondary btn-sm copilot-preview-close" onClick={onClose}>
+              关闭
             </button>
           </div>
         </div>

@@ -300,14 +300,13 @@ function DownloadPrecheck({
           <strong title={project}>{project}</strong>
           <code title={target.project_code}>{target.project_code || '—'}</code>
         </div>
-        <div className="download-precheck-summary">
-          <strong>下载前环境确认（2 项）</strong>
-          <span role="status">
-            {checking ? '正在检测...' : allReady ? '本机两项环境均正常' : '请手动点击重新检测'}
-          </span>
-        </div>
-
         <div className="download-checks">
+          <div className="download-precheck-summary">
+            <strong>下载前环境确认（2 项）</strong>
+            <span role="status">
+              {checking ? '正在检测...' : allReady ? '本机两项环境均正常' : '请手动点击重新检测'}
+            </span>
+          </div>
           <CheckRow name={`弈举投标助手${version ? `（v${version}）` : ''}`} state={helperState}>
             {helperState === 'configure' && (
               <>
