@@ -153,7 +153,7 @@ export const App: React.FC = () => {
       // Storage may be disabled. Keep the selection for this session.
     }
   };
-  const isNoticesModule = route === 'notices' || route === 'notice_detail';
+  const isNoticesModule = route === 'notices' || route === 'notice_detail' || route === 'download_extract';
   const darkHeader = route === 'home' || route === 'product' || (isNoticesModule && noticesTheme === 'dark');
 
   const [config, setConfig] = useState<PortalConfig | null>(null);
@@ -1062,11 +1062,15 @@ export const App: React.FC = () => {
               localTasks={localTasks}
               downloadDir={localDownloadDir}
               loading={loadingTasks}
+              theme={noticesTheme}
+              onThemeChange={handleChangeNoticesTheme}
               onRefreshTasks={() => void refreshTasks({ forceSync: true })}
               onOpenBidbotSettings={() => void handleOpenBidbotSettings()}
               onInstallOrConfigureBidbot={() => void handleInstallOrConfigureBidbot()}
               onEnsureBidbotConfigured={(cb) => void ensureBidbotConfigured(cb)}
               onOpenBidFromLocalTask={openBidFromLocalTask}
+              onOpenBuy={handleOpenBuy}
+              onOpenVideo={handleOpenVideo}
               onNavigate={navigate}
               onNotify={showToast}
             />
