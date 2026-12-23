@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ResolveWorkstationError, resolveWorkstationByAccount } from '../api/portal';
+import { ThemeSwitch, type NoticeThemeProps } from '../components/NoticeControls';
 import {
   fetchBidbotStatus,
   helperWorkbenchLogin,
@@ -15,15 +16,17 @@ import {
   rememberWorkbenchOrigin,
   type WorkbenchSession,
 } from '../lib/workbenchSession';
-import type { HelperLoginResponse, WorkstationCandidate } from '../types/api';
+import type { BidbotBridgeStatus, HelperLoginResponse, WorkstationCandidate } from '../types/api';
 
-interface WorkbenchPageProps {
+interface WorkbenchPageProps extends NoticeThemeProps {
   workbenchUrl: string;
   session: WorkbenchSession | null;
+  bidbotStatus: BidbotBridgeStatus;
   onLoginSuccess: (res: HelperLoginResponse) => void;
   onOpenWorkbenchHome: () => void;
   onSignOut: () => void;
   onInstallBidbot: () => void;
+  onOpenBuy: (model: 'both') => void;
 }
 
 export const WorkbenchLogo = () => (
@@ -365,30 +368,19 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
       {/* 多台工作站选择列表（选定前绝不向工作站发密） */}
       {candidates.length > 1 && (
         <div
-          className="bvp-workbench-info"
+          className="bvp-workbench-info bvp-wbl-candidate-picker"
           data-workstation-picker="true"
-          style={{ marginBottom: 14, padding: '10px 12px' }}
         >
-          <div style={{ fontSize: 12, fontWeight: 600, color: '#0B5D4B', marginBottom: 8 }}>
+          <div className="bvp-wbl-candidate-title">
             请选择要连接的企业工作站：
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div className="bvp-wbl-candidate-list">
             {candidates.map((ws) => {
               const checked = selectedUrl === ws.workbench_url;
               return (
                 <label
                   key={ws.workbench_url}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    padding: '7px 10px',
-                    borderRadius: 8,
-                    border: checked ? '1px solid #0F766E' : '1px solid #D6E3DF',
-                    background: checked ? '#EEF9F6' : '#FFFFFF',
-                    cursor: 'pointer',
-                    fontSize: 13,
-                  }}
+                  className={`bvp-wbl-candidate${checked ? ' is-selected' : ''}`}
                 >
                   <input
                     type="radio"
@@ -396,8 +388,8 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
                     checked={checked}
                     onChange={() => setSelectedUrl(ws.workbench_url)}
                   />
-                  <span style={{ fontWeight: 600, color: '#142120' }}>{ws.name}</span>
-                  <span style={{ fontSize: 12, color: '#64748B', marginLeft: 'auto' }}>
+                  <span className="bvp-wbl-candidate-name">{ws.name}</span>
+                  <span className="bvp-wbl-candidate-url">
                     {ws.workbench_url}
                   </span>
                 </label>
@@ -412,16 +404,7 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
         <div
           role="alert"
           data-login-notice={formNotice.type}
-          style={{
-            marginBottom: 12,
-            padding: '9px 12px',
-            borderRadius: 8,
-            fontSize: 13,
-            lineHeight: 1.5,
-            background: formNotice.type === 'error' ? '#FEF2F2' : '#F0FDF9',
-            border: formNotice.type === 'error' ? '1px solid #FECACA' : '1px solid #A7F3D0',
-            color: formNotice.type === 'error' ? '#B91C1C' : '#0B5D4B',
-          }}
+          className={`bvp-wbl-notice bvp-wbl-notice-${formNotice.type}`}
         >
           {formNotice.text}
         </div>
@@ -430,23 +413,22 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
       {/* 助手未装/未开/LNA 拒绝兜底区 */}
       {fallbackStation && (
         <div
-          className="bvp-workbench-info"
+          className="bvp-workbench-info bvp-wbl-fallback"
           data-no-helper-fallback="true"
-          style={{ marginBottom: 14, padding: '12px 14px', background: '#F8FBFA' }}
         >
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#142120', marginBottom: 4 }}>
+          <div className="bvp-wbl-fallback-name">
             {fallbackStation.name}
           </div>
-          <div style={{ fontSize: 12, color: '#5B6E72', marginBottom: 10 }}>
+          <div className="bvp-wbl-fallback-address">
             地址：<bdi>{fallbackStation.workbench_url}</bdi>
           </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div className="bvp-wbl-fallback-actions">
             <a
               className="bvp-wbl-submit"
               href={fallbackHref}
               target={WORKBENCH_WINDOW_NAME}
               data-fallback-workbench-link="true"
-              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none', width: 'auto', padding: '0 16px', height: 36, fontSize: 13 }}
+              data-fallback-action="workbench"
               onClick={(e) => {
                 e.preventDefault();
                 openWorkbenchTab(fallbackHref);
@@ -458,7 +440,7 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
               <button
                 type="button"
                 className="bvp-workbench-secondary"
-                style={{ width: 'auto', padding: '0 12px', height: 36, fontSize: 12, marginTop: 0 }}
+                data-fallback-action="install"
                 onClick={onInstallBidbot}
               >
                 下载弈举投标助手
@@ -477,7 +459,7 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
       )}
 
       {/* 底部极小折叠「自定义工作站地址」 */}
-      <div style={{ marginTop: 10, textAlign: 'right' }}>
+      <div className="bvp-wbl-custom-toggle">
         <button
           type="button"
           data-toggle-custom-url="true"
@@ -485,22 +467,14 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
             setShowCustomBox((v) => !v);
             setFieldErrors((prev) => ({ ...prev, custom: undefined }));
           }}
-          style={{
-            background: 'none',
-            border: 0,
-            padding: 0,
-            color: '#7C8D8B',
-            fontSize: 12,
-            cursor: 'pointer',
-            textDecoration: 'underline',
-          }}
+          className="bvp-wbl-custom-toggle-button"
         >
           {showCustomBox ? '收起自定义工作站地址' : '自定义工作站地址'}
         </button>
       </div>
 
       {showCustomBox && (
-        <div className="bvp-wbl-login-field" style={{ marginTop: 8 }}>
+        <div className="bvp-wbl-login-field bvp-wbl-custom-field">
           <label className="bvp-wbl-login-label" htmlFor="bvp-login-custom-box">
             自定义工作站地址（跳过云查址）
           </label>
@@ -529,73 +503,123 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
 export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
   workbenchUrl,
   session,
+  bidbotStatus,
   onLoginSuccess,
   onOpenWorkbenchHome,
   onSignOut,
   onInstallBidbot,
+  onOpenBuy,
+  theme,
+  onThemeChange,
 }) => {
   const isLoggedIn = Boolean(session?.authenticated && session.user?.username);
+  const stageRef = useRef<HTMLDivElement>(null);
   const directHomeUrl = isLoggedIn && session?.workbench_url
     ? buildWorkbenchDirectPathUrl(session.workbench_url, '/home')
     : '';
+  const assistantReady = Boolean(bidbotStatus.reachable && bidbotStatus.running);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return undefined;
+    stage.replaceChildren();
+    const handle = window.BVBox3D?.mount(stage, { initialModel: 'both', theme: 'dark' });
+    return () => {
+      if (typeof handle === 'function') handle();
+      else handle?.destroy?.();
+      stage.replaceChildren();
+    };
+  }, []);
 
   return (
-    <div className="bvp-wbl-page bvp-wbl-login-shell" style={{ flexDirection: 'column' }}>
-      <section className="bvp-wbl-login-card">
-        <div className="bvp-wbl-login-brand">
-          <WorkbenchLogo />
-          <strong>弈举投标工作台</strong>
-          {isLoggedIn && <span className="bvp-workbench-badge">已登录</span>}
+    <div className="bvp-wbl-page bvp-wb2-page" data-theme={theme}>
+      <div className="bvp-wb2-wrap">
+        <div className="bvp-wb2-topbar">
+          <ThemeSwitch theme={theme} onThemeChange={onThemeChange} />
         </div>
-        {isLoggedIn && session ? (
-          <div className="bvp-workbench-connected">
-            <div className="bvp-workbench-info">
-              <div>账号：<strong>{session.user?.username}</strong></div>
-              <div>工作站地址：<bdi>{session.workbench_url}</bdi></div>
-              {session.must_change_password && (
-                <div style={{ color: '#B45309', marginTop: 4, fontSize: 12 }}>
-                  当前账号首次登录需先在工作台修改初始密码
-                </div>
+        <section className="bvp-wb2-card" aria-label="弈举投标工作台连接门户">
+          <div className="bvp-wb2-showcase">
+            <div className="bvp-wb2-kicker"><span aria-hidden="true" />企业内网专属编标中枢</div>
+            <div className="bvp-wb2-stage" ref={stageRef} aria-label="Mini 与 Pro 工作站 3D 模型" />
+            <div className="bvp-wb2-pitch">
+              <h1>连接企业内网工作站</h1>
+              <p>局域网直连认证 · 原包静默直传 · 底价不出内网</p>
+            </div>
+            <div className="bvp-wb2-convert">
+              <span>企业尚未部署工作站？</span>
+              <button type="button" onClick={() => onOpenBuy('both')}>选购咨询 <span aria-hidden="true">→</span></button>
+            </div>
+          </div>
+
+          <div className="bvp-wb2-auth">
+            <div className="bvp-wb2-head">
+              <div className="bvp-wb2-brand">
+                <WorkbenchLogo />
+                <strong className="bvp-wb2-brand-title">弈举投标工作台</strong>
+              </div>
+              {isLoggedIn ? (
+                <span className="bvp-workbench-badge bvp-wb2-status">✓ 已登录</span>
+              ) : assistantReady ? (
+                <span className="bvp-wb2-status is-ready"><span aria-hidden="true">●</span> 助手已就绪</span>
+              ) : (
+                <button className="bvp-wb2-status is-offline" type="button" onClick={onInstallBidbot} title="点击下载或启动弈举投标助手">
+                  <span aria-hidden="true">○</span> 助手未启动
+                </button>
               )}
             </div>
-            <p>
-              当前已与企业内网工作台建立实时会话。在标讯大厅或已下载列表点击「去投标」，将留在官网由助手后台静默传包。
-            </p>
-            <a
-              className="bvp-wbl-submit"
-              href={directHomeUrl || '#workbench'}
-              target={WORKBENCH_WINDOW_NAME}
-              onClick={(event) => {
-                event.preventDefault();
-                onOpenWorkbenchHome();
-              }}
-            >
-              打开弈举投标工作台
-            </a>
-            <button className="bvp-workbench-secondary" type="button" onClick={onSignOut}>
-              切换账号 / 退出登录
-            </button>
+
+            {isLoggedIn && session ? (
+              <div className="bvp-workbench-connected bvp-wb2-connected">
+                <div className="bvp-workbench-info bvp-wb2-session-info">
+                  <div>账号：<strong>{session.user?.username}</strong></div>
+                  <div>工作站地址：<bdi>{session.workbench_url}</bdi></div>
+                  {session.must_change_password && (
+                    <div className="bvp-wb2-password-note">当前账号首次登录需先在工作台修改初始密码</div>
+                  )}
+                </div>
+                <p>当前已与企业内网工作台建立实时会话。在标讯大厅或已下载列表点击「去投标」，将留在官网由助手后台静默传包。</p>
+                <a
+                  className="bvp-wbl-submit bvp-wb2-primary-action"
+                  href={directHomeUrl || '#workbench'}
+                  target={WORKBENCH_WINDOW_NAME}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    onOpenWorkbenchHome();
+                  }}
+                >
+                  打开弈举投标工作台
+                </a>
+                <button className="bvp-workbench-secondary bvp-wb2-secondary-action" type="button" onClick={onSignOut}>
+                  切换账号 / 退出登录
+                </button>
+              </div>
+            ) : (
+              <div className="bvp-wb2-login">
+                <div className="bvp-wb2-login-intro">
+                  <h2>登录工作台</h2>
+                  <p>连接企业内网，继续编制与管理投标文件</p>
+                </div>
+                <WorkbenchLoginForm
+                  initialWorkbenchUrl={workbenchUrl}
+                  submitLabel="登录工作台"
+                  onInstallBidbot={onInstallBidbot}
+                  onLoginSuccess={(res) => {
+                    onLoginSuccess(res);
+                    const ssoUrl = res.sso_ticket
+                      ? buildWorkbenchSsoUrl(res.workbench_url, res.sso_ticket, '/home')
+                      : buildWorkbenchDirectPathUrl(res.workbench_url, '/home');
+                    if (ssoUrl) {
+                      openWorkbenchTab(ssoUrl);
+                    }
+                  }}
+                />
+              </div>
+            )}
+            <p className="bvp-wb2-trust">密码仅由本机助手在局域网直连认证，绝不上传云端</p>
           </div>
-        ) : (
-          <WorkbenchLoginForm
-            initialWorkbenchUrl={workbenchUrl}
-            submitLabel="登录"
-            onInstallBidbot={onInstallBidbot}
-            onLoginSuccess={(res) => {
-              onLoginSuccess(res);
-              const ssoUrl = res.sso_ticket
-                ? buildWorkbenchSsoUrl(res.workbench_url, res.sso_ticket, '/home')
-                : buildWorkbenchDirectPathUrl(res.workbench_url, '/home');
-              if (ssoUrl) {
-                openWorkbenchTab(ssoUrl);
-              }
-            }}
-          />
-        )}
-      </section>
-      <p style={{ margin: '16px 0 0', fontSize: 12, color: '#7C8D8B', textAlign: 'center' }}>
-        密码仅由本机助手在企业局域网直连工作站认证，绝不上传云端 · 技术支持 15312065105
-      </p>
+        </section>
+        <p className="bvp-wb2-support-note">技术支持 15312065105</p>
+      </div>
     </div>
   );
 };
