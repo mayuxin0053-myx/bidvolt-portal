@@ -231,6 +231,7 @@ export function buildUnzipDownloadAllUrl(taskId: number): string {
 
 export function checkClientUpdate(currentVersion = '0.0.0'): Promise<{
   available: boolean;
+  file_available?: boolean;
   version?: string;
   mandatory?: boolean;
   file_size?: number;
@@ -238,7 +239,9 @@ export function checkClientUpdate(currentVersion = '0.0.0'): Promise<{
   release_notes?: string;
   download_url?: string;
 }> {
-  return apiRequest(`/api/client/check-update${buildQuery({ current_version: currentVersion })}`, { cache: 'no-store' });
+  return apiRequest(`/api/client/check-update${buildQuery({ current_version: currentVersion })}`, {
+    cache: 'no-store', signal: AbortSignal.timeout(5000),
+  });
 }
 
 // ── 6. 工作站云端只读查址（仅提交 username 与可选 company_name，严禁发送密码） ──
@@ -260,6 +263,7 @@ export class ResolveWorkstationError extends Error {
 export async function resolveWorkstationByAccount(
   username: string,
   companyName?: string,
+  signal?: AbortSignal,
 ): Promise<ResolveWorkstationResponse> {
   const payload: { username: string; company_name?: string } = {
     username: username.trim(),
@@ -270,6 +274,7 @@ export async function resolveWorkstationByAccount(
   }
   const resp = await fetch('/api/workbench/resolve-by-account', {
     method: 'POST',
+    signal,
     credentials: 'same-origin',
     cache: 'no-store',
     headers: {

@@ -1,6 +1,7 @@
+import type { ClientInstaller } from '../lib/clientInstaller';
 import React, { useEffect, useRef } from 'react';
 import { ProtoIcon } from './ProtoIcons';
-import type { BidbotBridgeStatus, PortalConfig } from '../types/api';
+import type { BidbotBridgeStatus } from '../types/api';
 
 export type BidbotGateMode = 'not_running' | 'not_configured';
 
@@ -8,7 +9,7 @@ interface BidbotGateModalProps {
   open: boolean;
   mode: BidbotGateMode;
   reasonText: string;
-  config: PortalConfig | null;
+  installer: ClientInstaller;
   onInstallBidbot: () => void;
   bidbotStatus: BidbotBridgeStatus;
   onPollStatus: () => Promise<BidbotBridgeStatus>;
@@ -21,7 +22,7 @@ export const BidbotGateModal: React.FC<BidbotGateModalProps> = ({
   open,
   mode,
   reasonText,
-  config,
+  installer,
   onInstallBidbot,
   bidbotStatus,
   onPollStatus,
@@ -54,9 +55,7 @@ export const BidbotGateModal: React.FC<BidbotGateModalProps> = ({
 
   if (!open) return null;
 
-  const version = config?.latest_client?.version;
-  const installerUrl = config?.latest_client?.download_url || '';
-  const installerAvailable = Boolean(config?.latest_client?.file_available && installerUrl);
+  const { version, url, filename } = installer;
   const isWaitingConfig = mode === 'not_configured' || (bidbotStatus.reachable && !bidbotStatus.configured);
 
   return (
@@ -120,11 +119,11 @@ export const BidbotGateModal: React.FC<BidbotGateModalProps> = ({
 
         <div className="bv261-foot">
           <div className="bv261-presets">
-            {!isWaitingConfig && installerAvailable && (
+            {!isWaitingConfig && (
               <a
-                href={installerUrl}
+                href={url}
                 onClick={(e) => { e.preventDefault(); onInstallBidbot(); }}
-                download={version ? `BidCopilot_Setup_${version}.exe` : ''}
+                download={filename}
                 className="bv261-mini-btn"
                 style={{ textDecoration: 'none' }}
               >

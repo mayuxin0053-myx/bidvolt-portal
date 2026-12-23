@@ -32,8 +32,20 @@ def create_app(test_config=None):
     app = Flask(__name__)
 
     from app.config import (
-        FLASK_CONFIG, DB_URI, DB_IS_MYSQL, DB_ENGINE_OPTIONS,
-        UNZIP_CONFIG, CHUNKED_UPLOAD_CONFIG, setup_logging,
+        ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL,
+        CLIENT_PACKAGES_DIR,
+        CHUNKED_UPLOAD_CONFIG,
+        DB_ENGINE_OPTIONS,
+        DB_IS_MYSQL,
+        DB_URI,
+        ENABLE_SCRAPER,
+        FLASK_CONFIG,
+        NGINX_X_ACCEL_PREFIX,
+        NOTICE_DOWNLOAD_ALL_MAX_MB,
+        PORTAL_PUBLIC_MODE,
+        UNZIP_CONFIG,
+        USE_NGINX_X_ACCEL,
+        setup_logging,
     )
     setup_logging('app')
 
@@ -42,6 +54,13 @@ def create_app(test_config=None):
     app.config['SQLALCHEMY_DATABASE_URI'] = DB_URI
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
     app.config['MAX_CONTENT_LENGTH'] = UNZIP_CONFIG['max_size_mb'] * 1024 * 1024
+    app.config['PORTAL_PUBLIC_MODE'] = PORTAL_PUBLIC_MODE
+    app.config['CLIENT_PACKAGES_DIR'] = CLIENT_PACKAGES_DIR
+    app.config['USE_NGINX_X_ACCEL'] = USE_NGINX_X_ACCEL
+    app.config['NGINX_X_ACCEL_PREFIX'] = NGINX_X_ACCEL_PREFIX
+    app.config['ENABLE_SCRAPER'] = ENABLE_SCRAPER
+    app.config['ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL'] = ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL
+    app.config['NOTICE_DOWNLOAD_ALL_MAX_MB'] = NOTICE_DOWNLOAD_ALL_MAX_MB
     if DB_ENGINE_OPTIONS:
         app.config['SQLALCHEMY_ENGINE_OPTIONS'] = DB_ENGINE_OPTIONS
     if test_config:
@@ -54,6 +73,12 @@ def create_app(test_config=None):
 
     db.init_app(app)
     login_manager.init_app(app)
+
+    # SQLite 文件库自动启用 WAL 模式，降低 3090 单机并发读写锁冲突
+    effective_uri = str(app.config.get('SQLALCHEMY_DATABASE_URI') or '')
+    if effective_uri.startswith('sqlite:///') and ':memory:' not in effective_uri:
+        with app.app_context():
+            _configure_sqlite_wal(db.engine)
 
     # 分片上传服务单例（解压助手 & 下载回调共用）
     from app.services.chunked_upload import ChunkedUploader, start_cleanup_thread
@@ -150,11 +175,31 @@ _COLUMN_MIGRATIONS = {
 }
 
 
+def _configure_sqlite_wal(engine):
+    """为文件型 SQLite 启用 WAL 日志与 busy_timeout（幂等、防重复注册）。"""
+    from sqlalchemy import event
+
+    if getattr(engine, '_bidvolt_wal_configured', False):
+        return
+
+    @event.listens_for(engine, 'connect')
+    def _set_sqlite_pragma(dbapi_connection, _connection_record):
+        cursor = dbapi_connection.cursor()
+        try:
+            cursor.execute('PRAGMA journal_mode=WAL')
+            cursor.execute('PRAGMA synchronous=NORMAL')
+            cursor.execute('PRAGMA busy_timeout=30000')
+        finally:
+            cursor.close()
+
+    engine._bidvolt_wal_configured = True
+
+
 def _ensure_columns(insp):
-    """为已存在的表补齐模型新增的字段（幂等、跨 MySQL/SQLite 兼容）。"""
+    """为已存在的表补齐模型新增的字段（幂等、跨 MySQL/PostgreSQL/SQLite 兼容）。"""
     from sqlalchemy import text
     existing_tables = set(insp.get_table_names())
-    dialect = db.engine.dialect.name  # 'mysql' | 'sqlite' | ...
+    dialect = db.engine.dialect.name  # 'mysql' | 'postgresql' | 'sqlite' | ...
     for table, columns in _COLUMN_MIGRATIONS.items():
         if table not in existing_tables:
             continue
@@ -162,9 +207,9 @@ def _ensure_columns(insp):
         for col_name, ddl_type in columns:
             if col_name in have:
                 continue
-            # SQLite 不支持 LONGTEXT，退化为 TEXT
-            sqlite_type = 'TEXT' if ddl_type.upper() == 'LONGTEXT' else ddl_type
-            col_type = sqlite_type if dialect == 'sqlite' else ddl_type
+            # SQLite 与 PostgreSQL 均不支持 LONGTEXT，退化为 TEXT
+            text_fallback = 'TEXT' if ddl_type.upper() == 'LONGTEXT' else ddl_type
+            col_type = text_fallback if dialect in ('sqlite', 'postgresql') else ddl_type
             try:
                 with db.engine.begin() as conn:
                     conn.execute(text(
@@ -222,7 +267,7 @@ def _init_db():
         logger.info('Created default enterprise (credit_code=DEFAULT_ENTERPRISE)')
 
     # 创建默认 admin 账号（仅当不存在时）
-    admin = User.query.filter_by(username='admin').first()
+    admin = User.query.filter_by(username=DEFAULT_ADMIN.get('username', 'admin')).first()
     if not admin:
         admin = User(
             username=DEFAULT_ADMIN.get('username', 'admin'),

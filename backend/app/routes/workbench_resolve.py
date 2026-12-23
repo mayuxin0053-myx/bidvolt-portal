@@ -182,14 +182,24 @@ def api_resolve_workstation_by_account():
             {'Retry-After': str(retry_user)},
         )
 
+    raw_upstream_base = (
+        str(current_app.config.get('OPS_RESOLVE_BASE_URL') or '').strip()
+        or str(current_app.config.get('OPS_RESOLVE_URL') or '').strip()
+        or os.environ.get('OPS_RESOLVE_BASE_URL', '').strip()
+        or os.environ.get('OPS_RESOLVE_URL', '').strip()
+        or PORTAL_CONFIG.get('ops_resolve_base_url', '').strip()
+    ).rstrip('/')
+    _resolve_suffix = '/internal/v1/workstations/resolve-by-account'
     upstream_base = (
-        str(current_app.config.get('OPS_RESOLVE_BASE_URL') or '').strip().rstrip('/')
-        or os.environ.get('OPS_RESOLVE_BASE_URL', '').strip().rstrip('/')
-        or PORTAL_CONFIG.get('ops_resolve_base_url', '').strip().rstrip('/')
+        raw_upstream_base[:-len(_resolve_suffix)].rstrip('/')
+        if raw_upstream_base.endswith(_resolve_suffix)
+        else raw_upstream_base
     )
     upstream_token = (
         str(current_app.config.get('OPS_RESOLVE_TOKEN') or '').strip()
+        or str(current_app.config.get('OPS_INTERNAL_TOKEN') or '').strip()
         or os.environ.get('OPS_RESOLVE_TOKEN', '').strip()
+        or os.environ.get('OPS_INTERNAL_TOKEN', '').strip()
         or PORTAL_CONFIG.get('ops_resolve_token', '').strip()
     )
     timeout_sec = float(PORTAL_CONFIG.get('ops_resolve_timeout') or 5.0)

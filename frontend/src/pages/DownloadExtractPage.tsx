@@ -1,3 +1,4 @@
+import type { ClientInstaller } from '../lib/clientInstaller';
 import React, { useMemo, useState } from 'react';
 import {
   createLocalDownloadTask,
@@ -10,13 +11,12 @@ import { ProtoIcon } from '../components/ProtoIcons';
 import type {
   BidbotBridgeStatus,
   LocalDownloadTask,
-  PortalConfig,
   PortalRoute,
   WorkbenchHandoffRequest,
 } from '../types/api';
 
 interface DownloadExtractPageProps {
-  config: PortalConfig | null;
+  installer: ClientInstaller;
   bidbotStatus: BidbotBridgeStatus;
   localTasks: LocalDownloadTask[];
   downloadDir: string;
@@ -53,7 +53,7 @@ function getStatusBadge({ status, error_msg, message, stage }: LocalDownloadTask
 }
 
 export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
-  config,
+  installer,
   bidbotStatus,
   localTasks,
   loading,
@@ -69,9 +69,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
-  const latestPublishedVersion = config?.latest_client?.file_available
-    ? config.latest_client.version
-    : '';
+  const latestPublishedVersion = installer.version;
   const version = bidbotStatus.version || latestPublishedVersion;
   const hasUpgrade = Boolean(
     bidbotStatus.reachable &&

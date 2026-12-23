@@ -1,4 +1,4 @@
-"""官网同款墨绿风「UKey 与企业结算」精简合一配置窗 + 本机环回桥接服务（v1.1.0）。
+"""官网同款墨绿风「UKey 与企业结算」精简合一配置窗 + 本机环回桥接服务（v1.1.1）。
 
 严格遵循安全与架构边界：
 1. 仅监听 127.0.0.1:58910（绝不绑定 0.0.0.0），仅使用 Python 标准库；
@@ -11,6 +11,7 @@
 4. 新增工作台登录与后台静默送标回环接口（均强制校验 `X-BidVolt-Bridge: 1` 及 P/W 分权）：
    - GET  /workbench/session        (P/W)
    - POST /workbench/login          (P)
+   - POST /workbench/refresh-origin (P)
    - POST /workbench/session/sync   (W，校验 Origin == body.workbench_url)
    - POST /workbench/logout         (P/W)
    - POST /workbench/sso-ticket     (P)
@@ -476,6 +477,10 @@ class PortalBridgeServer:
                     if role != "workbench" or req_method != "POST":
                         self._reject_denied(403, "ORIGIN_DENIED", "仅允许受信工作台同步会话")
                         return
+                elif path == "/workbench/refresh-origin":
+                    if role != "portal" or req_method != "POST":
+                        self._reject_denied(403, "ORIGIN_DENIED", "仅允许受信官网更新工作站地址")
+                        return
                 elif path in ("/workbench/login", "/workbench/sso-ticket", "/workbench/send-bid") or path.startswith("/workbench/send-bid/"):
                     if role != "portal":
                         self._reject_denied(403, "ORIGIN_DENIED", "仅允许受信官网调用该接口")
@@ -663,6 +668,32 @@ class PortalBridgeServer:
                             {"code": exc.code, "message": exc.message},
                             allow_origin=allow_origin,
                         )
+                    return
+
+                if path == "/workbench/refresh-origin":
+                    ok, allow_origin, _role = self._check_route_origin(
+                        path, "POST", require_origin=True, allow_roles=("portal",), require_bridge_header=True
+                    )
+                    if not ok:
+                        return
+                    try:
+                        body = self._read_json_body()
+                    except (ValueError, OSError):
+                        self._send_json(
+                            400, {"ok": False, "code": "INVALID_REQUEST", "message": "无效的 JSON 请求"},
+                            allow_origin=allow_origin,
+                        )
+                        return
+                    try:
+                        result = bridge._wb_session.refresh_origin(body.get("workbench_url") or "")
+                    except WorkbenchBridgeError as exc:
+                        error = {"ok": False, "code": exc.code, "message": exc.message}
+                        # 只有已提交的新地址可供重新登录，不能回显请求体中未经核验的地址。
+                        if exc.http_status == 401 and exc.workbench_url:
+                            error["workbench_url"] = exc.workbench_url
+                        self._send_json(exc.http_status, error, allow_origin=allow_origin)
+                        return
+                    self._send_json(200, result, allow_origin=allow_origin)
                     return
 
                 # ── 3) 工作台反向同步短期授权（W，校验 Origin 与 workbench_url 完全一致 + X-BidVolt-Bridge: 1） ──

@@ -25,18 +25,75 @@ if not os.path.exists(_config_path):
 with open(_config_path, 'rb') as _f:
     _cfg = tomllib.load(_f)
 
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or str(raw).strip() == '':
+        return default
+    return str(raw).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def _normalize_resolve_base_url(raw: str) -> str:
+    val = (raw or '').strip().rstrip('/')
+    suffix = '/internal/v1/workstations/resolve-by-account'
+    if val.endswith(suffix):
+        val = val[:-len(suffix)].rstrip('/')
+    return val
+
+
+def build_db_engine_options(db_uri: str, db_cfg: dict | None = None, env: dict | None = None) -> dict:
+    """根据数据库方言构造 SQLAlchemy 引擎连接池参数。
+
+    支持 MySQL、PostgreSQL（psycopg / psycopg2）连接池配置与 SQLite 超时配置。
+    """
+    uri_lower = (db_uri or '').strip().lower()
+    cfg = db_cfg or {}
+    env_map = os.environ if env is None else env
+
+    if uri_lower.startswith(('mysql', 'postgresql', 'postgres://')):
+        pool_size = int(env_map.get('DB_POOL_SIZE') or cfg.get('pool_size', 10))
+        max_overflow = int(env_map.get('DB_MAX_OVERFLOW') or cfg.get('max_overflow', 20))
+        pool_recycle = int(env_map.get('DB_POOL_RECYCLE') or cfg.get('pool_recycle', 1800))
+        return {
+            'pool_pre_ping': True,
+            'pool_size': pool_size,
+            'max_overflow': max_overflow,
+            'pool_recycle': pool_recycle,
+        }
+
+    if uri_lower.startswith('sqlite') and ':memory:' not in uri_lower:
+        timeout = float(env_map.get('SQLITE_TIMEOUT') or cfg.get('sqlite_timeout', 30))
+        return {
+            'connect_args': {'timeout': timeout},
+        }
+
+    return {}
+
+
 # Flask 配置
 FLASK_CONFIG = {
-    'SECRET_KEY': _cfg.get('flask', {}).get('secret_key', 'dev'),
-    'DEBUG': _cfg.get('flask', {}).get('debug', False),
+    'SECRET_KEY': (
+        os.environ.get('FLASK_SECRET_KEY')
+        or os.environ.get('SECRET_KEY')
+        or _cfg.get('flask', {}).get('secret_key', 'dev')
+    ),
+    'DEBUG': _env_bool('FLASK_DEBUG', bool(_cfg.get('flask', {}).get('debug', False))),
 }
 
-# 数据库配置
+# 数据库配置（优先使用 DATABASE_URL 环境变量，兼容 SQLite / MySQL / PostgreSQL）
 _db_cfg = _cfg['database']
-if 'uri' in _db_cfg:
+_env_db_uri = (os.environ.get('DATABASE_URL') or '').strip()
+if _env_db_uri:
+    _db_uri = _env_db_uri
+    if _db_uri.startswith('postgres://'):
+        _db_uri = 'postgresql://' + _db_uri[len('postgres://'):]
+    if _db_uri.startswith('sqlite:///') and _db_uri != 'sqlite:///:memory:' and not os.path.isabs(_db_uri[10:]):
+        _db_uri = 'sqlite:///' + os.path.join(basedir, _db_uri[10:])
+elif 'uri' in _db_cfg:
     # 方式 A: 直接配置 URI
     _db_uri = _db_cfg['uri']
-    if _db_uri.startswith('sqlite:///') and not os.path.isabs(_db_uri[10:]):
+    if _db_uri.startswith('postgres://'):
+        _db_uri = 'postgresql://' + _db_uri[len('postgres://'):]
+    if _db_uri.startswith('sqlite:///') and _db_uri != 'sqlite:///:memory:' and not os.path.isabs(_db_uri[10:]):
         _db_uri = 'sqlite:///' + os.path.join(basedir, _db_uri[10:])
 else:
     # 方式 B: 独立字段配置（自动 URL 编码密码中的特殊字符）
@@ -47,23 +104,22 @@ else:
     _host = _db_cfg.get('host', '127.0.0.1')
     _port = _db_cfg.get('port', 3306)
     _dbname = _db_cfg.get('name', 'copilot')
-    _charset = _db_cfg.get('charset', 'utf8mb4')
-    _db_uri = f'{_driver}://{_user}:{_password}@{_host}:{_port}/{_dbname}?charset={_charset}'
+    if _driver.startswith('postgresql') or _driver.startswith('postgres'):
+        _db_uri = f'{_driver}://{_user}:{_password}@{_host}:{_port}/{_dbname}'
+    else:
+        _charset = _db_cfg.get('charset', 'utf8mb4')
+        _db_uri = f'{_driver}://{_user}:{_password}@{_host}:{_port}/{_dbname}?charset={_charset}'
 DB_URI = _db_uri
 
-# MySQL 连接池配置（仅当使用 MySQL 时生效）
-DB_IS_MYSQL = _db_uri.startswith('mysql')
-DB_ENGINE_OPTIONS = {}
-if DB_IS_MYSQL:
-    DB_ENGINE_OPTIONS = {
-        'pool_recycle': _db_cfg.get('pool_recycle', 1800),
-        'pool_pre_ping': True,
-        'pool_size': _db_cfg.get('pool_size', 10),
-    }
+# 数据库方言识别与连接池配置（同时支持 MySQL 与 PostgreSQL）
+DB_IS_MYSQL = _db_uri.lower().startswith('mysql')
+DB_IS_POSTGRES = _db_uri.lower().startswith(('postgresql', 'postgres://'))
+DB_IS_SQLITE = _db_uri.lower().startswith('sqlite')
+DB_ENGINE_OPTIONS = build_db_engine_options(_db_uri, _db_cfg)
 
 # 爬虫配置
 _scraper_cfg = _cfg['scraper']
-_download_dir = _scraper_cfg['download_dir']
+_download_dir = (os.environ.get('SCRAPER_DOWNLOAD_DIR') or _scraper_cfg['download_dir']).strip()
 if not os.path.isabs(_download_dir):
     _download_dir = os.path.join(basedir, _download_dir)
 SCRAPER_CONFIG = {
@@ -216,13 +272,13 @@ LLM_CONFIG = LLM_PROVIDERS[_default]
 
 # 日志配置
 _log_cfg = _cfg.get('logging', {})
-_log_dir = _log_cfg.get('dir', 'logs')
+_log_dir = (os.environ.get('LOG_DIR') or _log_cfg.get('dir', 'logs')).strip()
 if not os.path.isabs(_log_dir):
     _log_dir = os.path.join(basedir, _log_dir)
 os.makedirs(_log_dir, exist_ok=True)
 LOG_CONFIG = {
     'dir': _log_dir,
-    'level': _log_cfg.get('level', 'INFO'),
+    'level': (os.environ.get('LOG_LEVEL') or _log_cfg.get('level', 'INFO')).strip(),
     'max_bytes': _log_cfg.get('max_bytes', 10 * 1024 * 1024),  # 10 MB
     'backup_count': _log_cfg.get('backup_count', 5),
 }
@@ -243,8 +299,50 @@ WECOM_CONFIG = {
     'notice_url_prefix':   _wecom_cfg.get('notice_url_prefix', ''),
 }
 
-# 默认管理员配置
-DEFAULT_ADMIN = _cfg.get('default_admin', {})
+# 默认管理员配置（支持环境变量覆盖）
+_default_admin_cfg = dict(_cfg.get('default_admin', {}))
+if os.environ.get('DEFAULT_ADMIN_USERNAME'):
+    _default_admin_cfg['username'] = os.environ['DEFAULT_ADMIN_USERNAME'].strip()
+if os.environ.get('DEFAULT_ADMIN_PASSWORD'):
+    _default_admin_cfg['password'] = os.environ['DEFAULT_ADMIN_PASSWORD']
+if os.environ.get('DEFAULT_ADMIN_EMAIL'):
+    _default_admin_cfg['email'] = os.environ['DEFAULT_ADMIN_EMAIL'].strip()
+DEFAULT_ADMIN = _default_admin_cfg
+
+# 客户端安装包目录与 Nginx X-Accel-Redirect 直出开关（默认关闭以保持本地 8080 行为不变）
+_client_pkg_dir_raw = (
+    os.environ.get('CLIENT_PACKAGES_DIR')
+    or _cfg.get('portal', {}).get('client_packages_dir')
+    or os.path.join(basedir, 'app', 'client_versions')
+).strip()
+if not os.path.isabs(_client_pkg_dir_raw):
+    _client_pkg_dir_raw = os.path.join(basedir, _client_pkg_dir_raw)
+CLIENT_PACKAGES_DIR = _client_pkg_dir_raw
+USE_NGINX_X_ACCEL = _env_bool(
+    'USE_NGINX_X_ACCEL',
+    bool(_cfg.get('portal', {}).get('use_nginx_x_accel', False)),
+)
+NGINX_X_ACCEL_PREFIX = (
+    os.environ.get('NGINX_X_ACCEL_PREFIX')
+    or _cfg.get('portal', {}).get('nginx_x_accel_prefix')
+    or '/_internal_client_packages'
+).strip().rstrip('/')
+
+# 单点标讯采集开关（Web 容器固定关闭 ENABLE_SCRAPER=0，仅独立 portal-scraper 容器开启）
+ENABLE_SCRAPER = _env_bool(
+    'ENABLE_SCRAPER',
+    bool(_cfg.get('scraper', {}).get('enabled', False)),
+)
+
+# 公网公告附件全量内存打包下载开关与体积保护（默认开启兼容本地 8080，Docker 生产建议设为 0）
+ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL = _env_bool(
+    'ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL',
+    bool(_cfg.get('portal', {}).get('allow_public_notice_download_all', True)),
+)
+NOTICE_DOWNLOAD_ALL_MAX_MB = int(
+    os.environ.get('NOTICE_DOWNLOAD_ALL_MAX_MB')
+    or _cfg.get('portal', {}).get('notice_download_all_max_mb', 50)
+)
 
 # 官网门户跨系统配置（只读环境变量/配置，不改变既有业务表结构）
 _portal_cfg = _cfg.get('portal', {})
@@ -272,16 +370,23 @@ PORTAL_CONFIG = {
         or _portal_cfg.get('ops_auth_url')
         or ''
     ).strip(),
-    'ops_resolve_base_url': (
+    'ops_resolve_base_url': _normalize_resolve_base_url(
         os.environ.get('OPS_RESOLVE_BASE_URL')
+        or os.environ.get('OPS_RESOLVE_URL')
         or _portal_cfg.get('ops_resolve_base_url')
         or ''
-    ).strip().rstrip('/'),
+    ),
     'ops_resolve_token': (
         os.environ.get('OPS_RESOLVE_TOKEN')
+        or os.environ.get('OPS_INTERNAL_TOKEN')
         or _portal_cfg.get('ops_resolve_token')
         or ''
     ).strip(),
+    'ops_records_api_base': (
+        os.environ.get('OPS_RECORDS_API_BASE')
+        or _portal_cfg.get('ops_records_api_base')
+        or ''
+    ).strip().rstrip('/'),
     'ops_resolve_timeout': float(
         os.environ.get('OPS_RESOLVE_TIMEOUT')
         or _portal_cfg.get('ops_resolve_timeout')

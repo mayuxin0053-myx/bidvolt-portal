@@ -8,12 +8,13 @@ import logging
 import os
 from datetime import datetime, timedelta
 
-from flask import Blueprint, render_template, send_from_directory, current_app
+from flask import Blueprint, jsonify, make_response, render_template, send_from_directory, current_app
 from flask_login import current_user
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, text
 
 from app import db
 from app.config import WECOM_CONFIG
+from app.services.update_cache import compare_versions
 from app.models import (
     BidDownloadTask, ClientVersion, Notice, NoticeLot, UnzipTask,
 )
@@ -21,6 +22,32 @@ from app.models import (
 logger = logging.getLogger(__name__)
 
 bp = Blueprint('main', __name__)
+
+
+@bp.route('/health')
+def health_check():
+    """容器与反向代理健康检查探针（轻量验证数据库连通性）。"""
+    try:
+        db.session.execute(text('SELECT 1'))
+        db_ok = True
+    except Exception as exc:  # noqa: BLE001
+        logger.warning('health check db probe failed: %s', exc)
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        db_ok = False
+
+    payload = {
+        'status': 'ok' if db_ok else 'degraded',
+        'database': 'ok' if db_ok else 'error',
+        'public_mode': bool(current_app.config.get('PORTAL_PUBLIC_MODE', True)),
+        'x_accel_enabled': bool(current_app.config.get('USE_NGINX_X_ACCEL', False)),
+        'scraper_enabled': bool(current_app.config.get('ENABLE_SCRAPER', False)),
+    }
+    resp = make_response(jsonify(payload), 200 if db_ok else 503)
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
 
 
 @bp.route('/favicon.ico')
@@ -50,7 +77,10 @@ def about():
         .order_by(ClientVersion.created_at.desc())
         .first()
     ), None)
-    return render_template('about.html', latest_client=latest_client)
+    fallback = '1.1.1'
+    if latest_client and compare_versions(latest_client.version, fallback):
+        latest_client = None
+    return render_template('about.html', latest_client=latest_client, fallback_version=fallback)
 
 
 # ---------------------------------------------------------------------------

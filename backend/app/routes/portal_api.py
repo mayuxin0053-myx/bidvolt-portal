@@ -10,11 +10,10 @@
 """
 
 import logging
-import os
 from datetime import datetime
 from urllib.parse import urlencode, urlparse
 
-from flask import Blueprint, jsonify, request, url_for
+from flask import Blueprint, jsonify, make_response, request, url_for
 from flask_login import current_user, login_required, login_user, logout_user
 from sqlalchemy import func
 
@@ -70,7 +69,9 @@ def _latest_published_client():
         version=v.version,
         _external=False,
     )
-    data['file_available'] = bool(v.file_path and os.path.isfile(v.file_path))
+    from app.routes.client_versions import _resolve_client_package_file
+    resolved_path, _ = _resolve_client_package_file(v.file_path or '')
+    data['file_available'] = bool(resolved_path)
     return data
 
 
@@ -152,14 +153,16 @@ def _serialize_notice_detail(n, now):
 @bp.route('/config')
 def api_portal_config():
     """返回官网跨系统接入配置与最新已发布 UKey 客户端版本。"""
-    return jsonify({
+    resp = make_response(jsonify({
         'workbench_default_url': PORTAL_CONFIG['workbench_default_url'],
         'ops_auth_mode': PORTAL_CONFIG['ops_auth_mode'],
         'ops_auth_url': PORTAL_CONFIG['ops_auth_url'],
         'ukey_daemon_url': PORTAL_CONFIG['ukey_daemon_url'],
         'onlyoffice_configured': bool(PREVIEW_CONFIG.get('onlyoffice_url')),
         'latest_client': _latest_published_client(),
-    })
+    }), 200)
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
 
 
 @bp.route('/session')

@@ -63,7 +63,7 @@ for /f "usebackq tokens=1,* delims==" %%a in (`findstr /b "version app_name_en p
     if /i "!_KEY!"=="publisher" set "APP_PUBLISHER=!_VAL!"
     if /i "!_KEY!"=="copyright" set "APP_COPYRIGHT=!_VAL!"
 )
-if "!APP_VERSION!"=="" set "APP_VERSION=1.0.4"
+if "!APP_VERSION!"=="" set "APP_VERSION=1.1.1"
 if "!APP_NAME!"=="" set "APP_NAME=BidCopilot"
 if "!APP_PUBLISHER!"=="" set "APP_PUBLISHER=BidVolt"
 if "!APP_COPYRIGHT!"=="" set "APP_COPYRIGHT=Copyright (C) 2026 BidVolt"
