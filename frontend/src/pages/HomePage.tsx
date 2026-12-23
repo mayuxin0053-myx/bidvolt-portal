@@ -20,12 +20,15 @@ export const HomePage: React.FC<HomePageProps> = ({
   onOpenVideo,
 }) => {
   const [query, setQuery] = useState('');
-  const [isSingleFocus, setSingleFocus] = useState(false);
+  const [zoomedSlot, setZoomedSlot] = useState<'mini' | 'pro' | null>(null);
+  const [guideHidden, setGuideHidden] = useState(false);
   const [notices, setNotices] = useState<NoticeSummary[]>([]);
   const [totalNotices, setTotalNotices] = useState<number>(0);
   const [loading, setLoading] = useState(true);
 
-  const stageRef = useRef<HTMLDivElement>(null);
+  const miniStageRef = useRef<HTMLDivElement>(null);
+  const proStageRef = useRef<HTMLDivElement>(null);
+  const isSingleFocus = zoomedSlot !== null;
 
   useEffect(() => {
     let active = true;
@@ -43,35 +46,93 @@ export const HomePage: React.FC<HomePageProps> = ({
     return () => { active = false; };
   }, []);
 
-  // 挂载原稿 3D 双机（Mini + Pro）透明悬浮展示器（BVBox3D）
+  // 挂载原稿 3D 双机（Mini + Pro）透明悬浮展示器（BVBox3D，共享单例 WebGL2 渲染上下文与模型缓存）
   useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    stage.replaceChildren();
-    let boxHandle: ReturnType<NonNullable<typeof window.BVBox3D>['mount']> = undefined;
+    const miniStage = miniStageRef.current;
+    const proStage = proStageRef.current;
+    if (!miniStage || !proStage) return;
+    miniStage.replaceChildren();
+    proStage.replaceChildren();
+
+    type BoxMountHandle =
+      | (() => void)
+      | {
+          destroy?: () => void;
+          dispose?: () => void;
+          cleanup?: () => void;
+          setModel?: (model: 'both' | 'mini' | 'pro') => void;
+        }
+      | undefined;
+    let miniHandle: BoxMountHandle = undefined;
+    let proHandle: BoxMountHandle = undefined;
+
+    const cleanupHandle = (handle: BoxMountHandle) => {
+      if (typeof handle === 'function') {
+        handle();
+      } else if (handle) {
+        (handle.destroy || handle.dispose || handle.cleanup)?.call(handle);
+      }
+    };
+
     try {
-      boxHandle = window.BVBox3D?.mount?.(stage, {
+      miniHandle = window.BVBox3D?.mount?.(miniStage, {
+        initialModel: 'both',
+        theme: 'dark',
+      });
+      proHandle = window.BVBox3D?.mount?.(proStage, {
         initialModel: 'both',
         theme: 'dark',
       });
     } catch {
-      stage.replaceChildren();
+      miniStage.replaceChildren();
+      proStage.replaceChildren();
     }
+
+    let syncing = false;
     const syncFocus = () => {
-      const { focus } = stage.dataset;
-      setSingleFocus(Boolean(focus && focus !== 'both'));
+      if (syncing) return;
+      const mFocus = miniStage.dataset.focus || 'both';
+      const pFocus = proStage.dataset.focus || 'both';
+
+      // 若键盘快捷键在左槽切到了 pro 或在右槽切到了 mini，自动转交对应槽位
+      if (mFocus === 'pro' && typeof miniHandle === 'object' && typeof proHandle === 'object') {
+        syncing = true;
+        miniHandle?.setModel?.('both');
+        proHandle?.setModel?.('pro');
+        syncing = false;
+      } else if (pFocus === 'mini' && typeof miniHandle === 'object' && typeof proHandle === 'object') {
+        syncing = true;
+        proHandle?.setModel?.('both');
+        miniHandle?.setModel?.('mini');
+        syncing = false;
+      }
+
+      const finalM = miniStage.dataset.focus || 'both';
+      const finalP = proStage.dataset.focus || 'both';
+      if (finalM === 'mini') {
+        setZoomedSlot('mini');
+      } else if (finalP === 'pro') {
+        setZoomedSlot('pro');
+      } else {
+        setZoomedSlot(null);
+      }
+
+      if (miniStage.dataset.guideVisible === 'false' || proStage.dataset.guideVisible === 'false') {
+        setGuideHidden(true);
+      }
     };
+
     const observer = new MutationObserver(syncFocus);
-    observer.observe(stage, { attributes: true, attributeFilter: ['data-focus'] });
+    observer.observe(miniStage, { attributes: true, attributeFilter: ['data-focus', 'data-guide-visible'] });
+    observer.observe(proStage, { attributes: true, attributeFilter: ['data-focus', 'data-guide-visible'] });
     syncFocus();
+
     return () => {
       observer.disconnect();
-      if (typeof boxHandle === 'function') {
-        boxHandle();
-      } else if (boxHandle) {
-        (boxHandle.destroy || boxHandle.dispose || boxHandle.cleanup)?.call(boxHandle);
-      }
-      stage.replaceChildren();
+      cleanupHandle(miniHandle);
+      cleanupHandle(proHandle);
+      miniStage.replaceChildren();
+      proStage.replaceChildren();
     };
   }, []);
 
@@ -84,8 +145,12 @@ export const HomePage: React.FC<HomePageProps> = ({
     <div className={`bvp-hv2-root${isSingleFocus ? ' is-single-focus' : ''}`}>
       <section className="bvp-hv2-viewport" aria-label="弈举智能投标核心舞台">
         <div className="bvp-hv2-headline">
-          <h1>免费查国网标讯，<span>在内网写标书</span></h1>
-          <p>公网标讯自动拆包 · 企业内网软硬一体智能编审</p>
+          <h1 className="bvp-hv2-aurora-title">
+            免费查标讯<span className="bvp-hv2-comma">，</span>内网写标书
+          </h1>
+          <p className="bvp-hv2-subtitle">
+            公网标讯自动拆包<span className="bvp-hv2-dot" aria-hidden="true">·</span>企业内网软硬一体智能编审
+          </p>
         </div>
         <div className="bvp-hv2-pipeline">
           <HomeGlobeStream
@@ -97,7 +162,27 @@ export const HomePage: React.FC<HomePageProps> = ({
           />
           <div className="bvp-hv2-center-core">
             <div className="bvp-hv2-floor-glow" aria-hidden="true" />
-            <div className="bvp-hv2-stage" ref={stageRef} />
+            <div className="bvp-hv2-stage" data-zoomed={zoomedSlot || 'none'}>
+              <div
+                className={`bvp-hv2-slot${zoomedSlot === 'mini' ? ' is-zoomed' : zoomedSlot === 'pro' ? ' is-backgrounded' : ''}`}
+                data-slot="mini"
+                ref={miniStageRef}
+              />
+              <div
+                className={`bvp-hv2-slot${zoomedSlot === 'pro' ? ' is-zoomed' : zoomedSlot === 'mini' ? ' is-backgrounded' : ''}`}
+                data-slot="pro"
+                ref={proStageRef}
+              />
+              <div
+                className={`bvp-hv2-stage-guide${guideHidden || isSingleFocus ? ' is-hidden' : ''}`}
+                aria-hidden="true"
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M6 17C-3 12 3 6 12 6s15 6 6 11c-3 1-5 1-9 1m4-4-4 4 4 4M9 2l4 4-4 4" />
+                </svg>
+                拖动分别旋转 · 双击或滚轮放大查看
+              </div>
+            </div>
           </div>
           <HomeDocStream inactive={isSingleFocus} onOpenProduct={() => onNavigate('product')} />
         </div>

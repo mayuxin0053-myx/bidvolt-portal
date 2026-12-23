@@ -43,7 +43,7 @@ export function HomeDocStream({ inactive, onOpenProduct }: { inactive: boolean; 
       <button className="bvp-hv2-docs" type="button" aria-label="了解弈举投标工作站产品" onClick={onOpenProduct}>
         {titles.map((title, i) => (
           <span key={title} className="bvp-hv2-paper" aria-hidden="true"
-            style={{ left: i * 20 + '%', bottom: i * 12 + '%', zIndex: 4 - i, animationDelay: i * 0.65 + 's' }}>
+            style={{ left: i * 19 + '%', bottom: i * 12.5 + '%', zIndex: 4 - i, animationDelay: i * 0.65 + 's' }}>
             <strong>{title}</strong>
             <SheetContents index={i} />
           </span>
