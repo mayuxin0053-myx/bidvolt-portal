@@ -153,7 +153,7 @@ export const App: React.FC = () => {
       // Storage may be disabled. Keep the selection for this session.
     }
   };
-  const isNoticesModule = route === 'notices' || route === 'notice_detail' || route === 'download_extract';
+  const isNoticesModule = route === 'notices' || route === 'notice_detail' || route === 'download_extract' || route === 'support';
   const darkHeader = route === 'home' || route === 'product' || (isNoticesModule && noticesTheme === 'dark');
 
   const [config, setConfig] = useState<PortalConfig | null>(null);
@@ -1080,6 +1080,8 @@ export const App: React.FC = () => {
             <SupportPage
               config={config}
               bidbotStatus={bidbotStatus}
+              theme={noticesTheme}
+              onThemeChange={handleChangeNoticesTheme}
               onInstallOrConfigureBidbot={() => void handleInstallOrConfigureBidbot()}
               onOpenBuy={handleOpenBuy}
               onNavigate={navigate}
