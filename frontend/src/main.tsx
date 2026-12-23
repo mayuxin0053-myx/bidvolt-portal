@@ -11,6 +11,7 @@ import './styles/product-flagship.css';
 import './styles/download-extract.css';
 import './styles/support-center.css';
 import './styles/workbench-portal.css';
+import './styles/modals-polish.css';
 // 必须在加载原稿 viewer 引擎前先执行静态资源映射模块
 import './lib/prototypeAssets';
 import './lib/prototypeViewer.js';

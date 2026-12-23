@@ -1,0 +1,588 @@
+/* HJ-008 · 全局弹窗与悬浮反馈层
+   只覆盖视图层，不改变任何接口、校验、桌面助手或 3D 逻辑。 */
+
+:root {
+  --modal-ink: #102422;
+  --modal-muted: #607772;
+  --modal-line: #dce8e5;
+  --modal-accent: #0f766e;
+  --modal-accent-soft: #e6f6f2;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 购买 / 部署咨询弹窗。BVBuyModal 由 prototypeViewer 生成，这里只做 CSS 覆盖。 */
+
+dialog.bvx-buy {
+  width: min(640px, 94vw);
+  max-width: calc(100vw - 28px);
+  border: 1px solid var(--modal-line);
+  border-radius: 20px;
+  background: #fff;
+  color: var(--modal-ink);
+  box-shadow: 0 26px 80px rgba(8, 36, 33, .18);
+  color-scheme: light;
+}
+
+dialog.bvx-buy::backdrop {
+  background: rgba(10, 28, 26, .36);
+  backdrop-filter: blur(8px);
+}
+
+dialog.bvx-buy .bvx-inner { padding: 26px 28px 24px; }
+dialog.bvx-buy .bvx-close {
+  width: 32px;
+  height: 32px;
+  top: 14px;
+  right: 14px;
+  border: 1px solid #dce8e5;
+  border-radius: 50%;
+  background: #f4f8f7;
+  color: #4e6663;
+  font-size: 22px;
+  line-height: 1;
+}
+dialog.bvx-buy .bvx-close:hover { background: #e6f6f2; color: #0f766e; }
+dialog.bvx-buy .bvx-kicker {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 11px;
+  border: 1px solid #ccebe4;
+  border-radius: 999px;
+  background: #e6f6f2;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+dialog.bvx-buy h2 {
+  margin: 8px 0 2px;
+  color: #102422;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+dialog.bvx-buy form > p { color: #607772; font-size: 12.5px; }
+dialog.bvx-buy .bvx-choices { gap: 12px; margin: 16px 0 12px; }
+dialog.bvx-buy .bvx-choices label {
+  padding: 8px 8px 12px;
+  border: 1px solid #d6e4e1;
+  border-radius: 14px;
+  background: #fff;
+  text-align: left;
+  align-items: stretch;
+  transition: border-color .16s ease, background-color .16s ease, box-shadow .16s ease;
+}
+dialog.bvx-buy .bvx-choices label:has(:checked) {
+  border: 1.5px solid #0f766e;
+  background: #f2fbf8;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, .08);
+}
+dialog.bvx-buy .bvx-choices input[type='radio'] {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  left: 14px;
+  top: 14px;
+  margin: 0;
+  border: 1.5px solid #b9cfca;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: none;
+}
+dialog.bvx-buy .bvx-choices input[type='radio']:checked {
+  border-color: #0f766e;
+  background: #0f766e;
+  box-shadow: inset 0 0 0 4px #fff;
+}
+dialog.bvx-buy .bvx-choices input[type='radio']:focus-visible {
+  outline: 3px solid rgba(15, 118, 110, .2);
+  outline-offset: 2px;
+}
+dialog.bvx-buy .bvx-choices img,
+dialog.bvx-buy .bvx-help {
+  height: 104px;
+  margin-bottom: 4px;
+  border-radius: 10px;
+}
+dialog.bvx-buy .bvx-choices img {
+  padding: 10px 10px 6px;
+  background:
+    radial-gradient(ellipse 68% 28% at 50% 76%, rgba(103, 232, 209, .34), transparent 72%),
+    linear-gradient(180deg, #081e1c 0%, #04100f 100%);
+}
+dialog.bvx-buy .bvx-help {
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(circle at 50% 65%, rgba(103, 232, 209, .22), transparent 52%),
+    linear-gradient(180deg, #0a2421 0%, #04100f 100%);
+  color: #67e8d1;
+  font-size: 22px;
+}
+dialog.bvx-buy .bvx-help::before {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid rgba(103, 232, 209, .3);
+  border-radius: 50%;
+  background: rgba(103, 232, 209, .1);
+  content: '?';
+}
+dialog.bvx-buy .bvx-help { font-size: 0; }
+dialog.bvx-buy .bvx-choices strong { margin-top: 4px; color: #183b36; font-size: 14px; font-weight: 700; }
+dialog.bvx-buy .bvx-choices small { color: #607772; font-size: 11.5px; line-height: 1.45; }
+dialog.bvx-buy .bvx-plans { margin-top: 10px; }
+dialog.bvx-buy .bvx-plans:has(fieldset:disabled) { display: none; }
+dialog.bvx-buy .bvx-plans fieldset {
+  padding: 4px;
+  border: 1px solid #dce8e5;
+  border-radius: 12px;
+  background: #eef4f3;
+  gap: 6px;
+}
+dialog.bvx-buy .bvx-plans legend {
+  padding: 0 7px;
+  color: #607772;
+  font-size: 12px;
+  font-weight: 600;
+}
+dialog.bvx-buy .bvx-plans label {
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #183b36;
+}
+dialog.bvx-buy .bvx-plans label:has(:checked) {
+  border-color: #b8ddd5;
+  background: #fff;
+  box-shadow: 0 3px 12px rgba(8, 49, 47, .08);
+}
+dialog.bvx-buy .bvx-plans input[type='radio'] { accent-color: #0f766e; }
+dialog.bvx-buy .bvx-plans small { color: #607772; }
+dialog.bvx-buy .bvx-fields { gap: 10px 12px; margin: 16px 0 10px; }
+dialog.bvx-buy .bvx-fields label { color: #183b36; font-size: 12.5px; }
+dialog.bvx-buy .bvx-fields input,
+dialog.bvx-buy .bvx-fields textarea {
+  padding: 9px 12px;
+  border: 1px solid #d2e2df;
+  border-radius: 9px;
+  background: #fff;
+  color: #173631;
+  font-size: 13.5px;
+}
+dialog.bvx-buy .bvx-fields :is(input, textarea):focus {
+  border-color: #0f766e;
+  outline: 3px solid rgba(15, 118, 110, .12);
+}
+dialog.bvx-buy .bvx-note { color: #607772; font-size: 11.5px; }
+dialog.bvx-buy .bvx-actions { margin-top: 16px; }
+dialog.bvx-buy .bvx-actions a { color: #0f766e; font-size: 12px; }
+dialog.bvx-buy .bvx-actions b { font-size: 15px; }
+dialog.bvx-buy button.bvx-primary {
+  min-height: 40px;
+  padding: 0 20px;
+  border-radius: 10px;
+  background: #0f766e;
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+dialog.bvx-buy button.bvx-primary:hover { background: #0b5d56; }
+dialog.bvx-buy .bvx-result { padding: 12px 4%; }
+dialog.bvx-buy .bvx-result img {
+  width: 168px;
+  padding: 10px;
+  border: 1px solid #e3ecea;
+  border-radius: 12px;
+  background: #fff;
+}
+
+/* Dark context is provided by the existing shell data attribute. */
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy {
+  border-color: rgba(103, 232, 209, .22);
+  background: rgba(10, 25, 23, .94);
+  color: #effaf8;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, .62), 0 0 44px rgba(45, 168, 148, .1);
+  color-scheme: dark;
+}
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy::backdrop {
+  background: rgba(2, 9, 8, .72);
+  backdrop-filter: blur(12px);
+}
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-close {
+  border-color: rgba(103, 232, 209, .16);
+  background: rgba(255, 255, 255, .06);
+  color: #9ab8b3;
+}
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-kicker {
+  border-color: rgba(103, 232, 209, .24);
+  background: rgba(103, 232, 209, .1);
+  color: #67e8d1;
+}
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy h2,
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-choices strong { color: #effaf8; }
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy form > p,
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-choices small,
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-note { color: #9ab8b3; }
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-choices label {
+  border-color: rgba(103, 232, 209, .14);
+  background: rgba(14, 34, 31, .72);
+}
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-choices label:has(:checked) {
+  border-color: #67e8d1;
+  background: rgba(18, 58, 52, .55);
+  box-shadow: 0 0 22px rgba(103, 232, 209, .14);
+}
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-choices input[type='radio'] { border-color: rgba(154, 184, 179, .55); }
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-choices input[type='radio']:checked {
+  border-color: #67e8d1;
+  background: #67e8d1;
+  box-shadow: inset 0 0 0 4px #042420;
+}
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-plans fieldset {
+  border-color: rgba(103, 232, 209, .14);
+  background: rgba(6, 17, 16, .78);
+}
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-plans legend,
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-plans small { color: #9ab8b3; }
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-plans label { color: #e8f7f3; }
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-plans label:has(:checked) {
+  border-color: rgba(103, 232, 209, .42);
+  background: #67e8d1;
+  color: #042420;
+}
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-plans label:has(:checked) small { color: #0c4b42; }
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-fields label { color: #d8eeea; }
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-fields :is(input, textarea) {
+  border-color: rgba(103, 232, 209, .18);
+  background: rgba(6, 18, 17, .76);
+  color: #effaf8;
+}
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-actions a { color: #67e8d1; }
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy button.bvx-primary { background: #67e8d1; color: #042420; }
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy button.bvx-primary:hover { background: #9af9e8; }
+
+/* -------------------------------------------------------------------------- */
+/* 下载前环境确认。保留全部状态映射，统一成 2 项环境确认卡。 */
+
+#bv261-ukey-modal-overlay {
+  background: rgba(10, 28, 26, .36);
+  backdrop-filter: blur(8px);
+}
+#bv261-ukey-modal-overlay .download-precheck {
+  width: 520px;
+  max-width: calc(100vw - 32px);
+  padding: 24px;
+  border: 1px solid #dce8e5;
+  border-radius: 20px;
+  background: #fff;
+  color: #102422;
+  box-shadow: 0 24px 70px rgba(8, 36, 33, .18);
+}
+#bv261-ukey-modal-overlay .download-precheck-header { gap: 12px; }
+#bv261-ukey-modal-overlay .download-precheck-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: #0f766e;
+}
+#bv261-ukey-modal-overlay .download-precheck-header h3 { font-size: 18.5px; font-weight: 700; }
+#bv261-ukey-modal-overlay .download-precheck-header p { color: #607772; }
+#bv261-ukey-modal-overlay .download-precheck-close {
+  width: 32px;
+  height: 32px;
+  border: 1px solid #dce8e5;
+  border-radius: 50%;
+  background: #f4f8f7;
+}
+#bv261-ukey-modal-overlay .download-precheck-project {
+  margin: 18px 0 14px;
+  padding: 11px 14px;
+  border: 1px solid #e2ecea;
+  border-radius: 11px;
+  background: #f3f8f7;
+}
+#bv261-ukey-modal-overlay .download-precheck-project code {
+  padding: 3px 9px;
+  border: 1px solid #d5e9e4;
+  background: #e6f6f2;
+  color: #0f766e;
+  font-weight: 700;
+}
+#bv261-ukey-modal-overlay .download-checks {
+  overflow: hidden;
+  border: 1px solid #dce8e5;
+  border-radius: 14px;
+}
+#bv261-ukey-modal-overlay .download-precheck-summary {
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid #e2ecea;
+  background: #f7fbfa;
+}
+#bv261-ukey-modal-overlay .download-precheck-summary span { color: #607772; }
+#bv261-ukey-modal-overlay .download-check { padding: 14px 16px; }
+#bv261-ukey-modal-overlay .download-check + .download-check { border-top-color: #e9f1ef; }
+#bv261-ukey-modal-overlay .download-check-heading strong { color: #183b36; }
+#bv261-ukey-modal-overlay .download-check-badge { padding: 4px 9px; font-weight: 700; }
+#bv261-ukey-modal-overlay .download-check-actions { gap: 7px; }
+#bv261-ukey-modal-overlay .download-check-actions > :is(button, a) { border-radius: 8px; }
+#bv261-ukey-modal-overlay .download-precheck-error {
+  margin: 12px 0 0;
+  padding: 9px 11px;
+  border: 1px solid #fecaca;
+  border-radius: 9px;
+  background: #fff5f5;
+}
+#bv261-ukey-modal-overlay .download-precheck-footer {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #e2ecea;
+}
+#bv261-ukey-modal-overlay .download-precheck-footer button { border-radius: 9px; }
+#bv261-ukey-modal-overlay .download-precheck-footer .download-precheck-submit { background: #0f766e; }
+
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-precheck {
+  border-color: rgba(103, 232, 209, .22);
+  background: rgba(10, 25, 23, .94);
+  color: #effaf8;
+  box-shadow: 0 28px 84px rgba(0, 0, 0, .62), 0 0 44px rgba(45, 168, 148, .1);
+}
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-precheck-header p,
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-precheck-summary span,
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-precheck-footer > span,
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-check p { color: #9ab8b3; }
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-precheck-close {
+  border-color: rgba(103, 232, 209, .16);
+  background: rgba(255, 255, 255, .06);
+  color: #9ab8b3;
+}
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-precheck-project {
+  border-color: rgba(103, 232, 209, .14);
+  background: rgba(15, 38, 35, .72);
+}
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-precheck-project code {
+  border-color: rgba(103, 232, 209, .22);
+  background: rgba(103, 232, 209, .1);
+  color: #67e8d1;
+}
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-checks {
+  border-color: rgba(103, 232, 209, .18);
+}
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-precheck-summary {
+  border-bottom-color: rgba(103, 232, 209, .14);
+  background: rgba(15, 44, 40, .6);
+}
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-check + .download-check { border-top-color: rgba(103, 232, 209, .12); }
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-check-heading strong { color: #effaf8; }
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-check-actions > :is(button, a) {
+  border-color: rgba(103, 232, 209, .2);
+  background: rgba(255, 255, 255, .05);
+  color: #b9e8df;
+}
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-check-actions > :is(button, a):hover {
+  border-color: #67e8d1;
+  background: rgba(103, 232, 209, .12);
+  color: #67e8d1;
+}
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-precheck-error {
+  border-color: rgba(252, 165, 165, .34);
+  background: rgba(127, 29, 29, .22);
+  color: #fda4af;
+}
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-precheck-footer {
+  border-top-color: rgba(103, 232, 209, .14);
+}
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-precheck-footer button:not(.download-precheck-submit) {
+  border-color: rgba(103, 232, 209, .18);
+  background: rgba(255, 255, 255, .06);
+  color: #d8eeea;
+}
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-precheck-footer .download-precheck-submit {
+  background: #67e8d1;
+  color: #042420;
+}
+.copilot-portal-shell[data-dark-header='true'] #bv261-ukey-modal-overlay .download-precheck-footer .download-precheck-submit:disabled {
+  background: rgba(103, 232, 209, .2);
+  color: #76a69d;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 关联浮层的深色上下文。 */
+
+.copilot-portal-shell[data-dark-header='true'] .bvp-handoff {
+  border-color: rgba(103, 232, 209, .22);
+  background: rgba(10, 25, 23, .96);
+  color: #effaf8;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, .62), 0 0 44px rgba(45, 168, 148, .1);
+}
+.copilot-portal-shell[data-dark-header='true'] .bvp-handoff::backdrop { background: rgba(2, 9, 8, .72); backdrop-filter: blur(12px); }
+.copilot-portal-shell[data-dark-header='true'] .bvp-handoff-heading h2,
+.copilot-portal-shell[data-dark-header='true'] .bvp-handoff-project strong { color: #effaf8; }
+.copilot-portal-shell[data-dark-header='true'] .bvp-handoff #handoff-guide,
+.copilot-portal-shell[data-dark-header='true'] .bvp-handoff-meta,
+.copilot-portal-shell[data-dark-header='true'] .bvp-handoff-trust { color: #9ab8b3; }
+.copilot-portal-shell[data-dark-header='true'] .bvp-handoff-close {
+  border: 1px solid rgba(103, 232, 209, .16);
+  background: rgba(255, 255, 255, .06);
+  color: #9ab8b3;
+}
+.copilot-portal-shell[data-dark-header='true'] .bvp-workbench-info {
+  border-color: rgba(103, 232, 209, .14);
+  background: rgba(15, 38, 35, .72);
+  color: #b9d7d1;
+}
+.copilot-portal-shell[data-dark-header='true'] .bvp-workbench-badge { background: rgba(103, 232, 209, .12); color: #67e8d1; }
+.copilot-portal-shell[data-dark-header='true'] .bvp-handoff .bvp-wbl-login-input-wrap input {
+  border-color: rgba(103, 232, 209, .18);
+  background: rgba(6, 18, 17, .76);
+  color: #effaf8;
+}
+.copilot-portal-shell[data-dark-header='true'] .bvp-workbench-secondary {
+  border-color: rgba(103, 232, 209, .18);
+  background: rgba(255, 255, 255, .06);
+  color: #d8eeea;
+}
+.copilot-portal-shell[data-dark-header='true'] .bvp-handoff-actions .bvp-wbl-submit { background: #67e8d1; color: #042420; }
+.copilot-portal-shell[data-dark-header='true'] .bvp-handoff-toast {
+  border-color: rgba(103, 232, 209, .2);
+  background: rgba(10, 25, 23, .94);
+  color: #effaf8;
+  box-shadow: 0 24px 56px rgba(0, 0, 0, .42);
+}
+.copilot-portal-shell[data-dark-header='true'] .bvp-handoff-toast div span { color: #9ab8b3; }
+.copilot-portal-shell[data-dark-header='true'] .bvp-handoff-toast a { color: #67e8d1; }
+.copilot-portal-shell[data-dark-header='true'] .bvp-handoff-check { background: rgba(103, 232, 209, .14); color: #67e8d1; }
+
+#bv261-bidbot-gate-overlay .bv261-modal {
+  width: 540px;
+  border-radius: 20px;
+  border-color: #dce8e5;
+  box-shadow: 0 24px 70px rgba(8, 36, 33, .18);
+}
+#bv261-bidbot-gate-overlay .bv261-head { padding: 18px 20px 14px; }
+#bv261-bidbot-gate-overlay .bv261-head-ic { width: 42px; height: 42px; border-radius: 12px; }
+#bv261-bidbot-gate-overlay .bv261-title { font-size: 18px; }
+#bv261-bidbot-gate-overlay .bv261-sub { color: #607772; }
+#bv261-bidbot-gate-overlay .bv261-body { padding: 16px 20px 18px; }
+#bv261-bidbot-gate-overlay .bv261-chk { padding: 12px 14px; border-radius: 10px; }
+#bv261-bidbot-gate-overlay .bv-ukey-sec-note { border-radius: 10px; }
+#bv261-bidbot-gate-overlay .bv261-foot { padding: 14px 20px; border-radius: 0 0 20px 20px; }
+.copilot-portal-shell[data-dark-header='true'] + #bv261-bidbot-gate-overlay .bv261-modal,
+.copilot-portal-shell[data-dark-header='true'] #bv261-bidbot-gate-overlay .bv261-modal {
+  border-color: rgba(103, 232, 209, .22);
+  background: rgba(10, 25, 23, .96);
+  color: #effaf8;
+}
+.copilot-portal-shell[data-dark-header='true'] ~ #bv261-bidbot-gate-overlay .bv261-modal { border-color: rgba(103, 232, 209, .22); background: rgba(10, 25, 23, .96); color: #effaf8; }
+body:has(.copilot-portal-shell[data-dark-header='true']) #bv261-bidbot-gate-overlay .bv261-modal { border-color: rgba(103, 232, 209, .22); background: rgba(10, 25, 23, .96); color: #effaf8; }
+body:has(.copilot-portal-shell[data-dark-header='true']) #bv261-bidbot-gate-overlay .bv261-head { background: linear-gradient(180deg, rgba(15, 44, 40, .8), rgba(10, 25, 23, .7)); border-bottom-color: rgba(103, 232, 209, .14); }
+body:has(.copilot-portal-shell[data-dark-header='true']) #bv261-bidbot-gate-overlay .bv261-title { color: #effaf8; }
+body:has(.copilot-portal-shell[data-dark-header='true']) #bv261-bidbot-gate-overlay .bv261-sub { color: #9ab8b3; }
+body:has(.copilot-portal-shell[data-dark-header='true']) #bv261-bidbot-gate-overlay .bv261-chk.is-warn { background: rgba(91, 64, 17, .28); border-color: rgba(245, 208, 138, .35); }
+body:has(.copilot-portal-shell[data-dark-header='true']) #bv261-bidbot-gate-overlay .bv261-chk.is-missing { background: rgba(87, 35, 25, .3); border-color: rgba(244, 183, 156, .35); }
+body:has(.copilot-portal-shell[data-dark-header='true']) #bv261-bidbot-gate-overlay .bv-ukey-sec-note { background: rgba(15, 44, 40, .64); border-color: rgba(103, 232, 209, .14); color: #b9d7d1; }
+body:has(.copilot-portal-shell[data-dark-header='true']) #bv261-bidbot-gate-overlay .bv261-foot { background: rgba(6, 17, 16, .72); border-top-color: rgba(103, 232, 209, .14); }
+body:has(.copilot-portal-shell[data-dark-header='true']) #bv261-bidbot-gate-overlay .bv260-btn--detail { background: rgba(255, 255, 255, .06); border-color: rgba(103, 232, 209, .18); color: #d8eeea; }
+body:has(.copilot-portal-shell[data-dark-header='true']) #bv261-bidbot-gate-overlay .bv260-btn--bid { background: #67e8d1; border-color: #67e8d1; color: #042420; }
+
+/* 附件预览保持纸面纯白，顶栏与关闭动作更克制。 */
+.copilot-preview-topbar { height: 58px; padding: 0 22px; background: #102c2a; border-bottom-color: rgba(103, 232, 209, .2); }
+.copilot-preview-badge { border-radius: 999px; background: #0f766e; }
+.copilot-preview-actions .copilot-preview-close {
+  border: 1px solid rgba(255, 255, 255, .2);
+  background: rgba(255, 255, 255, .08);
+  color: #e8f7f3;
+}
+.copilot-preview-actions .copilot-preview-close:hover { background: rgba(103, 232, 209, .16); color: #fff; }
+
+/* 后台静默送标进度栈。布局由 App 保留，颜色与层次收拢到这里。 */
+#bvp-send-bid-stack { gap: 10px; width: 340px; }
+#bvp-send-bid-stack .bvp-send-bid-card {
+  border: 1px solid #c8ddd8;
+  border-radius: 14px;
+  padding: 13px 14px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(15, 45, 40, .14);
+  color: #142120;
+}
+#bvp-send-bid-stack .bvp-send-bid-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+#bvp-send-bid-stack .bvp-send-bid-close {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+#bvp-send-bid-stack .bvp-send-bid-project {
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+#bvp-send-bid-stack .bvp-send-bid-progress {
+  margin-top: 8px;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+}
+#bvp-send-bid-stack .bvp-send-bid-progress > div { height: 100%; }
+#bvp-send-bid-stack .bvp-send-bid-done-meta { font-size: 12px; }
+#bvp-send-bid-stack .bvp-send-bid-view {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+}
+#bvp-send-bid-stack .bvp-send-bid-error { margin-top: 6px; font-size: 12px; }
+#bvp-send-bid-stack .bvp-send-bid-card.is-failed { border-color: #fecaca; }
+#bvp-send-bid-stack .bvp-send-bid-title { color: #0b5d4b; font-size: 13px; }
+#bvp-send-bid-stack .bvp-send-bid-card.is-failed .bvp-send-bid-title,
+#bvp-send-bid-stack .bvp-send-bid-error { color: #b91c1c; }
+#bvp-send-bid-stack .bvp-send-bid-project { color: #4e605e; }
+#bvp-send-bid-stack .bvp-send-bid-close { color: #7c8d8b; }
+#bvp-send-bid-stack .bvp-send-bid-progress { background: #e6f0ee; }
+#bvp-send-bid-stack .bvp-send-bid-progress > div { background: #0f766e; }
+#bvp-send-bid-stack .bvp-send-bid-done-meta { color: #5b6e72; }
+#bvp-send-bid-stack .bvp-send-bid-view { color: #0f766e; }
+body:has(.copilot-portal-shell[data-dark-header='true']) #bvp-send-bid-stack .bvp-send-bid-card {
+  border-color: rgba(103, 232, 209, .2);
+  background: rgba(10, 25, 23, .94);
+  box-shadow: 0 24px 56px rgba(0, 0, 0, .42);
+  color: #effaf8;
+}
+body:has(.copilot-portal-shell[data-dark-header='true']) #bvp-send-bid-stack .bvp-send-bid-card.is-failed { border-color: rgba(252, 165, 165, .35); }
+body:has(.copilot-portal-shell[data-dark-header='true']) #bvp-send-bid-stack .bvp-send-bid-title { color: #67e8d1; }
+body:has(.copilot-portal-shell[data-dark-header='true']) #bvp-send-bid-stack .bvp-send-bid-card.is-failed .bvp-send-bid-title,
+body:has(.copilot-portal-shell[data-dark-header='true']) #bvp-send-bid-stack .bvp-send-bid-error { color: #fda4af; }
+body:has(.copilot-portal-shell[data-dark-header='true']) #bvp-send-bid-stack .bvp-send-bid-project,
+body:has(.copilot-portal-shell[data-dark-header='true']) #bvp-send-bid-stack .bvp-send-bid-done-meta { color: #9ab8b3; }
+body:has(.copilot-portal-shell[data-dark-header='true']) #bvp-send-bid-stack .bvp-send-bid-close { color: #9ab8b3; }
+body:has(.copilot-portal-shell[data-dark-header='true']) #bvp-send-bid-stack .bvp-send-bid-progress { background: rgba(103, 232, 209, .12); }
+body:has(.copilot-portal-shell[data-dark-header='true']) #bvp-send-bid-stack .bvp-send-bid-progress > div { background: #67e8d1; }
+body:has(.copilot-portal-shell[data-dark-header='true']) #bvp-send-bid-stack .bvp-send-bid-view { color: #67e8d1; }
+
+@media (max-width: 640px) {
+  dialog.bvx-buy .bvx-inner { padding: 22px 18px 20px; }
+  dialog.bvx-buy .bvx-choices { grid-template-columns: 1fr; }
+  #bv261-ukey-modal-overlay .download-precheck { padding: 18px; }
+  #bvp-send-bid-stack { right: 16px !important; bottom: 16px !important; width: min(340px, calc(100vw - 32px)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #bvp-send-bid-stack .bvp-send-bid-progress > div { transition: none !important; }
+}

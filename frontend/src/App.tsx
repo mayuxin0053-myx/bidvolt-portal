@@ -1192,8 +1192,6 @@ export const App: React.FC = () => {
             zIndex: 1050,
             display: 'flex',
             flexDirection: 'column',
-            gap: 10,
-            width: 340,
             maxWidth: 'calc(100vw - 32px)',
           }}
         >
@@ -1211,32 +1209,18 @@ export const App: React.FC = () => {
             return (
               <div
                 key={job.job_id}
+                className={`bvp-send-bid-card${isFailed ? ' is-failed' : ''}`}
                 data-send-bid-job={job.job_id}
                 data-send-bid-status={job.status}
                 data-project-count="1"
                 data-archive-count={archiveCount}
                 data-project-id={job.project_id || ''}
                 data-target-path={targetPath}
-                style={{
-                  background: '#FFFFFF',
-                  border: isFailed ? '1px solid #FECACA' : '1px solid #C8DDD8',
-                  borderRadius: 12,
-                  padding: '12px 14px',
-                  boxShadow: '0 8px 24px rgba(15, 45, 40, 0.14)',
-                  fontSize: 13,
-                  color: '#142120',
-                }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   <strong
+                    className="bvp-send-bid-title"
                     title={displayName}
-                    style={{
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      fontSize: 13,
-                      color: isFailed ? '#B91C1C' : '#0B5D4B',
-                    }}
                   >
                     {isDone
                       ? (isMultiArchive ? `✓ 已加入标书撰写列表（含 ${archiveCount} 个包）` : '✓ 已加入标书撰写列表')
@@ -1256,29 +1240,14 @@ export const App: React.FC = () => {
                         return next;
                       })
                     }
-                    style={{
-                      background: 'none',
-                      border: 0,
-                      color: '#7C8D8B',
-                      cursor: 'pointer',
-                      fontSize: 16,
-                      lineHeight: 1,
-                      padding: 0,
-                    }}
+                    className="bvp-send-bid-close"
                   >
                     ×
                   </button>
                 </div>
 
                 <div
-                  style={{
-                    marginTop: 4,
-                    fontSize: 12,
-                    color: '#4E605E',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
+                  className="bvp-send-bid-project"
                   title={displayName}
                 >
                   {displayName}
@@ -1286,19 +1255,12 @@ export const App: React.FC = () => {
 
                 {!isDone && !isFailed && (
                   <div
-                    style={{
-                      marginTop: 8,
-                      height: 5,
-                      borderRadius: 999,
-                      background: '#E6F0EE',
-                      overflow: 'hidden',
-                    }}
+                    className="bvp-send-bid-progress"
                   >
                     <div
                       style={{
                         width: `${Math.max(8, Math.min(100, job.progress))}%`,
                         height: '100%',
-                        background: '#0F766E',
                         transition: 'width 0.3s ease',
                       }}
                     />
@@ -1307,23 +1269,14 @@ export const App: React.FC = () => {
 
                 {isDone && (
                   <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{ fontSize: 12, color: '#5B6E72' }}>
+                    <span className="bvp-send-bid-done-meta">
                       {isMultiArchive ? `已加入 1 个写标项目（含 ${archiveCount} 个原包）` : '已加入标书撰写列表'}
                     </span>
                     <button
                       type="button"
                       data-send-bid-view={job.job_id}
                       onClick={() => void openWorkbenchPathWithSso(targetPath, job.workbench_url || sessionWorkbenchUrl)}
-                      style={{
-                        background: 'none',
-                        border: 0,
-                        padding: 0,
-                        color: '#0F766E',
-                        fontWeight: 600,
-                        fontSize: 12,
-                        cursor: 'pointer',
-                        textDecoration: 'underline',
-                      }}
+                      className="bvp-send-bid-view"
                     >
                       去查看 →
                     </button>
@@ -1331,7 +1284,7 @@ export const App: React.FC = () => {
                 )}
 
                 {isFailed && job.error?.message && (
-                  <div style={{ marginTop: 6, fontSize: 12, color: '#B91C1C' }}>
+                  <div className="bvp-send-bid-error">
                     {job.error.message}
                   </div>
                 )}
