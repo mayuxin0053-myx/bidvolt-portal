@@ -153,7 +153,7 @@ export const App: React.FC = () => {
       // Storage may be disabled. Keep the selection for this session.
     }
   };
-  const isNoticesModule = route === 'notices' || route === 'notice_detail' || route === 'download_extract' || route === 'support';
+  const isNoticesModule = route === 'notices' || route === 'notice_detail' || route === 'download_extract' || route === 'support' || route === 'workbench';
   const darkHeader = route === 'home' || route === 'product' || (isNoticesModule && noticesTheme === 'dark');
 
   const [config, setConfig] = useState<PortalConfig | null>(null);
@@ -1093,12 +1093,16 @@ export const App: React.FC = () => {
             <WorkbenchPage
               workbenchUrl={workbenchUrl}
               session={wbSession}
+              bidbotStatus={bidbotStatus}
+              theme={noticesTheme}
+              onThemeChange={handleChangeNoticesTheme}
               onLoginSuccess={(res) => {
                 handleHelperLoginCommon(res);
               }}
               onOpenWorkbenchHome={() => void openWorkbenchPathWithSso('/home')}
               onSignOut={() => void handleSignOut()}
               onInstallBidbot={() => void handleInstallOrConfigureBidbot()}
+              onOpenBuy={handleOpenBuy}
             />
           )}
         </div>
