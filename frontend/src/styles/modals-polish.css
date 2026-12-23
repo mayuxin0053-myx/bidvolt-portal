@@ -2,11 +2,26 @@
    只覆盖视图层，不改变任何接口、校验、桌面助手或 3D 逻辑。 */
 
 :root {
+  --bv-font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --modal-ink: #102422;
   --modal-muted: #607772;
   --modal-line: #dce8e5;
   --modal-accent: #0f766e;
   --modal-accent-soft: #e6f6f2;
+}
+
+body,
+#copilot-app,
+.bv-notices-page,
+.bv-nd-page,
+dialog.bvx-buy,
+dialog.bvx-dialog,
+dialog.bvp-handoff {
+  font-family: var(--bv-font-ui);
+}
+
+dialog.bvx-buy :is(h2, button, input, textarea, select) {
+  font-family: inherit;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -113,25 +128,28 @@ dialog.bvx-buy .bvx-choices img {
 dialog.bvx-buy .bvx-help {
   display: grid;
   place-items: center;
+  border: 1px solid #d5ebe5;
   background:
-    radial-gradient(circle at 50% 65%, rgba(103, 232, 209, .22), transparent 52%),
-    linear-gradient(180deg, #0a2421 0%, #04100f 100%);
-  color: #67e8d1;
-  font-size: 22px;
+    radial-gradient(circle at 50% 58%, rgba(15, 118, 110, .13), transparent 58%),
+    linear-gradient(180deg, #f1faf7 0%, #e4f3ef 100%);
+  color: #0f766e;
+  font-size: 0;
 }
 dialog.bvx-buy .bvx-help::before {
   display: grid;
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   place-items: center;
-  border: 1px solid rgba(103, 232, 209, .3);
+  border: 1px solid rgba(15, 118, 110, .26);
   border-radius: 50%;
-  background: rgba(103, 232, 209, .1);
+  background: rgba(15, 118, 110, .09);
+  color: #0f766e;
+  font-size: 20px;
+  font-weight: 700;
   content: '?';
 }
-dialog.bvx-buy .bvx-help { font-size: 0; }
 dialog.bvx-buy .bvx-choices strong { margin-top: 4px; color: #183b36; font-size: 14px; font-weight: 700; }
-dialog.bvx-buy .bvx-choices small { color: #607772; font-size: 11.5px; line-height: 1.45; }
+dialog.bvx-buy .bvx-choices small { color: #607772; font-size: 12px; line-height: 1.45; }
 dialog.bvx-buy .bvx-plans { margin-top: 10px; }
 dialog.bvx-buy .bvx-plans:has(fieldset:disabled) { display: none; }
 dialog.bvx-buy .bvx-plans fieldset {
@@ -148,19 +166,39 @@ dialog.bvx-buy .bvx-plans legend {
   font-weight: 600;
 }
 dialog.bvx-buy .bvx-plans label {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   margin: 0;
+  padding: 8px 12px;
   border: 1px solid transparent;
   border-radius: 9px;
   background: transparent;
   color: #183b36;
+  text-align: center;
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease;
 }
 dialog.bvx-buy .bvx-plans label:has(:checked) {
   border-color: #b8ddd5;
   background: #fff;
   box-shadow: 0 3px 12px rgba(8, 49, 47, .08);
+  font-weight: 650;
 }
-dialog.bvx-buy .bvx-plans input[type='radio'] { accent-color: #0f766e; }
-dialog.bvx-buy .bvx-plans small { color: #607772; }
+dialog.bvx-buy .bvx-plans label:has(input:focus-visible) {
+  outline: 2px solid #0f766e;
+  outline-offset: 2px;
+}
+dialog.bvx-buy .bvx-plans input[type='radio'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+dialog.bvx-buy .bvx-plans small { color: #607772; font-size: 12px; font-weight: 400; }
 dialog.bvx-buy .bvx-fields { gap: 10px 12px; margin: 16px 0 10px; }
 dialog.bvx-buy .bvx-fields label { color: #183b36; font-size: 12.5px; }
 dialog.bvx-buy .bvx-fields input,
@@ -176,7 +214,7 @@ dialog.bvx-buy .bvx-fields :is(input, textarea):focus {
   border-color: #0f766e;
   outline: 3px solid rgba(15, 118, 110, .12);
 }
-dialog.bvx-buy .bvx-note { color: #607772; font-size: 11.5px; }
+dialog.bvx-buy .bvx-note { color: #607772; font-size: 12px; }
 dialog.bvx-buy .bvx-actions { margin-top: 16px; }
 dialog.bvx-buy .bvx-actions a { color: #0f766e; font-size: 12px; }
 dialog.bvx-buy .bvx-actions b { font-size: 15px; }
@@ -241,6 +279,18 @@ body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-cho
   background: #67e8d1;
   box-shadow: inset 0 0 0 4px #042420;
 }
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-help {
+  border-color: rgba(103, 232, 209, .14);
+  background:
+    radial-gradient(circle at 50% 65%, rgba(103, 232, 209, .22), transparent 52%),
+    linear-gradient(180deg, #0a2421 0%, #04100f 100%);
+  color: #67e8d1;
+}
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-help::before {
+  border-color: rgba(103, 232, 209, .3);
+  background: rgba(103, 232, 209, .1);
+  color: #67e8d1;
+}
 body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-plans fieldset {
   border-color: rgba(103, 232, 209, .14);
   background: rgba(6, 17, 16, .78);
@@ -252,6 +302,9 @@ body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-pla
   border-color: rgba(103, 232, 209, .42);
   background: #67e8d1;
   color: #042420;
+}
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-plans label:has(input:focus-visible) {
+  outline-color: #67e8d1;
 }
 body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-plans label:has(:checked) small { color: #0c4b42; }
 body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-fields label { color: #d8eeea; }

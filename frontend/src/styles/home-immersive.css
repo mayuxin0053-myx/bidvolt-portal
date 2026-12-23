@@ -3,6 +3,29 @@
   background: #030b0b;
 }
 
+@media (min-width: 1161px) {
+  #copilot-app #copilot-header #copilot-nav-container {
+    width: min(1420px, 100% - clamp(24px, 4.5vw, 72px));
+    max-width: 1420px;
+    padding: 0 !important;
+  }
+}
+
+#copilot-app #copilot-header .nav-right > button.bvp-restore-assistant-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  color: #125f59;
+  font: inherit;
+  font-size: 14px;
+}
+
+#copilot-app #copilot-header .nav-right > button.bvp-restore-assistant-btn:hover {
+  color: #0b403c;
+  text-decoration: underline;
+}
+
 #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header {
   background: rgba(3, 11, 11, 0.68);
   backdrop-filter: blur(18px);
@@ -38,6 +61,14 @@
   color: #ffffff;
 }
 
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > .yiju-downloads[aria-current="page"] {
+  background: rgba(103, 232, 209, 0.20);
+  border-color: #67e8d1;
+  color: #67e8d1;
+  font-weight: 600;
+  box-shadow: 0 0 16px rgba(103, 232, 209, 0.14);
+}
+
 #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > a:not(.yiju-downloads),
 #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > button[data-nav="restore-assistant"],
 #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-toggle {
@@ -51,17 +82,52 @@
 }
 
 #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-menu {
-  background: #ffffff;
-  color: #142120;
-  border: 1px solid #d5e5e2;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.38);
+  background: rgba(10, 25, 23, 0.96);
+  color: #effaf8;
+  border: 1px solid rgba(103, 232, 209, 0.22);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.52);
+}
+
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-menu .b196-company {
+  background: rgba(16, 42, 38, 0.72);
+  color: #c6e2dd;
+  border-bottom-color: rgba(103, 232, 209, 0.14);
+}
+
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-menu .b196-company strong {
+  color: #f4fffd;
+}
+
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-menu .bvp-ukey-status-tag {
+  background: rgba(103, 232, 209, 0.14);
+  color: #67e8d1;
+}
+
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-menu a {
+  color: #d6ece8;
+}
+
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-menu a:hover {
+  background: rgba(103, 232, 209, 0.12);
+  color: #67e8d1;
+}
+
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-menu hr.portal-signout-divider {
+  border-top-color: rgba(103, 232, 209, 0.14);
+}
+
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-menu a.portal-signout:hover,
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-menu a.portal-signout:focus-visible {
+  background: rgba(185, 28, 28, 0.22);
+  color: #fca5a5;
 }
 
 .bvp-hv2-root {
   --mint: #67e8d1;
   background: #030b0a;
   color: #f7fffe;
-  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 .bvp-hv2-root :where(button) {
   font: inherit;
@@ -369,8 +435,17 @@
   border-top: 1px solid #67e8d114;
 }
 .bvp-hv2-footer img { width: 76px; opacity: .75; }
+.bvp-hv2-footer button {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
 .bvp-hv2-footer a { color: inherit; text-decoration: none; }
-.bvp-hv2-footer :is(button, a):hover { color: var(--mint); }
+.bvp-hv2-footer :is(button, a):hover { color: var(--mint, #67e8d1); }
+.bvp-hv2-footer :is(button, a):focus-visible { outline: 2px solid #67e8d1; outline-offset: 4px; }
 
 @media (min-width: 1024px) and (max-height: 665px) {
   .bvp-hv2-stage { height: max(285px, calc(100svh - 275px)); }
@@ -402,26 +477,26 @@
   .bvp-hv2-footer div { flex-basis: 100%; gap: 8px 16px; }
 }
 @media (max-width: 900px) {
-  #copilot-app .copilot-portal-shell:is([data-active-route="home"], [data-notices-theme]) #copilot-header,
-  #copilot-app .copilot-portal-shell:is([data-active-route="home"], [data-notices-theme]) #copilot-header nav {
+  #copilot-app .copilot-portal-shell #copilot-header,
+  #copilot-app .copilot-portal-shell #copilot-header nav {
     height: auto;
     padding: 0;
   }
-  #copilot-app .copilot-portal-shell:is([data-active-route="home"], [data-notices-theme]) #copilot-header #copilot-nav-container {
+  #copilot-app .copilot-portal-shell #copilot-header #copilot-nav-container {
     grid-template-columns: 1fr auto;
     grid-template-rows: 50px 40px;
     height: auto;
     gap: 0;
     padding: 0 12px !important;
   }
-  #copilot-app .copilot-portal-shell:is([data-active-route="home"], [data-notices-theme]) #copilot-header .nav-links {
+  #copilot-app .copilot-portal-shell #copilot-header .nav-links {
     grid-area: 2 / 1 / 3 / -1;
     width: 100%;
     height: 40px;
     gap: clamp(8px, 2.5vw, 14px);
     overflow-x: auto;
   }
-  #copilot-app .copilot-portal-shell:is([data-active-route="home"], [data-notices-theme]) #copilot-header .nav-links > li > a {
+  #copilot-app .copilot-portal-shell #copilot-header .nav-links > li > a {
     height: 40px;
     padding: 0;
     font-size: 13px !important;

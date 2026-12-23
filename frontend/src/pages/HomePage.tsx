@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { HomeGlobeStream } from '../components/home/HomeGlobeStream';
 import { HomeDocStream } from '../components/home/HomeDocStream';
+import { PortalDarkFooter } from '../components/NoticeControls';
 import { ProtoIcon } from '../components/ProtoIcons';
-import lightLockup from '../assets/yiju-lockup-light.svg';
 import { fetchPortalNotices, fetchPortalStats } from '../api/portal';
 import type { NoticeSummary, PortalRoute } from '../types/api';
 
@@ -13,15 +13,6 @@ interface HomePageProps {
   onTriggerDownload: (notice: NoticeSummary) => void;
   onTriggerBid: (notice: NoticeSummary) => void;
 }
-
-const FOOTER_NAV: Array<[PortalRoute, string]> = [
-  ['home', '首页'],
-  ['notices', '国网标讯大厅'],
-  ['product', '产品介绍'],
-  ['support', '产品支持'],
-  ['download_extract', '下载招标文件并解压'],
-  ['workbench', '弈举投标工作台'],
-];
 
 export const HomePage: React.FC<HomePageProps> = ({
   onNavigate,
@@ -131,16 +122,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       </section>
 
-      <footer className="bvp-hv2-footer">
-        <img src={lightLockup} alt="弈举智能投标" />
-        <div>
-          {FOOTER_NAV.map(([route, label]) => (
-            <button key={route} type="button" onClick={() => onNavigate(route)}>{label}</button>
-          ))}
-        </div>
-        <a href="tel:15312065105">服务热线　15312065105</a>
-        <span>© 2026 yijutoubiao · 南京东弈未来科技有限公司</span>
-      </footer>
+      <PortalDarkFooter onNavigate={onNavigate} />
     </div>
   );
 };

@@ -1024,7 +1024,11 @@ export const App: React.FC = () => {
           )}
 
           {route === 'product' && (
-            <ProductPage onOpenBuy={handleOpenBuy} onOpenVideo={handleOpenVideo} />
+            <ProductPage
+              onNavigate={navigate}
+              onOpenBuy={handleOpenBuy}
+              onOpenVideo={handleOpenVideo}
+            />
           )}
 
           {route === 'notices' && (
