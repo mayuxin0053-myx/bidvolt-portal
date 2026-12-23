@@ -291,9 +291,15 @@ export const Navbar: React.FC<NavbarProps> = ({
             ) : portalSignedOut ? (
               <>
                 {hasAssistantIdentity && (
-                  <button type="button" data-nav="restore-assistant" onClick={onRestoreAssistant}
-                    style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', color: '#125f59', fontSize: 14 }}
-                    title="仅显示本机助手配置的企业和用户，无需登录工作台">显示本机用户</button>
+                  <button
+                    type="button"
+                    data-nav="restore-assistant"
+                    className="bvp-restore-assistant-btn"
+                    onClick={onRestoreAssistant}
+                    title="仅显示本机助手配置的企业和用户，无需登录工作台"
+                  >
+                    显示本机用户
+                  </button>
                 )}
                 <a href="#workbench" data-nav="login" onClick={(e) => {
                   e.preventDefault();

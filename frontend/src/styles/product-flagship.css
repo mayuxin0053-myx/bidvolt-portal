@@ -24,7 +24,7 @@
   overflow: hidden;
 }
 #copilot-app .bvp-pv2-wrap {
-  width: min(1220px, calc(100% - clamp(28px, 5vw, 80px)));
+  width: min(1240px, calc(100% - clamp(24px, 4.5vw, 72px)));
   margin: 0 auto;
   padding: clamp(38px, 4.5vw, 62px) 0 clamp(64px, 7vw, 100px);
 }
@@ -64,9 +64,9 @@
   margin: 8px 0 9px;
   color: var(--pv2-ink);
   font-size: clamp(30px, 3.2vw, 46px);
-  line-height: 1.2;
-  letter-spacing: -.025em;
-  font-weight: 760;
+  line-height: 1.22;
+  letter-spacing: 0;
+  font-weight: 750;
 }
 #copilot-app .bvp-pv2-subtitle {
   margin: 0;
@@ -99,6 +99,10 @@
   box-shadow: 0 9px 26px rgba(103, 232, 209, .19);
 }
 #copilot-app .bvp-pv2-cta-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   border: 1px solid rgba(103, 232, 209, .24);
   background: rgba(255, 255, 255, .055);
   color: #e6faf6;
@@ -189,6 +193,9 @@
   z-index: 2;
   right: 22px;
   bottom: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: 1px solid rgba(255, 255, 255, .16);
   border-radius: 999px;
   padding: 7px 13px;
@@ -224,8 +231,8 @@
   margin: 7px 0 8px;
   color: var(--pv2-ink);
   font-size: clamp(22px, 2.35vw, 29px);
-  line-height: 1.3;
-  letter-spacing: -.015em;
+  line-height: 1.32;
+  letter-spacing: 0;
 }
 #copilot-app .bvp-pv2-arch-head > div > p:last-child {
   max-width: 710px;
@@ -297,7 +304,7 @@
 #copilot-app .bvp-pv2-arch-intranet small,
 #copilot-app .bvp-pv2-barrier small {
   color: var(--pv2-ink-muted);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.55;
 }
 #copilot-app .bvp-pv2-flow-arrow {
@@ -336,8 +343,11 @@
   border: 1px solid rgba(103, 232, 209, .46);
   border-radius: 50%;
   color: var(--pv2-mint);
-  font-size: 25px;
   box-shadow: 0 0 27px rgba(103, 232, 209, .22), inset 0 0 18px rgba(103, 232, 209, .1);
+}
+#copilot-app .bvp-pv2-shield svg {
+  width: 22px;
+  height: 22px;
 }
 #copilot-app .bvp-pv2-barrier strong {
   color: var(--pv2-mint);
@@ -412,10 +422,10 @@
 #copilot-app .bvp-pv2-face-switch button {
   border: 0;
   border-radius: 999px;
-  padding: 3px 9px;
+  padding: 3px 10px;
   background: transparent;
   color: var(--pv2-ink-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 #copilot-app .bvp-pv2-face-switch button[aria-pressed="true"] {
   background: rgba(103, 232, 209, .17);
@@ -486,7 +496,7 @@
 #copilot-app .bvp-pv2-specs span {
   margin-top: 5px;
   color: var(--pv2-ink-muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 #copilot-app .bvp-pv2-pod-note {
   min-height: 43px;
@@ -574,7 +584,7 @@
   position: absolute;
   bottom: 10px;
   color: var(--pv2-ink-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 @media (max-width: 1080px) {
   #copilot-app .bvp-pv2-arch-flow {

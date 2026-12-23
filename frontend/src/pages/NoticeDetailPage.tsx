@@ -225,6 +225,17 @@ function ProjectIntro({ text }: { text: string }) {
   );
 }
 
+function matchesPackageRequirement(pkg: NoticeLotPackage, req: BidRequirementItem): boolean {
+  const name = req.contract_package;
+  return Boolean(
+    name && (
+      name === pkg.package_name ||
+      name === pkg.sub_package_code ||
+      (pkg.package_name && (name.includes(pkg.package_name) || pkg.package_name.includes(name)))
+    ),
+  );
+}
+
 function LotSummary({ lot, requirements }: { lot: NoticeLotInfo; requirements: BidRequirementItem[] }) {
   return (
     <>
@@ -260,10 +271,7 @@ function PackageRequirements({ pkg, requirements, downloaded, openTime }: {
 }) {
   const [expanded, setExpanded] = useState(false);
   // Public /lots can omit qualifications. Match the separately published requirements by package.
-  const matched = requirements.find(({ contract_package: name }) =>
-    name && (name === pkg.package_name || name === pkg.sub_package_code ||
-      (pkg.package_name && (name.includes(pkg.package_name) || pkg.package_name.includes(name)))),
-  );
+  const matched = requirements.find((req) => matchesPackageRequirement(pkg, req));
   const clauses = [
     ['资质', pkg.qualification_requirement || matched?.qualification_requirement],
     ['参数检验', pkg.test_report_requirement || matched?.test_report_requirement],
@@ -271,6 +279,7 @@ function PackageRequirements({ pkg, requirements, downloaded, openTime }: {
     ['许可', pkg.license_requirement || matched?.license_requirement],
     ['红线', pkg.other_requirement || matched?.other_requirement],
   ];
+  const hasProjectUnits = Boolean(pkg.project_units?.length);
   return (
     <>
       <div className="bvp-nd-package">
@@ -283,15 +292,19 @@ function PackageRequirements({ pkg, requirements, downloaded, openTime }: {
           {value}
         </div>
       ))}
-      <button type="button" className="bvp-nd-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        {expanded ? '收起细则' : '展开细则'}
-        <ProtoIcon name={expanded ? 'chevronUp' : 'chevronDown'} size={14} />
-      </button>
-      {expanded && (
-        <div className="bvp-nd-rules">
-          {!!pkg.project_units?.length && <p><strong>项目单位：</strong>{pkg.project_units.join('、')}</p>}
-          <p><strong>递交要求：</strong>须按本包独立封装商务、技术、报价三分册并加盖电子签章，于 {openTime || '开标截止'} 前递交。</p>
-        </div>
+      {hasProjectUnits && (
+        <>
+          <button type="button" className="bvp-nd-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {expanded ? '收起项目单位与递交细则' : `查看 ${pkg.project_units.length} 家项目单位`}
+            <ProtoIcon name={expanded ? 'chevronUp' : 'chevronDown'} size={14} />
+          </button>
+          {expanded && (
+            <div className="bvp-nd-rules">
+              <p><strong>项目单位：</strong>{pkg.project_units.join('、')}</p>
+              <p><strong>递交要求：</strong>须按本包独立封装商务、技术、报价三分册并加盖电子签章，于 {openTime || '开标截止'} 前递交。</p>
+            </div>
+          )}
+        </>
       )}
     </>
   );
@@ -340,8 +353,12 @@ function LotTable({ lots, notice, requirements, renderActions }: {
             </tr>
           </thead>
           {lots.map((lot) => {
-            const rows = lot.packages?.length ? lot.packages : [undefined];
+            const pkgs = lot.packages || [];
+            const rows = pkgs.length ? pkgs : [undefined];
             const lotReqs = reqByLot.get(lot.lot_code) || [];
+            const unmatchedLotReqs = pkgs.length
+              ? lotReqs.filter((req) => !pkgs.some((pkg) => matchesPackageRequirement(pkg, req)))
+              : lotReqs;
             const downloaded = lot.dl_tasks?.some((t) => t.status === 'completed' || t.status === 'partial_success');
             return (
               <tbody key={lot.id ?? lot.lot_code}>
@@ -351,7 +368,7 @@ function LotTable({ lots, notice, requirements, renderActions }: {
                     <tr key={pkg?.id ?? idx} data-lot-code={lot.lot_code} data-pkg-id={pkg?.id}>
                       {idx === 0 && (
                         <td rowSpan={rows.length} className="bvp-nd-lot">
-                          <LotSummary lot={lot} requirements={lotReqs} />
+                          <LotSummary lot={lot} requirements={unmatchedLotReqs} />
                         </td>
                       )}
                       <td>

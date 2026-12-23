@@ -595,10 +595,6 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
               </div>
             ) : (
               <div className="bvp-wb2-login">
-                <div className="bvp-wb2-login-intro">
-                  <h2>登录工作台</h2>
-                  <p>连接企业内网，继续编制与管理投标文件</p>
-                </div>
                 <WorkbenchLoginForm
                   initialWorkbenchUrl={workbenchUrl}
                   submitLabel="登录工作台"
@@ -618,7 +614,6 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
             <p className="bvp-wb2-trust">密码仅由本机助手在局域网直连认证，绝不上传云端</p>
           </div>
         </section>
-        <p className="bvp-wb2-support-note">技术支持 15312065105</p>
       </div>
     </div>
   );

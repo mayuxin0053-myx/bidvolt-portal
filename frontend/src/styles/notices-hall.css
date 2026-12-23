@@ -1,3 +1,4 @@
+.copilot-portal-shell[data-notices-theme="light"],
 :is(.bvp-nh-page, .bvp-nd-page)[data-theme="light"] {
   color-scheme: light;
   --nh-switch: #eef8f6;
@@ -33,6 +34,7 @@
   --nh-shadow: 0 2px 10px rgba(10, 42, 38, 0.04);
 }
 
+.copilot-portal-shell[data-notices-theme="dark"],
 :is(.bvp-nh-page, .bvp-nd-page)[data-theme="dark"] {
   color-scheme: dark;
   --nh-switch: #134a44;
@@ -140,10 +142,19 @@
 }
 .bvp-nh-theme-switch { gap: 2px; padding: 3px; }
 .bvp-nh-theme-switch button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   height: 100%;
+  border: 0;
   border-radius: inherit;
   padding: 0 12px;
+  background: transparent;
   color: var(--nh-ink-sub);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
 }
 .bvp-nh-theme-switch svg { width: 16px; height: 16px; stroke: currentColor; stroke-linecap: round; stroke-width: 1.7; }
 .bvp-nh-theme-switch button[aria-pressed="true"] { background: var(--nh-switch); color: var(--nh-count-ink); font-weight: 650; }

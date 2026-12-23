@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { PortalDarkFooter } from '../components/NoticeControls';
+import type { PortalRoute } from '../types/api';
 import type { BVBox3DHandle } from '../types/prototypeGlobals';
 
 interface ProductPageProps {
+  onNavigate: (route: PortalRoute) => void;
   onOpenBuy: (model: 'both' | 'mini' | 'pro', plan?: 'api' | 'local') => void;
   onOpenVideo: () => void;
 }
@@ -132,7 +135,7 @@ function Arrow() {
   );
 }
 
-export const ProductPage: React.FC<ProductPageProps> = ({ onOpenBuy, onOpenVideo }) => {
+export const ProductPage: React.FC<ProductPageProps> = ({ onNavigate, onOpenBuy, onOpenVideo }) => {
   const [activeStage, setActiveStage] = useState<StageKey>('step1');
   const [plan, setPlan] = useState<Plan>('api');
   const [lightbox, setLightbox] = useState<{ src: string; alt: string; actualSize: boolean } | null>(null);
@@ -223,7 +226,12 @@ export const ProductPage: React.FC<ProductPageProps> = ({ onOpenBuy, onOpenVideo
             </div>
             <div className="bvp-pv2-hero-cta">
               <button type="button" className="bvp-pv2-cta-primary" data-buy="both" onClick={() => onOpenBuy('both')}>立即选购</button>
-              <button type="button" className="bvp-pv2-cta-secondary" data-video="" onClick={onOpenVideo}>▶ 产品介绍视频</button>
+              <button type="button" className="bvp-pv2-cta-secondary" data-video="" onClick={onOpenVideo}>
+                <svg aria-hidden="true" width="11" height="13" viewBox="0 0 14 16" fill="currentColor">
+                  <path d="M2 2a1 1 0 0 1 1.52-.85l9.5 6a1 1 0 0 1 0 1.7l-9.5 6A1 1 0 0 1 2 14Z" />
+                </svg>
+                产品介绍视频
+              </button>
             </div>
           </header>
 
@@ -255,7 +263,13 @@ export const ProductPage: React.FC<ProductPageProps> = ({ onOpenBuy, onOpenVideo
               {STAGES.map((stage) => (
                 <img key={stage.key} data-shot={stage.key} src={stage.src} alt={stage.caption} aria-hidden={stage.key !== activeStage} />
               ))}
-              <span>⌕ 点击放大查看细节</span>
+              <span>
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-3.5-3.5M11 8v6M8 11h6" />
+                </svg>
+                点击放大查看细节
+              </span>
             </button>
             <figcaption>实景界面 · {currentStage.caption}</figcaption>
           </figure>
@@ -285,7 +299,12 @@ export const ProductPage: React.FC<ProductPageProps> = ({ onOpenBuy, onOpenVideo
               </article>
               <Arrow />
               <div className="bvp-pv2-barrier" aria-label="企业内网安全边界">
-                <div className="bvp-pv2-shield">⌁</div>
+                <div className="bvp-pv2-shield" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 2.5 19 5.5v6c0 4.8-3 8.4-7 10-4-1.6-7-5.2-7-10v-6Z" />
+                    <path d="m9 12.2 2.1 2.1 4.2-4.3" />
+                  </svg>
+                </div>
                 <strong>企业内网安全边界</strong>
                 <small>标书底价与业绩不出网</small>
               </div>
@@ -312,6 +331,8 @@ export const ProductPage: React.FC<ProductPageProps> = ({ onOpenBuy, onOpenVideo
           <p className="bvp-pv2-shared-foot">全系预装：标书智能撰写 · ★废标红线审核 · 企业私有资料库　｜　企业内网私有部署 · 联系专属顾问获取报价</p>
         </section>
       </div>
+
+      <PortalDarkFooter onNavigate={onNavigate} />
 
       {lightbox && (
         <div className="bvp-pv2-lightbox-backdrop" role="presentation" onClick={() => setLightbox(null)}>

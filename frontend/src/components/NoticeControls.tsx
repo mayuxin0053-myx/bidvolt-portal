@@ -1,6 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
+import lightLockup from '../assets/yiju-lockup-light.svg';
+import type { PortalRoute } from '../types/api';
 
 type Theme = 'light' | 'dark';
+
+const PORTAL_FOOTER_NAV: Array<[PortalRoute, string]> = [
+  ['home', '首页'],
+  ['notices', '国网标讯大厅'],
+  ['product', '产品介绍'],
+  ['support', '产品支持'],
+  ['download_extract', '下载招标文件并解压'],
+  ['workbench', '弈举投标工作台'],
+];
 
 export interface NoticeThemeProps {
   theme: Theme;
@@ -9,7 +20,7 @@ export interface NoticeThemeProps {
 
 export function ThemeSwitch({ theme, onThemeChange }: NoticeThemeProps) {
   return (
-    <div className="bvp-nh-theme-switch" role="group" aria-label="标讯大厅主题">
+    <div className="bvp-nh-theme-switch" role="group" aria-label="页面主题切换">
       <button type="button" aria-pressed={theme === 'light'} onClick={() => onThemeChange('light')}>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="4" fill="currentColor" />
@@ -72,4 +83,25 @@ export function noticeDeadline(notice: { bid_doc_sell_end: string; ended: boolea
   const days = Math.ceil((Date.parse(end) - Date.now()) / 86400000);
   const ended = notice.ended || days <= 0;
   return { days, ended };
+}
+
+export function PortalDarkFooter({
+  onNavigate,
+}: {
+  onNavigate: (route: PortalRoute) => void;
+}) {
+  return (
+    <footer className="bvp-hv2-footer">
+      <img src={lightLockup} alt="YIJU 弈举智能投标" />
+      <div>
+        {PORTAL_FOOTER_NAV.map(([route, label]) => (
+          <button key={route} type="button" onClick={() => onNavigate(route)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <a href="tel:15312065105">服务热线　15312065105</a>
+      <span>© 2026 YIJU 弈举智能投标 · 南京东弈未来科技有限公司</span>
+    </footer>
+  );
 }
