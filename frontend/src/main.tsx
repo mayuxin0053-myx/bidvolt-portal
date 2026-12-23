@@ -9,6 +9,7 @@ import './styles/notices-hall.css';
 import './styles/notice-detail.css';
 import './styles/product-flagship.css';
 import './styles/download-extract.css';
+import './styles/support-center.css';
 // 必须在加载原稿 viewer 引擎前先执行静态资源映射模块
 import './lib/prototypeAssets';
 import './lib/prototypeViewer.js';
