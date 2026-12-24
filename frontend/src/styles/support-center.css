@@ -13,7 +13,7 @@
   --sp-border: #d8eae6;
   --sp-divider: #e6f0ee;
   --sp-shadow: 0 4px 16px rgba(16, 56, 48, .04);
-  min-height: calc(100vh - 56px);
+  min-height: calc(100vh - 66px);
   background: transparent;
   color: var(--sp-ink);
   font-size: 14px;

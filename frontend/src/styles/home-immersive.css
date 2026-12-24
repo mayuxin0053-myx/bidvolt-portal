@@ -3,34 +3,238 @@
   background: #030b0b;
 }
 
-@media (min-width: 1161px) {
-  #copilot-app #copilot-header #copilot-nav-container {
-    width: min(1420px, 100% - clamp(24px, 4.5vw, 72px));
-    max-width: 1420px;
-    padding: 0 !important;
-  }
-}
-
-#copilot-app #copilot-header .nav-right > button.bvp-restore-assistant-btn {
-  background: none;
+/* ── Global Floating Glass Capsule Navbar (Scheme A: Adaptive Light Porcelain / Dark Obsidian) ── */
+#copilot-app #copilot-header {
+  position: sticky;
+  top: 0;
+  z-index: 300;
+  height: auto;
+  min-height: 0;
+  padding: 12px 0 0;
   border: 0;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  pointer-events: none;
+}
+
+#copilot-app #copilot-header nav {
+  height: auto;
+  min-height: 0;
   padding: 0;
-  cursor: pointer;
-  color: #125f59;
+  pointer-events: none;
+}
+
+#copilot-app #copilot-header #copilot-nav-container {
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  width: min(1420px, calc(100% - clamp(24px, 4.5vw, 72px)));
+  max-width: 1420px;
+  height: 54px;
+  min-height: 54px;
+  margin: 0 auto;
+  gap: 16px;
+  padding: 0 7px 0 18px !important;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 118, 110, 0.14);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(247, 252, 250, 0.84) 100%);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  box-shadow:
+    0 10px 28px rgba(10, 46, 42, 0.06),
+    0 2px 6px rgba(10, 46, 42, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  transition: background 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+#copilot-app #copilot-header .yiju-brand {
+  justify-self: start;
+  gap: 9px;
+  color: #083b34;
+  text-decoration: none;
+}
+
+#copilot-app #copilot-header .yiju-brand .yiju-lockup {
+  height: 21px;
+}
+
+#copilot-app #copilot-header .yiju-brand-name {
+  font-size: 17.5px;
+  font-weight: 700;
+  letter-spacing: 0.025em;
+}
+
+#copilot-app #copilot-header .nav-links {
+  display: flex;
+  align-items: center;
+  gap: clamp(3px, 0.55vw, 8px);
+  margin: 0;
+  padding: 0;
+}
+
+#copilot-app #copilot-header .nav-links > li > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  position: relative;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 9px;
+  font-size: 14px !important;
+  font-weight: 500;
+  line-height: 1;
+  color: #46615d;
+  background: transparent;
+  transition: color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+#copilot-app #copilot-header .nav-links > li > a::after,
+#copilot-app #copilot-header .nav-links > li > a.active::after {
+  content: none !important;
+  display: none !important;
+}
+
+#copilot-app #copilot-header .nav-links > li > a:hover {
+  color: #0b5d53;
+  background: rgba(15, 118, 110, 0.065);
+}
+
+#copilot-app #copilot-header .nav-links > li > a.active {
+  color: #095e53;
+  font-weight: 600 !important;
+  background: linear-gradient(180deg, rgba(225, 245, 239, 0.94) 0%, rgba(210, 239, 232, 0.76) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    inset 0 0 0 1px rgba(15, 118, 110, 0.16);
+}
+
+#copilot-app #copilot-header .nav-right {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+#copilot-app #copilot-header .nav-right > :is(a.bvp-nav-ghost-action, button.bvp-restore-assistant-btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #2b4d48;
   font: inherit;
-  font-size: 14px;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: none !important;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
 }
 
-#copilot-app #copilot-header .nav-right > button.bvp-restore-assistant-btn:hover {
-  color: #0b403c;
-  text-decoration: underline;
+#copilot-app #copilot-header .nav-right > :is(a.bvp-nav-ghost-action, button.bvp-restore-assistant-btn):hover {
+  background: rgba(15, 118, 110, 0.075);
+  color: #09554b;
+  text-decoration: none !important;
 }
 
-#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header {
-  background: rgba(3, 11, 11, 0.68);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  box-shadow: 0 1px 0 rgba(103, 232, 209, 0.10);
+#copilot-app #copilot-header .user-dropdown-toggle {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 10px 0 5px;
+  gap: 7px;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 118, 110, 0.14);
+  background: rgba(240, 248, 246, 0.78);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  color: #153c37;
+  font-size: 13px;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+#copilot-app #copilot-header .user-dropdown-toggle:hover {
+  background: rgba(230, 245, 241, 0.96);
+  border-color: rgba(15, 118, 110, 0.28);
+}
+
+#copilot-app #copilot-header .user-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: #dff3ee;
+  color: #0b625a;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+#copilot-app #copilot-header .user-dropdown-menu {
+  top: calc(100% + 12px);
+  border-radius: 14px;
+  padding: 7px;
+  border: 1px solid rgba(15, 118, 110, 0.15);
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 18px 44px rgba(10, 42, 38, 0.13);
+}
+
+/* Concentric right-end CTA button (outer 14px radius = inner 9px radius + ~6-7px inset) */
+#copilot-app #copilot-header .nav-right > .yiju-downloads {
+  display: inline-flex;
+  align-items: center;
+  gap: 6.5px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 118, 110, 0.26);
+  background: linear-gradient(180deg, #effaf7 0%, #ddf2ec 100%);
+  color: #0b5a51;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 2px 8px rgba(15, 118, 110, 0.08);
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+#copilot-app #copilot-header .nav-right > .yiju-downloads:hover {
+  background: linear-gradient(180deg, #13857b 0%, #0d6c63 100%);
+  border-color: #0b5e56;
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    0 4px 14px rgba(13, 108, 99, 0.20);
+}
+
+#copilot-app #copilot-header .nav-right > .yiju-downloads[aria-current="page"] {
+  background: linear-gradient(180deg, #13857b 0%, #0e6f66 100%);
+  border-color: #0b5e56;
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 4px 14px rgba(13, 108, 99, 0.22);
+}
+
+/* Dark Obsidian Floating Glass Capsule State */
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header #copilot-nav-container {
+  border-color: rgba(103, 232, 209, 0.19);
+  background: linear-gradient(180deg, rgba(16, 42, 39, 0.72) 0%, rgba(6, 20, 19, 0.80) 100%);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.40),
+    0 1px 0 rgba(103, 232, 209, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.10);
 }
 
 #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .yiju-brand {
@@ -38,41 +242,41 @@
 }
 
 #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-links > li > a {
-  color: rgba(224, 242, 239, 0.76);
+  color: rgba(220, 240, 237, 0.76);
 }
 
-#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-links > li > a:is(:hover, .active) {
-  color: #67e8d1;
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-links > li > a:hover {
+  color: #f2fffd;
+  background: rgba(103, 232, 209, 0.08);
 }
 
-#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-links > li > a.active::after {
-  background: #67e8d1;
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-links > li > a.active {
+  color: #79f2dd;
+  background: linear-gradient(180deg, rgba(103, 232, 209, 0.16) 0%, rgba(45, 212, 191, 0.08) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(167, 243, 208, 0.20),
+    inset 0 0 0 1px rgba(103, 232, 209, 0.22);
 }
 
-#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > .yiju-downloads {
-  background: rgba(103, 232, 209, 0.10);
-  border-color: rgba(103, 232, 209, 0.26);
-  color: #e4fbf7;
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > :is(a.bvp-nav-ghost-action, button.bvp-restore-assistant-btn) {
+  color: rgba(226, 245, 241, 0.86) !important;
 }
 
-#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > .yiju-downloads:hover {
-  background: rgba(103, 232, 209, 0.18);
-  border-color: #67e8d1;
-  color: #ffffff;
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > :is(a.bvp-nav-ghost-action, button.bvp-restore-assistant-btn):hover {
+  background: rgba(255, 255, 255, 0.075);
+  color: #ffffff !important;
 }
 
-#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > .yiju-downloads[aria-current="page"] {
-  background: rgba(103, 232, 209, 0.20);
-  border-color: #67e8d1;
-  color: #67e8d1;
-  font-weight: 600;
-  box-shadow: 0 0 16px rgba(103, 232, 209, 0.14);
-}
-
-#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > a:not(.yiju-downloads),
-#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > button[data-nav="restore-assistant"],
 #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-toggle {
-  color: #dff5f1 !important;
+  border-color: rgba(103, 232, 209, 0.20);
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #e4f8f4 !important;
+}
+
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-toggle:hover {
+  background: rgba(103, 232, 209, 0.12);
+  border-color: rgba(103, 232, 209, 0.36);
 }
 
 #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-avatar {
@@ -81,13 +285,41 @@
   border: 1px solid rgba(103, 232, 209, 0.34);
 }
 
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > .yiju-downloads {
+  background: linear-gradient(180deg, rgba(103, 232, 209, 0.20) 0%, rgba(19, 114, 101, 0.32) 100%);
+  border-color: rgba(103, 232, 209, 0.38);
+  color: #ecfffc;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.20),
+    0 4px 14px rgba(0, 0, 0, 0.22);
+}
+
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > .yiju-downloads:hover {
+  background: linear-gradient(180deg, rgba(103, 232, 209, 0.32) 0%, rgba(22, 130, 114, 0.46) 100%);
+  border-color: rgba(126, 243, 222, 0.72);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    0 0 18px rgba(103, 232, 209, 0.20);
+}
+
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > .yiju-downloads[aria-current="page"] {
+  background: linear-gradient(180deg, #74eed8 0%, #4ed6be 100%);
+  border-color: #8cf6e3;
+  color: #042420;
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 0 20px rgba(103, 232, 209, 0.26);
+}
+
 #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-menu {
   background: rgba(10, 25, 23, 0.96);
   color: #effaf8;
   border: 1px solid rgba(103, 232, 209, 0.22);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.54);
 }
 
 #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-menu .b196-company {
@@ -146,11 +378,13 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: space-evenly;
-  min-height: calc(100svh - 56px);
-  padding: clamp(16px, 2.5svh, 34px) 0 clamp(16px, 2.5svh, 32px);
-  gap: 8px;
+  justify-content: center;
+  margin-top: -66px;
+  min-height: 100svh;
+  padding: calc(66px + clamp(46px, 5.6svh, 72px)) 0 clamp(20px, 2.6svh, 32px);
+  gap: 0;
   background:
+    radial-gradient(ellipse 58% 26% at 50% 0%, rgba(44, 158, 140, 0.16), transparent 74%),
     radial-gradient(ellipse 48% 18% at 50% 66%, #3ebca645, #0f443c1f 56%, transparent 84%),
     radial-gradient(ellipse 36% 52% at 2% 54%, #2c96882b, transparent 72%),
     radial-gradient(ellipse 32% 42% at 92% 53%, #42b6a421, transparent 70%),
@@ -224,6 +458,7 @@
   display: grid;
   grid-template-columns: 1fr min(49vw, 1240px) 1fr;
   width: 100%;
+  margin: clamp(-34px, -3.2svh, -18px) 0 -6px;
   position: relative;
   isolation: isolate;
 }
@@ -231,7 +466,7 @@
 .bvp-hv2-stage {
   position: relative;
   z-index: 10;
-  height: clamp(390px, min(42vw, calc(100svh - 274px)), 860px);
+  height: clamp(380px, min(42vw, calc(100svh - 294px)), 840px);
   container-type: size;
 }
 .bvp-hv2-slot {
@@ -310,7 +545,7 @@
   top: 43%;
   left: calc(39% - 32px);
 }
-.bvp-hv2-stage .bvx-tools { top: 2%; right: 4%; }
+.bvp-hv2-stage .bvx-tools { top: 8%; right: 4%; }
 .bvp-hv2-stage .bvx-scene canvas:focus-visible {
   outline: none;
 }
@@ -584,15 +819,35 @@
 .bvp-hv2-footer :is(button, a):focus-visible { outline: 2px solid #67e8d1; outline-offset: 4px; }
 
 @media (min-width: 1024px) and (max-height: 665px) {
-  .bvp-hv2-stage { height: max(285px, calc(100svh - 275px)); }
-  .bvp-hv2-viewport { gap: 6px; padding: 12px 0; }
+  .bvp-hv2-stage { height: max(285px, calc(100svh - 294px)); }
+  .bvp-hv2-viewport { gap: 0; padding: calc(66px + 24px) 0 14px; }
+  .bvp-hv2-pipeline { margin: -18px 0 -4px; }
+}
+@media (max-width: 1160px) {
+  #copilot-app #copilot-header #copilot-nav-container {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    width: calc(100% - 28px);
+    padding: 0 7px 0 14px !important;
+    gap: 10px;
+  }
+  #copilot-app #copilot-header .nav-links {
+    justify-content: center;
+    gap: 2px;
+  }
+  #copilot-app #copilot-header .nav-links > li > a {
+    padding: 0 10px;
+    font-size: 13.5px !important;
+  }
+  #copilot-app #copilot-header .nav-right {
+    gap: 6px;
+  }
 }
 @media (max-width: 1150px) {
   .bvp-hv2-pill:nth-child(2) { margin-right: 14%; }
   .bvp-hv2-pill { padding: 0 11px; }
 }
 @media (max-width: 1023px) {
-  .bvp-hv2-pipeline { grid-template-columns: 100%; justify-items: center; }
+  .bvp-hv2-pipeline { grid-template-columns: 100%; justify-items: center; margin: -14px 0 4px; }
   .bvp-hv2-center-core { grid-row: 1; width: min(100%, 820px); }
   .bvp-hv2-stage { height: clamp(330px, 60vw, 460px); }
   .bvp-hv2-left-wing { width: 100%; }
@@ -613,34 +868,62 @@
   .bvp-hv2-footer div { flex-basis: 100%; gap: 8px 16px; }
 }
 @media (max-width: 900px) {
-  #copilot-app .copilot-portal-shell #copilot-header,
-  #copilot-app .copilot-portal-shell #copilot-header nav {
-    height: auto;
-    padding: 0;
+  #copilot-app .copilot-portal-shell #copilot-header {
+    padding: 8px 0 0;
   }
   #copilot-app .copilot-portal-shell #copilot-header #copilot-nav-container {
+    width: calc(100% - 20px);
     grid-template-columns: 1fr auto;
-    grid-template-rows: 50px 40px;
+    grid-template-rows: 44px 38px;
     height: auto;
+    min-height: 0;
     gap: 0;
-    padding: 0 12px !important;
+    padding: 4px 7px 5px 12px !important;
+    border-radius: 14px;
   }
   #copilot-app .copilot-portal-shell #copilot-header .nav-links {
     grid-area: 2 / 1 / 3 / -1;
     width: 100%;
-    height: 40px;
-    gap: clamp(8px, 2.5vw, 14px);
+    height: 38px;
+    padding-top: 3px;
+    gap: 4px;
+    justify-content: flex-start;
     overflow-x: auto;
+    border-top: 1px solid rgba(15, 118, 110, 0.10);
+  }
+  #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-links {
+    border-top-color: rgba(103, 232, 209, 0.12);
   }
   #copilot-app .copilot-portal-shell #copilot-header .nav-links > li > a {
-    height: 40px;
-    padding: 0;
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 7px;
     font-size: 13px !important;
   }
-  .bvp-hv2-viewport { min-height: calc(100svh - 90px); }
+  #copilot-app .copilot-portal-shell #copilot-header .nav-right > .yiju-downloads {
+    height: 34px;
+    padding: 0 11px;
+    border-radius: 8px;
+  }
+  #copilot-app .copilot-portal-shell #copilot-header .yiju-downloads > span:last-child {
+    display: inline;
+  }
+  .bvp-hv2-viewport {
+    margin-top: -99px;
+    min-height: 100svh;
+    padding: calc(99px + 28px) 0 22px;
+  }
+}
+@media (max-width: 640px) {
+  #copilot-app .copilot-portal-shell #copilot-header .nav-right > .yiju-downloads {
+    padding: 0 9px;
+  }
+  #copilot-app .copilot-portal-shell #copilot-header .yiju-downloads > span:last-child {
+    display: none;
+  }
 }
 @media (max-width: 679px) {
-  .bvp-hv2-viewport { padding: 16px 0; gap: 0; }
+  .bvp-hv2-viewport { padding: calc(99px + 22px) 0 18px; gap: 0; }
   .bvp-hv2-headline h1.bvp-hv2-aurora-title { font-size: clamp(26px, 7vw, 34px); }
   .bvp-hv2-headline p.bvp-hv2-subtitle { font-size: clamp(11.5px, 3vw, 13.5px); letter-spacing: 0.04em; }
   .bvp-hv2-headline .bvp-hv2-dot { margin: 0 6px; }

@@ -70,7 +70,9 @@
   --nh-shadow: 0 14px 36px rgba(0, 0, 0, 0.32);
 }
 
-#copilot-app .copilot-portal-shell[data-notices-theme="light"] { background: #f3f7f6; }
+#copilot-app .copilot-portal-shell[data-notices-theme="light"] {
+  background: radial-gradient(ellipse 72% 320px at 50% 0%, #e6f4f0 0%, #f3f7f6 72%);
+}
 #copilot-app .copilot-portal-shell[data-notices-theme="dark"] {
   background: radial-gradient(ellipse 75% 580px at 65% 0%, #0b2925, #05100f 74%, #040b0b);
 }
@@ -85,11 +87,14 @@
   padding: 0;
 }
 :is(.bvp-nh-page, .bvp-nd-page) {
-  padding: 36px 0 48px;
+  padding: 28px 0 48px;
   color: var(--nh-ink);
   font-size: 14px;
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
+}
+.bvp-nh-page {
+  padding-top: 20px;
 }
 :is(.bvp-nh-page, .bvp-nd-page) button {
   display: inline-flex;
@@ -114,7 +119,7 @@
   align-items: center;
   gap: 14px;
 }
-.bvp-nh-topbar { justify-content: space-between; margin-bottom: 24px; flex-wrap: wrap; }
+.bvp-nh-topbar { justify-content: flex-end; margin-bottom: 14px; flex-wrap: wrap; }
 .bvp-nh-topbar h1 {
   font-size: 26px;
   font-weight: 700;
@@ -174,7 +179,7 @@
   --station-text: #f4fffd;
   --station-muted: #a0c3be;
   position: sticky;
-  top: 76px;
+  top: 80px;
   border-radius: 18px;
   background:
     radial-gradient(ellipse 84% 40% at 50% 42%, #24807057, transparent 72%),
@@ -405,8 +410,8 @@
 }
 
 @media (max-width: 959px) {
-  .bvp-nh-page { padding: 20px 0 32px; }
-  .bvp-nh-topbar { margin-bottom: 16px; }
+  .bvp-nh-page { padding: 16px 0 32px; }
+  .bvp-nh-topbar { margin-bottom: 12px; }
   .bvp-nh-body, .bvp-nh-body:has(> .bvp-nh-rail) { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .bvp-nh-promo, .bvp-nh-rail { position: relative; top: 0; border-radius: 14px; }
   .bvp-nh-rail .bvp-nh-toggle { flex-direction: row; padding: 11px; }
@@ -456,7 +461,7 @@
 @media (max-width: 700px) {
   .bvp-nh-topbar h1 { font-size: 22px; }
   .bvp-nh-topbar > div { gap: 8px; }
-  .bvp-nh-topbar > div:last-child { width: 100%; justify-content: space-between; }
+  .bvp-nh-topbar > div:last-child { width: auto; justify-content: flex-end; }
   .bvp-nh-theme-switch button, .bvp-nh-topbar .bvp-nh-jump { padding: 0 9px; }
   .bvp-nh-promo { grid-template-columns: 30% minmax(0, 1fr); gap: 4px 10px; }
   .bvp-nh-promo .bvp-nh-toggle { grid-area: 1 / 2; justify-self: end; height: 24px; }

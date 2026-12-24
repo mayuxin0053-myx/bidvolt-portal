@@ -19,7 +19,7 @@
   --wb-error-bg: #fef2f2;
   --wb-error-border: #fecaca;
   --wb-error-ink: #b91c1c;
-  min-height: calc(100svh - 56px);
+  min-height: calc(100svh - 66px);
   color: var(--wb-ink);
   background: transparent;
   font-size: 14px;
@@ -62,7 +62,7 @@
 }
 .bvp-wb2-wrap {
   width: min(1080px, calc(100% - clamp(28px, 6vw, 88px)));
-  min-height: calc(100svh - 56px);
+  min-height: calc(100svh - 66px);
   margin: 0 auto;
   padding: 20px 0 28px;
   display: flex;

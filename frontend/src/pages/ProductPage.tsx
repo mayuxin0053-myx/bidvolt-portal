@@ -18,6 +18,9 @@ const STAGES: Array<{
   detail: string;
   caption: string;
   src: string;
+  zone: 'public' | 'intranet';
+  url: string;
+  badge: string;
 }> = [
   {
     key: 'step1',
@@ -25,6 +28,9 @@ const STAGES: Array<{
     detail: '在国网标讯大厅选定公告，弈举投标助手一键拉取招标文件并自动逐层解压。',
     caption: '已下载招标文件（弈举投标助手与招标文件预览）',
     src: '/assets/step1.webp',
+    zone: 'public',
+    url: 'portal.bidvolt.cn/#download_extract',
+    badge: '公网标讯门户',
   },
   {
     key: 'step2',
@@ -32,6 +38,9 @@ const STAGES: Array<{
     detail: '自动拆解各标包限价、工期质保与强制门槛，逐条关联招标原文依据，开标前核清废标红线。',
     caption: '标书智能撰写第 1 步（标包结构化解析与要点汇总）',
     src: '/assets/step2.webp',
+    zone: 'intranet',
+    url: '192.168.10.88/projects/482613/parse',
+    badge: '企业内网 · 局域网直连',
   },
   {
     key: 'step3',
@@ -39,6 +48,9 @@ const STAGES: Array<{
     detail: '按产品、厂家、人员与业绩库自动量化匹配度，缺件一目了然、就地补传，锁定目录后再成稿。',
     caption: '标书智能撰写第 2 步（产品要求与企业资料匹配）',
     src: '/assets/step3.webp',
+    zone: 'intranet',
+    url: '192.168.10.88/projects/482613/materials',
+    badge: '企业内网 · 资料不出网',
   },
   {
     key: 'step4',
@@ -46,6 +58,9 @@ const STAGES: Array<{
     detail: '正文回归纯净 Word 标书排版，右侧直连招标文件原文暖黄高亮对照，每处响应有据可查。',
     caption: '标书智能撰写第 3 步（正文与招标原文同屏对照）',
     src: '/assets/step4.webp',
+    zone: 'intranet',
+    url: '192.168.10.88/projects/482613/editor',
+    badge: '企业内网 · 纯净编审',
   },
 ];
 
@@ -252,26 +267,74 @@ export const ProductPage: React.FC<ProductPageProps> = ({ onNavigate, onOpenBuy,
           <p className="bvp-pv2-step-desc" role="status">{currentStage.detail}</p>
 
           <figure className="bvp-pv2-showcase">
-            <button
-              type="button"
-              className="bvp-pv2-shot"
-              data-zoom=""
-              aria-haspopup="dialog"
-              aria-label={'放大查看' + currentStage.caption}
-              onClick={() => setLightbox({ src: currentStage.src, alt: currentStage.caption, actualSize: false })}
-            >
-              {STAGES.map((stage) => (
-                <img key={stage.key} data-shot={stage.key} src={stage.src} alt={stage.caption} aria-hidden={stage.key !== activeStage} />
-              ))}
-              <span>
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="m20 20-3.5-3.5M11 8v6M8 11h6" />
-                </svg>
-                点击放大查看细节
-              </span>
-            </button>
-            <figcaption>实景界面 · {currentStage.caption}</figcaption>
+            <div className="bvp-pv2-browser" data-zone={currentStage.zone}>
+              <div className="bvp-pv2-browser-bar">
+                <div className="bvp-pv2-browser-left" aria-hidden="true">
+                  <div className="bvp-pv2-traffic">
+                    <i data-dot="close" />
+                    <i data-dot="min" />
+                    <i data-dot="max" />
+                  </div>
+                  <div className="bvp-pv2-browser-nav">
+                    <svg viewBox="0 0 20 16" width="16" height="13" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="1.5" y="1.5" width="17" height="13" rx="2.5" />
+                      <path d="M7 2v12" />
+                    </svg>
+                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M10 3.5 5.5 8l4.5 4.5" />
+                    </svg>
+                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M6 3.5 10.5 8 6 12.5" />
+                    </svg>
+                  </div>
+                </div>
+
+                <div className="bvp-pv2-address" aria-label={`当前演示环境：${currentStage.badge}（${currentStage.url}）`}>
+                  {currentStage.zone === 'intranet' ? (
+                    <svg className="bvp-pv2-addr-icon is-lock" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <rect x="3" y="7.2" width="10" height="6.8" rx="1.8" />
+                      <path d="M5.2 7.2V5a2.8 2.8 0 0 1 5.6 0v2.2" />
+                    </svg>
+                  ) : (
+                    <svg className="bvp-pv2-addr-icon is-globe" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="8" cy="8" r="6" />
+                      <path d="M2.3 8h11.4M8 2c1.8 1.7 2.7 3.7 2.7 6S9.8 12.3 8 14c-1.8-1.7-2.7-3.7-2.7-6S6.2 3.7 8 2Z" />
+                    </svg>
+                  )}
+                  <span className="bvp-pv2-addr-url">{currentStage.url}</span>
+                  <span className="bvp-pv2-addr-badge">{currentStage.badge}</span>
+                </div>
+
+                <div className="bvp-pv2-browser-right">
+                  <button
+                    type="button"
+                    className="bvp-pv2-zoom-btn"
+                    aria-haspopup="dialog"
+                    aria-label={'放大查看' + currentStage.caption}
+                    onClick={() => setLightbox({ src: currentStage.src, alt: currentStage.caption, actualSize: false })}
+                  >
+                    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+                    </svg>
+                    <span>放大预览</span>
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="bvp-pv2-shot"
+                data-zoom=""
+                aria-haspopup="dialog"
+                aria-label={'放大查看' + currentStage.caption}
+                onClick={() => setLightbox({ src: currentStage.src, alt: currentStage.caption, actualSize: false })}
+              >
+                {STAGES.map((stage) => (
+                  <img key={stage.key} data-shot={stage.key} src={stage.src} alt={stage.caption} aria-hidden={stage.key !== activeStage} />
+                ))}
+              </button>
+            </div>
+            <figcaption>实景界面 · {currentStage.caption}（点击画面可放大查看原图）</figcaption>
           </figure>
         </section>
 
