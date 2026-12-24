@@ -13,6 +13,10 @@ export function initPrototypeAssets(): void {
     miniBack: '/assets/miniBack.webp',
     proFront: '/assets/proFront.webp',
     proBack: '/assets/proBack.webp',
+    // Transparent cutouts are limited to the purchase dialog so the original
+    // product photography remains unchanged everywhere else.
+    miniFrontModal: '/assets/miniFrontModal.webp',
+    proFrontModal: '/assets/proFrontModal.webp',
     supportQr: '/assets/supportQr.png',
     glbSlots: {
       mini: '/models/bidvolt-box-mini.glb',

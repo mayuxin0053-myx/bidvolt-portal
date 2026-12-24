@@ -13,6 +13,8 @@ export interface BVBoxAssetsMap {
   miniBack: string;
   proFront: string;
   proBack: string;
+  miniFrontModal: string;
+  proFrontModal: string;
   supportQr: string;
   glbSlots: { mini: string; pro: string };
   glbContract: Record<string, unknown>;

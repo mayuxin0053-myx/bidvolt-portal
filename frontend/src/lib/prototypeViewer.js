@@ -884,7 +884,7 @@
       const station=specs[id];
       const desc=id==='pro' ? '适合中大型团队<br>可选官方 API / 本地模型版<br>具体配置联系顾问确认' : station ? [station.storage,station.capacity,station.size.join(' × ')+' cm',station.team].join('<br>') : '根据团队场景沟通选型';
       return '<label><input type="radio" name="model" value="'+id+'" '+(id===model?'checked':'')+'>'+
-        (id==='both'?'<span class="bvx-help" aria-hidden="true">?</span>':'<img alt="'+labels[id]+'正面设计图" src="'+assets[id+'Front']+'">')+
+        (id==='both'?'<span class="bvx-help" aria-hidden="true">?</span>':'<img alt="'+labels[id]+'正面设计图" src="'+(assets[id+'FrontModal']||assets[id+'Front'])+'">')+
         '<strong>'+title+'</strong><small>'+desc+'</small></label>';
     }).join('');
     const dialog=dialogBox('buy','立即购买 / 预约部署咨询',[
