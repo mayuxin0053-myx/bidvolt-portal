@@ -173,96 +173,255 @@ function Arrow() {
 }
 
 function PublicGlobeWatermark() {
+  const landDots: Array<[number, number, number?]> = [
+    // Europe & North Eurasia cluster
+    [74, 58, 1.5], [82, 54], [90, 52, 1.5], [98, 55], [106, 50, 1.6], [115, 48], [124, 51, 1.5], [133, 54], [142, 57, 1.5], [151, 61],
+    [68, 67], [77, 65, 1.6], [86, 63], [95, 62, 1.7], [104, 60], [113, 59, 1.6], [122, 60], [131, 62, 1.7], [140, 65], [149, 68, 1.5], [158, 72],
+    // East Asia / China focal cluster
+    [92, 73], [101, 71, 1.6], [110, 70, 1.8], [119, 71, 1.8], [128, 73, 1.9], [137, 75, 1.9], [146, 78, 1.7], [155, 81], [163, 85, 1.5],
+    [98, 82], [107, 81, 1.7], [116, 80, 1.9], [125, 82, 2.1], [134, 84, 2.1], [143, 86, 1.9], [152, 89, 1.7], [160, 93],
+    [104, 92], [113, 91, 1.7], [122, 92, 1.9], [131, 94, 2.0], [140, 96, 1.9], [148, 99, 1.6], [156, 103],
+    [115, 102], [124, 103, 1.7], [133, 105, 1.8], [141, 108, 1.6], [149, 112],
+    // South / SE Asia & Africa arc
+    [62, 86], [70, 89, 1.5], [78, 93], [85, 98, 1.5], [66, 98], [74, 103, 1.6], [82, 108], [72, 115, 1.5], [79, 122], [76, 131],
+    [126, 116, 1.5], [134, 119, 1.6], [142, 123], [150, 128, 1.5], [138, 133], [147, 139, 1.6], [156, 145], [164, 151, 1.5],
+    // High-latitude & oceanic relay nodes
+    [54, 74], [48, 92], [56, 112], [96, 118], [108, 126], [120, 138], [171, 106], [176, 118],
+  ];
   return (
-    <svg className="bvp-pv2-globe-watermark" viewBox="0 0 230 230" aria-hidden="true">
+    <svg className="bvp-pv2-globe-watermark" viewBox="0 0 220 220" aria-hidden="true">
       <defs>
-        <radialGradient id="bvp-pv2-globe-fill" cx="38%" cy="32%" r="74%">
-          <stop offset="0" stopColor="currentColor" stopOpacity=".22" />
-          <stop offset=".58" stopColor="currentColor" stopOpacity=".08" />
-          <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+        <radialGradient id="bvp-pv2-globe-fill" cx="42%" cy="36%" r="68%">
+          <stop offset="0" stopColor="currentColor" stopOpacity=".24" />
+          <stop offset=".62" stopColor="currentColor" stopOpacity=".09" />
+          <stop offset="1" stopColor="currentColor" stopOpacity=".01" />
         </radialGradient>
-        <clipPath id="bvp-pv2-globe-clip"><circle cx="115" cy="115" r="95" /></clipPath>
+        <clipPath id="bvp-pv2-globe-clip"><circle cx="112" cy="110" r="92" /></clipPath>
       </defs>
-      <circle cx="115" cy="115" r="95" fill="url(#bvp-pv2-globe-fill)" stroke="currentColor" strokeOpacity=".28" strokeWidth=".8" />
-      <g clipPath="url(#bvp-pv2-globe-clip)" fill="none" stroke="currentColor" strokeOpacity=".44" strokeWidth=".75" strokeDasharray="1.2 4.5">
-        <ellipse cx="115" cy="115" rx="40" ry="95" />
-        <ellipse cx="115" cy="115" rx="70" ry="95" />
-        <ellipse cx="115" cy="115" rx="95" ry="38" />
-        <ellipse cx="115" cy="115" rx="95" ry="68" />
-        <path d="M20 115h190M28 72h174M28 158h174" />
+      <circle cx="112" cy="110" r="92" fill="url(#bvp-pv2-globe-fill)" stroke="currentColor" strokeOpacity=".34" strokeWidth="1" />
+      <g clipPath="url(#bvp-pv2-globe-clip)" fill="none" stroke="currentColor" strokeOpacity=".3" strokeWidth=".8" strokeDasharray="1.6 3.6">
+        <ellipse cx="112" cy="110" rx="34" ry="92" />
+        <ellipse cx="112" cy="110" rx="64" ry="92" />
+        <ellipse cx="112" cy="110" rx="92" ry="34" />
+        <ellipse cx="112" cy="110" rx="92" ry="64" />
+        <path d="M20 110h184M28 72h168M28 148h168" />
       </g>
-      <g clipPath="url(#bvp-pv2-globe-clip)" fill="currentColor" opacity=".62">
-        {Array.from({ length: 34 }, (_, index) => {
-          const x = 34 + ((index * 29) % 164);
-          const y = 45 + ((index * 47) % 140);
-          return <circle key={index} cx={x} cy={y} r={index % 4 === 0 ? 1.4 : .85} />;
-        })}
+      <g clipPath="url(#bvp-pv2-globe-clip)" fill="none" stroke="currentColor" strokeOpacity=".38" strokeWidth="1">
+        <path d="M77 65Q108 46 134 84" />
+        <path d="M95 62Q126 64 143 86" />
+        <path d="M134 84Q152 108 147 139" />
       </g>
+      <g clipPath="url(#bvp-pv2-globe-clip)" fill="currentColor">
+        {landDots.map(([cx, cy, r = 1.2], index) => (
+          <circle key={index} cx={cx} cy={cy} r={r} opacity={r >= 1.8 ? .82 : .56} />
+        ))}
+      </g>
+    </svg>
+  );
+}
+
+function PublicLaptopGraphic() {
+  return (
+    <svg className="bvp-pv2-laptop-svg" viewBox="0 0 332 198" aria-hidden="true">
+      <defs>
+        <linearGradient id="bvp-pv2-plinth-top" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="var(--pv2-plinth-top-a)" />
+          <stop offset="1" stopColor="var(--pv2-plinth-top-b)" />
+        </linearGradient>
+        <linearGradient id="bvp-pv2-plinth-side" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="var(--pv2-plinth-side-a)" />
+          <stop offset=".5" stopColor="var(--pv2-plinth-side-b)" />
+          <stop offset="1" stopColor="var(--pv2-plinth-side-a)" />
+        </linearGradient>
+        <linearGradient id="bvp-pv2-alu-deck" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#f3f6f9" />
+          <stop offset=".68" stopColor="#cfd8e0" />
+          <stop offset="1" stopColor="#aebbc6" />
+        </linearGradient>
+        <linearGradient id="bvp-pv2-alu-lip" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#8d9ca8" />
+          <stop offset=".18" stopColor="#c7d1d9" />
+          <stop offset=".5" stopColor="#e5ecf1" />
+          <stop offset=".82" stopColor="#c2cdd6" />
+          <stop offset="1" stopColor="#8897a3" />
+        </linearGradient>
+        <linearGradient id="bvp-pv2-lid-bezel" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#1b262f" />
+          <stop offset="1" stopColor="#0d141a" />
+        </linearGradient>
+      </defs>
+
+      {/* Plinth drop shadow */}
+      <ellipse cx="152" cy="186" rx="134" ry="10" fill="var(--pv2-plinth-shadow)" />
+
+      {/* 3D Perspective Beveled Plinth */}
+      <path d="M20 165 L284 165 L284 176 Q284 184 272 184 L32 184 Q20 184 20 176 Z" fill="url(#bvp-pv2-plinth-side)" />
+      <path d="M44 139 L260 139 Q267 139 271 144 L283 162 Q286 167 278 167 L26 167 Q18 167 21 162 L33 144 Q37 139 44 139 Z" fill="url(#bvp-pv2-plinth-top)" stroke="var(--pv2-plinth-stroke)" strokeWidth="1" />
+
+      {/* Laptop contact shadow on plinth */}
+      <ellipse cx="152" cy="159" rx="108" ry="6" fill="rgba(9, 24, 34, .24)" />
+
+      {/* Display Lid (Retina Bezel) */}
+      <rect x="61" y="12" width="182" height="118" rx="8" fill="url(#bvp-pv2-lid-bezel)" stroke="#687a88" strokeWidth="1" />
+      <circle cx="152" cy="16.5" r="1.3" fill="#46c3a9" />
+
+      {/* Screen Content: Miniature BidVolt Notice Hall UI */}
+      <g transform="translate(67, 20)">
+        <rect width="170" height="103" rx="3" fill="#f7faf9" />
+        {/* Top Portal Navbar */}
+        <rect width="170" height="13" rx="3" fill="#ffffff" />
+        <rect y="12.5" width="170" height=".6" fill="#e1ebe8" />
+        <rect x="6" y="4" width="11" height="5" rx="1.4" fill="#0f766e" />
+        <rect x="20" y="5.2" width="22" height="2.6" rx="1.3" fill="#21403b" opacity=".75" />
+        <rect x="62" y="4.5" width="44" height="4" rx="2" fill="#e6f4f0" />
+        {/* Left Sidebar */}
+        <rect y="13" width="29" height="90" fill="#eff6f4" />
+        <rect x="28.6" y="13" width=".6" height="90" fill="#dde9e5" />
+        <rect x="4" y="19" width="21" height="5.5" rx="2" fill="#d6efe8" />
+        <rect x="6" y="20.8" width="12" height="2" rx="1" fill="#0f766e" />
+        <rect x="6" y="29" width="15" height="2" rx="1" fill="#8ca8a3" />
+        <rect x="6" y="35.5" width="17" height="2" rx="1" fill="#9fb7b2" />
+        <rect x="6" y="42" width="13" height="2" rx="1" fill="#9fb7b2" />
+        <rect x="6" y="48.5" width="16" height="2" rx="1" fill="#9fb7b2" />
+        {/* Main Hall Table */}
+        <rect x="36" y="19" width="26" height="4" rx="1.5" fill="#132e2a" opacity=".82" />
+        <rect x="36" y="27" width="124" height="8" rx="2" fill="#ffffff" stroke="#e2ece9" strokeWidth=".6" />
+        {/* Notice Rows */}
+        {[39, 53, 67, 81].map((y, idx) => (
+          <g key={y} transform={`translate(36, ${y})`}>
+            <rect width="124" height="11" rx="2" fill="#ffffff" stroke="#e5efec" strokeWidth=".6" />
+            <rect x="4" y="3" width="12" height="4.5" rx="1.5" fill={idx === 0 ? '#d8f3ec' : '#edf4f2'} />
+            <rect x="19" y="3.3" width={idx % 2 === 0 ? 58 : 48} height="2.4" rx="1.2" fill="#284641" opacity=".78" />
+            <rect x="19" y="7.1" width="32" height="1.7" rx=".8" fill="#94ada8" />
+          </g>
+        ))}
+        {/* Subtle Glass Reflection */}
+        <path d="M112 0 L170 0 L170 72 Z" fill="#ffffff" opacity=".2" />
+      </g>
+
+      {/* Hinge */}
+      <rect x="76" y="128.5" width="152" height="2.5" rx="1" fill="#1d2730" />
+
+      {/* Perspective Brushed-Aluminum Keyboard Deck */}
+      <path d="M60 131 L244 131 L265 153 L39 153 Z" fill="url(#bvp-pv2-alu-deck)" stroke="#f8fbfd" strokeWidth=".7" />
+
+      {/* Recessed Dark Chiclet Keywell */}
+      <path d="M68 133.5 L236 133.5 L247 145.2 L57 145.2 Z" fill="#1e2730" />
+      {/* Miniature Key Rows */}
+      <g fill="#35424e">
+        <path d="M70 134.8 L234 134.8 L235.5 136.4 L68.5 136.4 Z" />
+        <path d="M67.5 137.3 L236.5 137.3 L238.5 139.3 L65.5 139.3 Z" />
+        <path d="M64.8 140.2 L239.2 140.2 L241.3 142.2 L62.7 142.2 Z" />
+        <path d="M62 143 L242 143 L243.8 144.6 L60.2 144.6 Z" />
+      </g>
+
+      {/* Perspective Trackpad */}
+      <path d="M126 146.5 L178 146.5 L182 151.6 L122 151.6 Z" fill="#c1ccd5" stroke="#9aa8b4" strokeWidth=".6" />
+
+      {/* Front Aluminum Lip + Thumb Notch */}
+      <path d="M39 153 L265 153 L265 156.5 Q265 158.5 259 158.5 L45 158.5 Q39 158.5 39 156.5 Z" fill="url(#bvp-pv2-alu-lip)" />
+      <path d="M136 153 L168 153 Q166 155.4 162 155.4 L142 155.4 Q138 155.4 136 153 Z" fill="#7c8b97" />
     </svg>
   );
 }
 
 function SignalBroadcastIcon() {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none" />
-      <path d="M7.5 7.5a6.4 6.4 0 0 0 0 9M16.5 7.5a6.4 6.4 0 0 1 0 9M4.5 4.5a10.6 10.6 0 0 0 0 15M19.5 4.5a10.6 10.6 0 0 1 0 15" />
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+      <path d="M8 8a5.7 5.7 0 0 0 0 8M16 8a5.7 5.7 0 0 1 0 8M5 5a9.9 9.9 0 0 0 0 14M19 5a9.9 9.9 0 0 1 0 14" />
     </svg>
   );
 }
 
 function DocMiniIcon() {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M6 3.5h8l4 4V20.5H6z" /><path d="M14 3.5v4h4M9 11h6M9 14.5h6M9 18h4" />
+    <svg viewBox="0 0 20 20" aria-hidden="true" fill="none">
+      <path d="M4.5 2.5h7.2l3.8 3.8v11.2H4.5z" fill="currentColor" fillOpacity=".18" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+      <path d="M11.7 2.5v3.8h3.8M7 9.5h6M7 12.3h6M7 15h3.8" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
     </svg>
   );
 }
 
 function FolderMiniIcon() {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M3.5 7.5h6l1.8 2h9.2v9.5H3.5z" /><path d="M3.5 7.5v-2h6l1.8 2" />
+    <svg viewBox="0 0 20 20" aria-hidden="true" fill="none">
+      <path d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h4l1.6 1.8H16a1.5 1.5 0 0 1 1.5 1.5v7.7A1.5 1.5 0 0 1 16 16.5H4A1.5 1.5 0 0 1 2.5 15z" fill="currentColor" fillOpacity=".26" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
     </svg>
   );
 }
 
 function VaultLockIcon() {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8.5 10V7.6a3.5 3.5 0 0 1 7 0V10M12 14v3" />
+    <svg viewBox="0 0 22 22" aria-hidden="true" fill="none">
+      <path d="M7.5 9.5V7.2a3.5 3.5 0 0 1 7 0v2.3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <rect x="4.5" y="9.2" width="13" height="9.8" rx="2.4" fill="currentColor" />
+      <circle cx="11" cy="13.4" r="1.15" fill="var(--pv2-lock-cutout, #ffffff)" />
+      <path d="M11 14.3v2" stroke="var(--pv2-lock-cutout, #ffffff)" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   );
 }
 
 function TinyLockIcon() {
   return (
-    <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3.2" y="7" width="9.6" height="6.2" rx="1.2" /><path d="M5.3 7V5.2a2.7 2.7 0 0 1 5.4 0V7" />
+    <svg viewBox="0 0 16 16" aria-hidden="true" fill="none">
+      <path d="M5.4 6.8V5.1a2.6 2.6 0 0 1 5.2 0v1.7" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" />
+      <rect x="3.4" y="6.6" width="9.2" height="6.8" rx="1.6" fill="currentColor" />
+      <circle cx="8" cy="9.8" r=".85" fill="var(--pv2-pill-cutout, #ffffff)" />
     </svg>
   );
 }
 
-function RedPadlockIcon() {
+function SolidRedPadlockIcon() {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8.5 10V7.6a3.5 3.5 0 0 1 7 0V10M12 14v3" />
+    <svg className="bvp-pv2-red-padlock" viewBox="0 0 24 26" aria-hidden="true" fill="none">
+      <path d="M7.8 11V7.8a4.2 4.2 0 0 1 8.4 0V11" stroke="#e04f5f" strokeWidth="2.2" strokeLinecap="round" />
+      <rect x="4.5" y="10.5" width="15" height="12" rx="3" fill="url(#bvp-pv2-red-lock)" />
+      <circle cx="12" cy="15.7" r="1.35" fill="#fff5f6" />
+      <path d="M12 16.8v2.4" stroke="#fff5f6" strokeWidth="1.8" strokeLinecap="round" />
+      <defs>
+        <linearGradient id="bvp-pv2-red-lock" x1="4.5" y1="10.5" x2="19.5" y2="22.5" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#ff7483" />
+          <stop offset="1" stopColor="#d92d43" />
+        </linearGradient>
+      </defs>
     </svg>
   );
 }
 
 function EmeraldGlassShield() {
   return (
-    <svg className="bvp-pv2-emerald-shield" viewBox="0 0 76 90" aria-hidden="true">
+    <svg className="bvp-pv2-emerald-shield" viewBox="0 0 76 88" aria-hidden="true">
       <defs>
-        <linearGradient id="bvp-pv2-shield-left" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#9af8e7" stopOpacity=".88" /><stop offset="1" stopColor="#0f766e" stopOpacity=".74" /></linearGradient>
-        <linearGradient id="bvp-pv2-shield-right" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#d7fff7" stopOpacity=".66" /><stop offset="1" stopColor="#087f70" stopOpacity=".72" /></linearGradient>
-        <radialGradient id="bvp-pv2-shield-glow"><stop stopColor="#8ef6e2" stopOpacity=".34" /><stop offset="1" stopColor="#8ef6e2" stopOpacity="0" /></radialGradient>
+        <radialGradient id="bvp-pv2-shield-aura" cx="50%" cy="48%" r="52%">
+          <stop offset="0" stopColor="#5eead4" stopOpacity=".42" />
+          <stop offset="1" stopColor="#5eead4" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="bvp-pv2-shield-rim" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#d4fff5" />
+          <stop offset=".5" stopColor="#6ee7cf" />
+          <stop offset="1" stopColor="#177e6c" />
+        </linearGradient>
+        <linearGradient id="bvp-pv2-shield-facet-l" x1="0" y1="0" x2=".9" y2="1">
+          <stop offset="0" stopColor="#a7f9e8" />
+          <stop offset=".55" stopColor="#46c4a8" />
+          <stop offset="1" stopColor="#1b8b75" />
+        </linearGradient>
+        <linearGradient id="bvp-pv2-shield-facet-r" x1="1" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#5fd4ba" />
+          <stop offset=".55" stopColor="#1e947d" />
+          <stop offset="1" stopColor="#0d5b4c" />
+        </linearGradient>
       </defs>
-      <ellipse cx="38" cy="45" rx="36" ry="42" fill="url(#bvp-pv2-shield-glow)" />
-      <path d="M38 8 65 19v23c0 18-10.7 31.1-27 39-16.3-7.9-27-21-27-39V19Z" fill="url(#bvp-pv2-shield-left)" stroke="#b4fff1" strokeOpacity=".86" strokeWidth="1.5" />
-      <path d="M38 8v73c16.3-7.9 27-21 27-39V19Z" fill="url(#bvp-pv2-shield-right)" opacity=".7" />
-      <path d="m25 43 8.2 8.2L52 32.5" fill="none" stroke="#e3fffa" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      <ellipse cx="38" cy="45" rx="35" ry="41" fill="url(#bvp-pv2-shield-aura)" />
+      {/* Outer 3D Beveled Rim */}
+      <path d="M38 8 C47 13 56 15.5 64 17.5 V39.5 C64 56.5 53.2 69.5 38 78 C22.8 69.5 12 56.5 12 39.5 V17.5 C20 15.5 29 13 38 8 Z" fill="url(#bvp-pv2-shield-rim)" stroke="#e6fff9" strokeOpacity=".85" strokeWidth="1.2" />
+      {/* Inner Faceted Crystal Core */}
+      <path d="M38 13.2 C45.5 17.2 53 19.3 59.4 21 V39.3 C59.4 53.6 50.3 64.6 38 72.1 C25.7 64.6 16.6 53.6 16.6 39.3 V21 C23 19.3 30.5 17.2 38 13.2 Z" fill="url(#bvp-pv2-shield-facet-l)" />
+      <path d="M38 13.2 C45.5 17.2 53 19.3 59.4 21 V39.3 C59.4 53.6 50.3 64.6 38 72.1 Z" fill="url(#bvp-pv2-shield-facet-r)" />
+      {/* Center Ridge Highlight */}
+      <path d="M38 13.5 V71.8" stroke="#d9fff6" strokeOpacity=".55" strokeWidth="1" />
+      <path d="M18.5 22.2 C25 20.5 31.5 18.4 38 14.8" fill="none" stroke="#f0fffb" strokeOpacity=".7" strokeWidth="1.3" strokeLinecap="round" />
     </svg>
   );
 }
@@ -414,47 +573,44 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
 
       <section id="pv2-act-02" className="bvp-pv2-act bvp-pv2-act--02" aria-labelledby="product-arch-title">
         <div className="bvp-pv2-container">
-          <ChapterBar number="02" name="跨网安全架构"><span className="bvp-pv2-chapter-note">内外网物理 / 逻辑隔离</span></ChapterBar>
+          <ChapterBar number="02" name="跨网安全架构" />
           <header className="bvp-pv2-arch-head bvp-pv2-act-head">
             <div>
               <h2 id="product-arch-title">公网标讯进入内网，资料与底价留在企业</h2>
-              <p>{local ? '单向采集公开招标包，企业核心资信、底价与大模型推理全程不出内网' : '单向采集公开招标包，企业核心资信与底价留存内网，加密调用多旗舰大模型'}</p>
+              <p>{local ? '单向采集公开招标包，企业核心资信与底价全程不出内网' : '单向采集公开招标包，企业核心资信与底价留存内网，加密调用多旗舰大模型'}</p>
             </div>
             {renderPlanSwitch(true)}
           </header>
           <div className="bvp-pv2-security-board" data-plan={plan}>
             <article className="bvp-pv2-vault is-public" aria-label="公网公开采集域">
-              <PublicGlobeWatermark />
+              <div className="bvp-pv2-vault-bg" aria-hidden="true">
+                <PublicGlobeWatermark />
+              </div>
               <header className="bvp-pv2-vault-head">
                 <SignalBroadcastIcon />
                 <span>公网公开采集域 · 免费查标与拆包</span>
               </header>
               <div className="bvp-pv2-vault-stage">
                 <div className="bvp-pv2-laptop-scene" aria-hidden="true">
-                  <div className="bvp-pv2-laptop-unit">
-                    <div className="bvp-pv2-laptop-lid">
-                      <i className="bvp-pv2-laptop-cam" />
-                      <div className="bvp-pv2-laptop-screen">
-                        <div className="bvp-pv2-mini-ui-top"><span /><em /></div>
-                        <div className="bvp-pv2-mini-ui-body">
-                          <div className="bvp-pv2-mini-ui-side"><i /><i /><i /><i /></div>
-                          <div className="bvp-pv2-mini-ui-rows"><b /><i /><i /><i /><i /></div>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="bvp-pv2-laptop-deck"><span /></div>
-                    <div className="bvp-pv2-laptop-plinth" />
-                  </div>
+                  <PublicLaptopGraphic />
                   <div className="bvp-pv2-float-cards">
                     <div className="bvp-pv2-float-card is-hall"><DocMiniIcon /><span>国网标讯大厅</span></div>
-                    <div className="bvp-pv2-float-down" aria-hidden="true"><svg viewBox="0 0 12 16" width="11" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 1.5v12m-3.5-3.5L6 14l3.5-4" /></svg></div>
+                    <div className="bvp-pv2-float-down" aria-hidden="true">
+                      <svg viewBox="0 0 12 15" width="11" height="13" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M6 1.5v11m-3.2-3.2L6 13l3.2-3.7" />
+                      </svg>
+                    </div>
                     <div className="bvp-pv2-float-card is-unpack"><FolderMiniIcon /><span>弈举投标助手 · 自动多层解压</span></div>
                   </div>
                 </div>
               </div>
               <div className="bvp-pv2-vault-meta">
                 <h3>办公电脑 · 标讯大厅与投标助手</h3>
-                <ul className="bvp-pv2-vault-pills"><li>免费查国网公告</li><li>分包资质速览</li><li>嵌套原包自动解压</li></ul>
+                <ul className="bvp-pv2-vault-pills">
+                  <li>免费查国网公告</li>
+                  <li>分包资质速览</li>
+                  <li>嵌套原包自动解压</li>
+                </ul>
                 <div className="bvp-pv2-vault-foot">仅下行拉取公开招标文件 · 办公端即装即用</div>
               </div>
             </article>
@@ -462,27 +618,70 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
             <div className="bvp-pv2-diode-gate" aria-label="企业内网安全边界">
               <div className="bvp-pv2-laser-spine" aria-hidden="true" />
               <div className="bvp-pv2-gate-pass">
-                <span className="bvp-pv2-gate-pill is-pass"><svg className="bvp-pv2-gate-mark" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.2 3.1 3.1L13 4.8" /></svg>招标原包 · 单向静默直传</span>
-                <div className="bvp-pv2-pass-beam" aria-hidden="true"><span className="bvp-pv2-pass-shaft" /><svg viewBox="0 0 16 18" width="15" height="17" fill="currentColor"><path d="M1 2.2 14.5 9 1 15.8 3.6 9Z" /></svg></div>
+                <span className="bvp-pv2-gate-pill is-pass">
+                  <svg className="bvp-pv2-gate-mark" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.2 3.1 3.1L13 4.8" /></svg>
+                  招标原包 · 单向静默直传
+                </span>
+                <svg className="bvp-pv2-pass-beam-svg" viewBox="0 0 298 24" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="bvp-pv2-pass-grad" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0" stopColor="#34d399" stopOpacity=".04" />
+                      <stop offset=".24" stopColor="#34d399" stopOpacity=".40" />
+                      <stop offset=".70" stopColor="#2dc8a0" stopOpacity=".88" />
+                      <stop offset="1" stopColor="#1fb992" stopOpacity=".98" />
+                    </linearGradient>
+                  </defs>
+                  <path d="M2 8.5 H274 V3.5 L295 12 L274 20.5 V15.5 H2 Z" fill="url(#bvp-pv2-pass-grad)" />
+                  <path d="M26 12 H276" stroke="#dcfff6" strokeOpacity=".78" strokeWidth="1.4" strokeLinecap="round" />
+                </svg>
               </div>
-              <div className="bvp-pv2-gate-core"><EmeraldGlassShield /><strong>企业内网安全边界</strong></div>
+              <div className="bvp-pv2-gate-core">
+                <EmeraldGlassShield />
+                <strong>企业内网安全边界</strong>
+              </div>
               <div className="bvp-pv2-gate-block">
-                <div className="bvp-pv2-block-visual" aria-hidden="true"><span className="bvp-pv2-block-wall" /><span className="bvp-pv2-block-attempt" /><RedPadlockIcon /></div>
-                <span className="bvp-pv2-gate-pill is-block"><svg className="bvp-pv2-gate-mark" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" /></svg>投标底价与业绩 · 严禁出网</span>
+                <div className="bvp-pv2-block-visual" aria-hidden="true">
+                  <svg className="bvp-pv2-block-arrow-svg" viewBox="0 0 118 22">
+                    <defs>
+                      <linearGradient id="bvp-pv2-block-grad" x1="1" y1="0" x2="0" y2="0">
+                        <stop offset="0" stopColor="#e85d70" stopOpacity=".52" />
+                        <stop offset=".38" stopColor="#94a3b0" stopOpacity=".55" />
+                        <stop offset="1" stopColor="#94a3b0" stopOpacity=".82" />
+                      </linearGradient>
+                    </defs>
+                    <path d="M116 7.5 H20 V2.5 L2 11 L20 19.5 V14.5 H116 Z" fill="url(#bvp-pv2-block-grad)" />
+                  </svg>
+                  <span className="bvp-pv2-block-wall" />
+                  <SolidRedPadlockIcon />
+                </div>
+                <span className="bvp-pv2-gate-pill is-block">
+                  <svg className="bvp-pv2-gate-mark" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.2 4.2 7.6 7.6m0-7.6-7.6 7.6" /></svg>
+                  投标底价与业绩 · 严禁出网
+                </span>
               </div>
             </div>
 
             <article className="bvp-pv2-vault is-intranet" aria-label="企业内网核心隔离域">
-              <header className="bvp-pv2-vault-head"><VaultLockIcon /><span>{local ? '企业内网核心隔离域 · 支持物理隔网' : '企业内网核心隔离域 · 局域网私有隔离'}</span></header>
+              <header className="bvp-pv2-vault-head">
+                <VaultLockIcon />
+                <span>{local ? '企业内网核心隔离域 · 支持物理隔网' : '企业内网核心隔离域 · 局域网私有隔离'}</span>
+              </header>
               <div className="bvp-pv2-vault-stage">
                 <div className="bvp-pv2-turntable-scene">
                   <StationStage className="bvp-pv2-arch-3d" />
-                  <div className="bvp-pv2-emerald-turntable" aria-hidden="true" />
+                  <div className="bvp-pv2-emerald-turntable" aria-hidden="true">
+                    <span className="bvp-pv2-turntable-wall" />
+                    <span className="bvp-pv2-turntable-top" />
+                  </div>
                 </div>
               </div>
               <div className="bvp-pv2-vault-meta">
                 <h3>弈举投标工作站（Mini / Pro）</h3>
-                <ul className="bvp-pv2-vault-pills is-locked"><li><TinyLockIcon />私有业绩资料库</li><li><TinyLockIcon />商务底价核算</li><li><TinyLockIcon />★废标红线核验</li></ul>
+                <ul className="bvp-pv2-vault-pills is-locked">
+                  <li><TinyLockIcon />私有业绩资料库</li>
+                  <li><TinyLockIcon />商务底价核算</li>
+                  <li><TinyLockIcon />★废标红线核验</li>
+                </ul>
                 <div className="bvp-pv2-vault-foot">{local ? '纯内网本地私有算力大模型 · 零外网连接' : '资料与底价留存内网 · TLS 加密调用统一多模型 API'}</div>
               </div>
             </article>

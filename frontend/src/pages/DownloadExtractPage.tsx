@@ -76,6 +76,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
   const hasUpgrade = Boolean(bidbotStatus.reachable && bidbotStatus.version && latestPublishedVersion && isNewerVersion(bidbotStatus.version, latestPublishedVersion));
   const helperOk = bidbotStatus.reachable && bidbotStatus.configured;
   const helperStatusText = helperOk ? '已运行' : bidbotStatus.reachable ? '待配置' : '未启动';
+  const resolvedSaveDir = downloadDir || bidbotStatus.download_dir || bidbotStatus.default_download_dir || '';
 
   const filteredTasks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -208,32 +209,85 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
         </aside>
 
         <section className="bvp-de-content">
-          <div className="bvp-de-status-card bvp-tools-workbar">
-            <div className="bvp-de-status-main bvp-tools-device">
-              <strong className="bvp-de-assistant-name">
-                <span className={`bvp-de-status-dot ${helperOk ? 'is-ready' : 'is-offline'}`} aria-hidden="true" />
-                弈举投标助手{version && ` v${version}`} · {helperStatusText}
-              </strong>
-              <span className="bvp-de-save-dir" title={downloadDir || bidbotStatus.download_dir || bidbotStatus.default_download_dir || '未配置'}>
-                保存目录：{downloadDir || bidbotStatus.download_dir || bidbotStatus.default_download_dir || '未配置'}
-              </span>
-            </div>
-            <div className="bvp-de-status-actions">
-              <button type="button" onClick={() => void handleOpenRootFolder()} disabled={!bidbotStatus.reachable || openingId !== null}>
-                <ProtoIcon name="folder" size={14} />打开文件目录
-              </button>
-              <button type="button" id="bv260-page-settings-btn" onClick={onOpenBidbotSettings}>
-                <ProtoIcon name="settings" size={14} />助手设置
-              </button>
-              <button type="button" id="bvp-tools-installer" onClick={onInstallOrConfigureBidbot}>
-                <ProtoIcon name="download" size={14} />{hasUpgrade ? `更新至 v${latestPublishedVersion}` : '下载助手'}
-              </button>
-            </div>
-            <span id="bvp-tools-helper" className="bvp-de-visually-hidden">{helperStatusText}</span>
-            <button type="button" id="bvp-tools-open-root" className="bvp-de-visually-hidden" aria-label="打开文件目录" onClick={() => void handleOpenRootFolder()} />
-          </div>
-
           <div className="bvp-de-list-card">
+            <div className="bvp-de-env-bar bvp-tools-workbar" role="region" aria-label="弈举投标助手运行状态">
+              <div className="bvp-de-status-main bvp-tools-device">
+                <strong className="bvp-de-assistant-name">
+                  <span
+                    className={`bvp-de-status-dot ${helperOk ? 'is-ready' : bidbotStatus.reachable ? 'is-pending' : 'is-offline'}`}
+                    aria-hidden="true"
+                  />
+                  <span>弈举投标助手{bidbotStatus.reachable && version ? ` v${version}` : ''}</span>
+                </strong>
+                <span className={`bvp-de-env-badge ${helperOk ? 'is-ready' : bidbotStatus.reachable ? 'is-pending' : 'is-offline'}`}>
+                  {helperStatusText}
+                </span>
+                {bidbotStatus.reachable ? (
+                  resolvedSaveDir ? (
+                    <button
+                      type="button"
+                      className="bvp-de-save-dir"
+                      onClick={() => void handleOpenRootFolder()}
+                      disabled={openingId !== null}
+                      title={`点击打开保存目录：${resolvedSaveDir}`}
+                    >
+                      <ProtoIcon name="folder" size={13} />
+                      <span>保存目录：{resolvedSaveDir}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="bvp-de-save-dir is-unconfigured"
+                      onClick={onOpenBidbotSettings}
+                      title="点击配置本地保存目录"
+                    >
+                      <ProtoIcon name="settings" size={13} />
+                      <span>待配置保存目录</span>
+                    </button>
+                  )
+                ) : (
+                  <span className="bvp-de-env-hint">启动本机助手后自动拉取并逐层解压招标包</span>
+                )}
+              </div>
+              <div className="bvp-de-status-actions">
+                {bidbotStatus.reachable && (
+                  <button
+                    type="button"
+                    className="bvp-de-env-btn"
+                    onClick={() => void handleOpenRootFolder()}
+                    disabled={openingId !== null}
+                  >
+                    <ProtoIcon name="folder" size={13} />打开目录
+                  </button>
+                )}
+                <button
+                  type="button"
+                  id="bv260-page-settings-btn"
+                  className={`bvp-de-env-btn${bidbotStatus.reachable && !bidbotStatus.configured ? ' is-accent' : ''}`}
+                  onClick={onOpenBidbotSettings}
+                >
+                  <ProtoIcon name="settings" size={13} />助手设置
+                </button>
+                <button
+                  type="button"
+                  id="bvp-tools-installer"
+                  className={`bvp-de-env-btn${!bidbotStatus.reachable || hasUpgrade ? ' is-accent' : ' is-subtle'}`}
+                  onClick={onInstallOrConfigureBidbot}
+                >
+                  <ProtoIcon name="download" size={13} />
+                  {hasUpgrade ? `更新至 v${latestPublishedVersion}` : bidbotStatus.reachable ? '重装助手' : '下载助手'}
+                </button>
+              </div>
+              <span id="bvp-tools-helper" className="bvp-de-visually-hidden">{helperStatusText}</span>
+              <button
+                type="button"
+                id="bvp-tools-open-root"
+                className="bvp-de-visually-hidden"
+                aria-label="打开文件目录"
+                onClick={() => void handleOpenRootFolder()}
+              />
+            </div>
+
             <div className="bvp-de-list-head">
               <h2>已下载与解压清单</h2>
               <div className="bvp-de-list-tools">

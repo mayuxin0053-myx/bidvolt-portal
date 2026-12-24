@@ -7,7 +7,7 @@
   --nd-chip: #eef5f3;
   --nd-alert: #fef3c7;
   --nd-archive: linear-gradient(90deg, #eaf8f4, #f2fbf8);
-  padding: 26px 0 40px;
+  padding: 18px 0 44px;
   overflow-wrap: anywhere;
 }
 .bvp-nd-page[data-theme="dark"] {
@@ -25,14 +25,13 @@
 .bvp-nd-page a { color: inherit; text-decoration: none; }
 .bvp-nd-page a:hover { color: var(--nd-accent); }
 .bvp-nd-page small { display: block; font-size: 12px; margin-top: 4px; color: var(--nh-ink-sub); }
-.bvp-nd-topbar, .bvp-nd-heading, .bvp-nd-title, .bvp-nd-archive, .bvp-nd-files li {
+.bvp-nd-heading, .bvp-nd-title, .bvp-nd-archive, .bvp-nd-files li {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
-.bvp-nd-topbar { flex-wrap: wrap; margin-bottom: 20px; }
-.bvp-nd-topbar > a { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; color: var(--nh-ink-sub); }
+.bvp-nd-empty-back { margin-top: 12px; }
 .bvp-nd-heading { flex-wrap: wrap; }
 .bvp-nd-heading span:not(.yi-icon) { font-size: 13px; color: var(--nh-ink-sub); }
 .bvp-nd-actions, .bvp-nd-tools, .bvp-nd-file-info, .bvp-nd-package, .bvp-nd-badges {
@@ -68,8 +67,7 @@
   border-color: transparent;
 }
 .bvp-nd-page .bvp-nd-primary:hover { filter: brightness(1.1); }
-.bvp-nd-topbar .bvp-nd-btn, .bvp-nd-title .bvp-nd-btn { height: 36px; padding: 0 16px; font-size: 13px; }
-.bvp-nd-topbar .bvp-nd-btn { background: var(--nh-surface); border-color: var(--nh-border); font-weight: 500; }
+.bvp-nd-title .bvp-nd-btn { height: 36px; padding: 0 16px; font-size: 13px; }
 .bvp-nd-title .bvp-nd-primary { padding: 0 20px; }
 .bvp-nd-archived { flex-shrink: 0; font-size: 13px; color: var(--nh-ink-sub); }
 .bvp-nd-body {
@@ -79,7 +77,7 @@
   align-items: start;
 }
 .bvp-nd-body:has(> .bvp-nd-rail) { grid-template-columns: 38px minmax(0, 1fr); gap: 14px; }
-.bvp-nd-aside, .bvp-nd-rail { position: sticky; top: 80px; min-width: 0; }
+.bvp-nd-aside, .bvp-nd-rail { position: sticky; top: 82px; min-width: 0; }
 .bvp-nd-aside, .bvp-nd-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .bvp-nd-card {
   background: var(--nh-surface);
@@ -87,7 +85,7 @@
   border-radius: 16px;
   box-shadow: var(--nh-shadow);
   padding: 22px 26px;
-  scroll-margin-top: 80px;
+  scroll-margin-top: 82px;
 }
 .bvp-nd-page .bvp-nd-empty { color: var(--nh-ink-sub); text-align: center; padding: 26px 8px; }
 .bvp-nd-page [role="alert"] { color: var(--nh-error); }
@@ -390,8 +388,7 @@
   .bvp-nd-lot-table .bvp-nd-btn { flex: 1; height: 36px; }
 }
 @media (max-width: 639px) {
-  .bvp-nd-topbar > div, .bvp-nd-file-tools { width: 100%; justify-content: space-between; gap: 6px; }
-  .bvp-nd-topbar .bvp-nd-btn { padding-inline: 10px; }
+  .bvp-nd-file-tools { width: 100%; justify-content: space-between; gap: 6px; }
   .bvp-nd-content .bvp-nd-card { padding: 16px 14px; }
   .bvp-nd-promo-card { grid-template-columns: 26% 1fr auto; padding: 4px 10px; gap: 0 8px; }
   .bvp-nd-promo-card h2 { font-size: clamp(13px, 3.8vw, 16px); }
