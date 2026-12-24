@@ -1,6 +1,6 @@
 # ==============================================================================
 # BidVolt 官网 Nginx 生产加固配置模板
-# 由 nginx:1.27-alpine 官方 entrypoint 在启动时自动渲染（仅替换 ${PORTAL_*} 变量）
+# 由 nginx:1.27-alpine 官方 entrypoint 在启动时自动渲染（仅替换 PORTAL_ 前缀的环境变量）
 # 落实能力：
 #   1. 前端静态产物与 3D 展示资产直出与长缓存
 #   2. 客户端安装包由 Nginx 零拷贝直出（X-Accel-Redirect + /downloads/client/）
@@ -19,9 +19,9 @@ proxy_cache_path /var/cache/nginx/portal_api
     use_temp_path=off;
 
 # 2. 三档请求限流 + 客户端大文件下载并发限制
-limit_req_zone  $binary_remote_addr zone=portal_general:10m rate=20r/s;
-limit_req_zone  $binary_remote_addr zone=portal_resolve:10m rate=10r/m;
-limit_req_zone  $binary_remote_addr zone=portal_write:10m   rate=5r/s;
+limit_req_zone  $binary_remote_addr zone=portal_general:10m rate=${PORTAL_RATE_GENERAL};
+limit_req_zone  $binary_remote_addr zone=portal_resolve:10m rate=${PORTAL_RATE_RESOLVE};
+limit_req_zone  $binary_remote_addr zone=portal_write:10m   rate=${PORTAL_RATE_WRITE};
 limit_conn_zone $binary_remote_addr zone=portal_dl_conn:10m;
 
 limit_req_status  429;
@@ -140,7 +140,7 @@ server {
         alias /data/client_packages/;
         sendfile on;
         tcp_nopush on;
-        limit_conn portal_dl_conn 4;
+        limit_conn portal_dl_conn ${PORTAL_DL_CONN_LIMIT};
         limit_rate ${PORTAL_DOWNLOAD_RATE_LIMIT};
         add_header Accept-Ranges "bytes" always;
         add_header X-Served-By "portal-nginx-x-accel" always;
@@ -157,7 +157,7 @@ server {
 
     # 按版本号下载：Flask 校验已发布版本后返回 X-Accel-Redirect，由 Nginx 接管出流
     location ^~ /api/client/download/ {
-        limit_conn portal_dl_conn 4;
+        limit_conn portal_dl_conn ${PORTAL_DL_CONN_LIMIT};
         proxy_pass http://portal_backend;
         proxy_http_version 1.1;
         proxy_set_header Connection "";
@@ -210,7 +210,7 @@ server {
 
     # 查址接口：严控请求速率与正文体积，严禁缓存
     location = /api/workbench/resolve-by-account {
-        limit_req zone=portal_resolve burst=5 nodelay;
+        limit_req zone=portal_resolve burst=${PORTAL_RESOLVE_BURST} nodelay;
         client_max_body_size 16k;
 
         proxy_pass http://portal_backend;

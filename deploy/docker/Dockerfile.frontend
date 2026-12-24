@@ -29,7 +29,12 @@ ENV TZ=Asia/Shanghai \
     PORTAL_BACKEND_HOST=portal-backend \
     PORTAL_BACKEND_PORT=8080 \
     PORTAL_API_CACHE_TTL=45s \
-    PORTAL_DOWNLOAD_RATE_LIMIT=0
+    PORTAL_DOWNLOAD_RATE_LIMIT=0 \
+    PORTAL_RATE_GENERAL=20r/s \
+    PORTAL_RATE_RESOLVE=10r/m \
+    PORTAL_RATE_WRITE=5r/s \
+    PORTAL_DL_CONN_LIMIT=4 \
+    PORTAL_RESOLVE_BURST=5
 
 RUN apk add --no-cache tzdata \
     && mkdir -p /var/cache/nginx/portal_api /data/client_packages \

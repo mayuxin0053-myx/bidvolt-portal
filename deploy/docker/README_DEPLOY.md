@@ -33,6 +33,7 @@ deploy/docker/
 ├── Dockerfile.backend.dockerignore    # 后端构建上下文白名单（严禁打包 .venv / app.db / *.exe）
 ├── backend-entrypoint.sh              # 容器入口：按角色启动 web / scraper 并由环境变量生成配置
 ├── docker-compose.yml                 # 完整编排：portal-nginx / portal-backend / portal-scraper
+├── .env.example                       # 限流参数片段，列出严格默认值与共享出口覆盖值
 ├── nginx/
 │   └── default.conf.template          # 公网 4 项加固：静态与 3D 缓存、X-Accel 直出、公告短缓存、分档限流、410/403 封口
 ├── env/
@@ -81,6 +82,27 @@ Copy-Item deploy\docker\env\.env.3090.example deploy\docker\.env
 > `PORTAL_DOWNLOADS_DIR=D:/bidvolt-portal-data/downloads`
 > `PORTAL_CLIENT_PACKAGES_DIR=D:/bidvolt-portal-data/client_packages`
 > `PORTAL_LOGS_DIR=D:/bidvolt-portal-data/logs`
+
+#### 按入口选择限流参数
+
+`portal-nginx` 能直接获取真实访客 IP 时，沿用严格默认值即可。3090 或 64G 经 55 网关 frp 转发时，若所有访客共用一个来源 IP，下载和请求会共用限额。此时将 [限流配置片段](.env.example) 末尾六项去掉注释，填入 `deploy/docker/.env`，同名项只保留一份。无需调整网关或隧道。
+
+| 参数 | 严格默认值 | 共享出口建议值 |
+|---|---:|---:|
+| 普通请求速率 `PORTAL_RATE_GENERAL` | `20r/s` | `100r/s` |
+| 查址请求速率 `PORTAL_RATE_RESOLVE` | `10r/m` | `120r/m` |
+| 查址突发请求数 `PORTAL_RESOLVE_BURST` | 5 | 30 |
+| 写入与认证速率 `PORTAL_RATE_WRITE` | `5r/s` | `30r/s` |
+| 下载并发数 `PORTAL_DL_CONN_LIMIT` | 4 | 40 |
+| 后端每 IP 查址次数 `WORKBENCH_RESOLVE_RATE_LIMIT_IP` | 30 | 300 |
+| 后端查址窗口（秒）`WORKBENCH_RESOLVE_RATE_WINDOW_SEC` | 60 | 60 |
+| 后端每账号查址次数 `WORKBENCH_RESOLVE_RATE_LIMIT_USER` | 15 | 15 |
+
+两档均按 `username` 限制查址，后端各进程独立计数。下载并发数同时用于下载接口和内部出流路径，单连接带宽仍由 `PORTAL_DOWNLOAD_RATE_LIMIT` 控制。
+
+首次采用新版模板需构建包含该模板的 Nginx 镜像。后续切换档位时，修改 `.env` 后按部署流程重新创建 `portal-nginx` 和 `portal-backend` 容器。迁到能直接获取真实访客 IP 的云端时，删除六项覆盖值即可恢复严格档。
+
+离线校验时，确保可从命令行调用 Docker Compose 和 GNU `envsubst`，然后在仓库根目录运行 `python -m unittest discover -s deploy/docker/tests -v`。测试使用示例配置，不启动容器。
 
 ### 第 3 步：带入本机现有标讯库与历史附件（可选，首次迁移推荐）
 若要把当前已抓取好的标讯公告库（`backend\app.db`）和附件（`backend\downloads\`）直接带入容器，在首次启动前执行：
@@ -131,7 +153,7 @@ robocopy backend\downloads deploy\docker\volumes\downloads /E /NFL /NDL /NJH /NJ
 | 5. 安装包 Nginx 直出 | `curl -I http://127.0.0.1:18088/api/client/download/1.1.1` | `200`，响应头含 `X-Served-By: portal-nginx-x-accel`、`Accept-Ranges: bytes`；完整下载文件 SHA-256 应与外挂目录 `manifest.json` 的 `sha256` 一致 |
 | 6. 安全封口（旧高危接口） | `curl -i http://127.0.0.1:18088/api/unzip/tasks/1/raw` | 直接由 Nginx 拦截返回 **`410 Gone`**（`/api/unzip/upload`、`/api/bid-download/tasks/callback`、`/parse/upload` 同理） |
 | 7. 隐藏文件与内部路径 | `curl -I http://127.0.0.1:18088/.env` 与 `/_internal_client_packages/BidCopilot_Setup_1.1.1.exe` | 分别返回 `403` 与 `404` |
-| 8. 查址接口限流保护 | 连续快速发 16 次 `POST /api/workbench/resolve-by-account` | 超过阈值后返回 **`429 Too Many Requests`** |
+| 8. 查址接口限流保护 | 在隔离环境按所选档位对 `POST /api/workbench/resolve-by-account` 做突发请求测试。单独验证账号限制时使用单个后端进程和同一测试账号 | 超过 Nginx 速率及突发额度时返回 `429`。同一后端进程在 60 秒内收到第 16 次有效账号请求时返回 `429` 和 `Retry-After` |
 
 ---
 
