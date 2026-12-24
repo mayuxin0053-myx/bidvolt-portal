@@ -82,7 +82,7 @@ const DEVICE_SPECS = {
   },
 } as const;
 
-function DevicePreview({ id }: { id: keyof typeof DEVICE_SPECS }) {
+function DevicePreview({ id, flagshipBadge }: { id: keyof typeof DEVICE_SPECS; flagshipBadge?: string }) {
   const stage = useRef<HTMLDivElement>(null);
   const viewer = useRef<BVBox3DHandle | null>(null);
   const [face, setFace] = useState<'front' | 'back' | '3d'>('front');
@@ -108,8 +108,11 @@ function DevicePreview({ id }: { id: keyof typeof DEVICE_SPECS }) {
     <>
       <div className="bvp-pv2-device-head">
         <div>
-          <h3>工作站 {spec.name}</h3>
-          <span>{spec.team}</span>
+          <div className="bvp-pv2-device-title-row">
+            <h3>工作站 {spec.name}</h3>
+            {flagshipBadge && <span className="bvp-pv2-flagship-badge"><i aria-hidden="true">✦</i> {flagshipBadge}</span>}
+          </div>
+          {!flagshipBadge && <span>{spec.team}</span>}
         </div>
         <div className="bvp-pv2-face-switch" role="group" aria-label={spec.name + ' 视角'}>
           {(['front', 'back'] as const).map((view) => (
@@ -127,6 +130,24 @@ function DevicePreview({ id }: { id: keyof typeof DEVICE_SPECS }) {
       </div>
       <div className="bvp-pv2-stage" ref={stage} aria-label={spec.name + ' 3D 模型'} />
     </>
+  );
+}
+
+function CheckBadge() {
+  return (
+    <span className="bvp-pv2-check-icon" aria-hidden="true">
+      <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+        <path d="m3.5 8.3 2.9 2.9 6.1-6.4" />
+      </svg>
+    </span>
+  );
+}
+
+function UpRightArrow() {
+  return (
+    <svg className="bvp-pv2-upright-arrow" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4.5 11.5 11.5 4.5M5.5 4.5h6v6" />
+    </svg>
   );
 }
 
@@ -191,57 +212,33 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
         {architecture ? '官方 API 方案' : '官方 API 版'}
       </button>
       <button type="button" aria-pressed={plan === 'local'} onClick={() => setPlan('local')}>
-        {architecture ? '本地模型方案 · 纯内网' : '本地模型版'}
+        {architecture ? '本地模型方案 · 纯内网' : '本地模型版·纯内网'}
       </button>
     </div>
   );
 
-  const renderDeviceCard = (id: 'mini' | 'pro') => {
-    const spec = DEVICE_SPECS[id];
-    const stationSpec = window.BVStationSpecs?.[id];
-    const isLocal = id === 'pro' && local;
-    const storage = stationSpec?.storage?.replace(/内存|存储/g, '').replace(/\s+/g, ' ').trim() || spec.storage;
-    const specs = id === 'mini'
-      ? [
-        [storage, '内存 / 存储'],
-        [stationSpec?.capacity || spec.capacity, '同时写标'],
-        [stationSpec ? stationSpec.size.join('×') + ' cm' : spec.size, '迷你机身'],
-      ]
-      : isLocal
-        ? [['定制本地算力', '按并发与模型定制'], ['30~40 份+扩展', '高并发写标'], ['支持纯内网大模型', '可物理隔网运行']]
-        : [[storage, '内存 / 存储'], [stationSpec?.capacity || spec.capacity, '同时写标'], [stationSpec ? stationSpec.size.join('×') + ' cm' : spec.size, '立式静音机身']];
-    const note = id === 'mini'
-      ? '企业资料内网私有存储 · 调用弈举统一多模型 API 即开即用'
-      : isLocal
-        ? '企业资料与模型推理全程不出内网 · 联系专属顾问确认定制硬件配置'
-        : '多旗舰大模型随调随换 · 追求即开即用与前沿大模型编标效果';
-
-    return (
-      <article className={'bvp-pv2-pod' + (id === 'pro' ? ' is-featured' : '')} data-device={id}>
-        <DevicePreview id={id} />
-        <div className="bvp-pv2-pod-mode">
-          {id === 'mini' ? <span>模型方案：官方 API 版 · 免算力运维</span> : renderPlanSwitch()}
-        </div>
-        <div className="bvp-pv2-specs">
-          {specs.map(([value, label]) => (
-            <div key={label}>
-              <strong>{value}</strong>
-              <span>{label}</span>
-            </div>
-          ))}
-        </div>
-        <p className="bvp-pv2-pod-note">{note}</p>
-        <button
-          type="button"
-          className="bvp-pv2-buy"
-          data-buy={id}
-          onClick={() => onOpenBuy(id, id === 'pro' ? plan : undefined)}
-        >
-          {id === 'mini' ? '选购 Mini 版' : local ? '选购 Pro 版（本地模型）' : '选购 Pro 版（官方 API）'}
-        </button>
-      </article>
-    );
-  };
+  const miniStationSpec = window.BVStationSpecs?.mini;
+  const proStationSpec = window.BVStationSpecs?.pro;
+  const miniStorage = miniStationSpec?.storage?.replace(/存储$/, '内网私有存储') || '32GB 内存 / 6TB 内网私有存储';
+  const proStorage = proStationSpec?.storage?.replace(/存储$/, '海量存储') || '64GB 内存 / 30TB 海量存储';
+  const miniSize = miniStationSpec ? `${miniStationSpec.size.join('×')} cm` : '12×12×4 cm';
+  const proSize = proStationSpec ? `${proStationSpec.size.join('×')} cm` : '18×18×10 cm';
+  const miniChecklist = [
+    miniStorage,
+    '支持 10~15 份标书并发智能编审',
+    `${miniSize} 迷你静音机身，即插即用`,
+    '预装智能写标与★废标红线核验',
+    '统一多旗舰大模型 API 即开即用',
+  ];
+  const proChecklist = [
+    local ? '定制本地推理算力 / 30TB+ 海量存储' : proStorage + '（支持定制算力）',
+    '支持 30~40 份+ 标书高并发智能编审',
+    `${proSize} 立式静音工作站`,
+    '包含 Mini 全部编审与★废标核验能力',
+    local ? '已选纯内网本地私有大模型部署（免外网 API）' : '可选纯内网本地私有大模型部署',
+    '支持物理隔网，底价与推理不出内网',
+    '专属技术顾问一对一上架配网支持',
+  ];
 
   return (
     <div className="bvp-pv2-root" data-theme={theme}>
@@ -365,8 +362,46 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
               <p>全系预装企业私有资料库与★废标红线核验，按团队并发写标规模灵活选型</p>
             </div>
           </header>
-          <div className="bvp-pv2-device-grid">{renderDeviceCard('mini')}{renderDeviceCard('pro')}</div>
-          <p className="bvp-pv2-shared-foot">全系预装：标书智能撰写 · ★废标红线审核 · 企业私有资料库　｜　企业内网私有部署 · 联系专属顾问获取报价</p>
+          <div className="bvp-pv2-act03-stage">
+            <div className="bvp-pv2-device-grid">
+              <article className="bvp-pv2-pod bvp-pv2-pod--mini" data-device="mini">
+                <div className="bvp-pv2-mini-upper">
+                  <DevicePreview id="mini" />
+                  <div className="bvp-pv2-capacity-hero">
+                    <div className="bvp-pv2-capacity-num"><strong>10~15</strong><span>份并发</span></div>
+                    <p>官方 API 版 · 免算力运维</p>
+                  </div>
+                  <button type="button" className="bvp-pv2-buy bvp-pv2-buy--mini" data-buy="mini" onClick={() => onOpenBuy('mini')}>
+                    <span>选购 Mini 版</span><UpRightArrow />
+                  </button>
+                </div>
+                <div className="bvp-pv2-checklist-zone">
+                  <ul className="bvp-pv2-checklist" aria-label="工作站 Mini 核心配置清单">
+                    {miniChecklist.map((text) => <li key={text}><CheckBadge /><span>{text}</span></li>)}
+                  </ul>
+                </div>
+              </article>
+
+              <article className="bvp-pv2-pod bvp-pv2-pod--pro is-featured" data-device="pro">
+                <div className="bvp-pv2-pro-canopy">
+                  <DevicePreview id="pro" flagshipBadge="主推旗舰" />
+                  <div className="bvp-pv2-pro-meta-row">
+                    <div className="bvp-pv2-capacity-num"><strong>{local ? '30~40+' : '30~40'}</strong><span>份并发</span></div>
+                    {renderPlanSwitch()}
+                  </div>
+                  <button type="button" className="bvp-pv2-buy bvp-pv2-buy--pro" data-buy="pro" onClick={() => onOpenBuy('pro', plan)}>
+                    <span className="bvp-pv2-pro-buy-pill">选购 Pro 旗舰版{local ? ' · 本地模型' : ''}</span>
+                    <span className="bvp-pv2-pro-buy-disc" aria-hidden="true"><UpRightArrow /></span>
+                  </button>
+                </div>
+                <div className="bvp-pv2-checklist-zone">
+                  <ul className="bvp-pv2-checklist" aria-label="工作站 Pro 核心配置清单">
+                    {proChecklist.map((text) => <li key={text}><CheckBadge /><span>{text}</span></li>)}
+                  </ul>
+                </div>
+              </article>
+            </div>
+          </div>
         </div>
       </section>
 

@@ -851,6 +851,7 @@
     padding-inline: 9px;
   }
 }
+
 @media (prefers-reduced-motion: reduce) {
   #copilot-app .bvp-pv2-root *,
   #copilot-app .bvp-pv2-root *::before,
@@ -1174,4 +1175,357 @@
   #copilot-app .bvp-pv2-domain-flow { grid-template-columns: 1fr; }
   #copilot-app .bvp-pv2-domain-flow .bvp-pv2-flow-arrow { justify-self: center; transform: rotate(90deg); }
   #copilot-app .bvp-pv2-arch-zones > .bvp-pv2-barrier { min-height: 138px; }
+}
+
+/* HJ-010 support alignment and 03 workstation purchase cards */
+#copilot-app .bvp-pv2-act--03 > .bvp-pv2-container > .bvp-pv2-chapter-bar,
+#copilot-app .bvp-pv2-act--03 .bvp-pv2-device-headline,
+#copilot-app .bvp-pv2-act03-stage {
+  width: min(1060px, 100%);
+  margin-left: auto;
+  margin-right: auto;
+}
+#copilot-app .bvp-pv2-act--03 .bvp-pv2-device-headline {
+  align-items: flex-start;
+}
+#copilot-app .bvp-pv2-act--03 .bvp-pv2-device-headline h2 {
+  margin: 0 0 8px;
+  font-size: clamp(28px, 2.7vw, 38px);
+  font-weight: 750;
+}
+#copilot-app .bvp-pv2-act--03 .bvp-pv2-device-headline p {
+  margin: 0;
+  font-size: 14.5px;
+}
+#copilot-app .bvp-pv2-act03-stage {
+  margin-top: clamp(30px, 3.5vw, 42px);
+}
+#copilot-app .bvp-pv2-device-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+  align-items: end;
+  margin-top: 0;
+}
+#copilot-app .bvp-pv2-pod--mini,
+#copilot-app .bvp-pv2-pod--pro.is-featured {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+#copilot-app .bvp-pv2-pod--mini {
+  border-radius: 24px;
+  padding: 26px 28px 26px;
+}
+#copilot-app .bvp-pv2-pod--pro.is-featured {
+  border-radius: 24px;
+  padding: 0;
+  overflow: hidden;
+}
+#copilot-app .bvp-pv2-device-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+#copilot-app .bvp-pv2-device-head h3 {
+  font-size: 20px;
+  line-height: 1.25;
+}
+#copilot-app .bvp-pv2-device-head > div > span:not(.bvp-pv2-flagship-badge) {
+  margin-top: 4px;
+}
+#copilot-app .bvp-pv2-flagship-badge {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 4px;
+  margin: 0 !important;
+  min-height: 22px;
+  padding: 0 9px;
+  border: 1px solid rgba(218, 255, 248, .38);
+  border-radius: 999px;
+  background: rgba(207, 255, 244, .20);
+  color: #f4fffd;
+  font-size: 11px !important;
+  font-weight: 700;
+}
+#copilot-app .bvp-pv2-flagship-badge i {
+  font-style: normal;
+  color: #d7fff5;
+}
+#copilot-app .bvp-pv2-pod--mini .bvp-pv2-face-switch {
+  background: #f0f6f4;
+  border-color: #dae7e4;
+}
+#copilot-app .bvp-pv2-pod--mini .bvp-pv2-face-switch button[aria-pressed="true"] {
+  background: #ffffff;
+  color: #0f2522;
+  box-shadow: 0 1px 4px rgba(10, 44, 39, .08);
+}
+#copilot-app .bvp-pv2-pod--mini .bvp-pv2-stage {
+  height: 198px;
+  margin: 16px 0 20px;
+  border-radius: 16px;
+  background: radial-gradient(ellipse 56% 36% at 50% 70%, rgba(63, 206, 180, .28), transparent 72%), linear-gradient(180deg, #0a2420 0%, #051311 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+#copilot-app .bvp-pv2-capacity-num {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+#copilot-app .bvp-pv2-capacity-num strong {
+  color: var(--pv2-ink);
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -.035em;
+}
+#copilot-app .bvp-pv2-capacity-num span {
+  color: var(--pv2-ink);
+  font-size: 18px;
+  font-weight: 700;
+}
+#copilot-app .bvp-pv2-capacity-hero p {
+  margin: 6px 0 0;
+  color: var(--pv2-ink-muted);
+  font-size: 13px;
+}
+#copilot-app .bvp-pv2-buy--mini {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 46px;
+  margin-top: 18px;
+  padding: 0 18px 0 22px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #0d3d36 0%, #072722 100%);
+  color: #f4fffd;
+  font-size: 14.5px;
+  font-weight: 650;
+}
+#copilot-app .bvp-pv2-buy--mini:hover {
+  background: linear-gradient(180deg, #14564c 0%, #0a332b 100%);
+}
+#copilot-app .bvp-pv2-checklist-zone {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--pv2-border);
+}
+#copilot-app .bvp-pv2-checklist {
+  display: grid;
+  gap: 11px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#copilot-app .bvp-pv2-checklist li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--pv2-ink);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+#copilot-app .bvp-pv2-checklist li > span:last-child {
+  min-width: 0;
+}
+#copilot-app .bvp-pv2-check-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #23a483;
+  color: #ffffff;
+}
+#copilot-app .bvp-pv2-pod--pro .bvp-pv2-checklist-zone {
+  margin-top: 0;
+  padding: 22px 28px 26px;
+  border-top: 1px solid rgba(103, 232, 209, .18);
+  background: rgba(6, 20, 18, .96);
+}
+#copilot-app .bvp-pv2-pro-canopy {
+  position: relative;
+  padding: 26px 28px 24px;
+  color: #f5fffe;
+  background: radial-gradient(circle 310px at 88% 6%, rgba(146, 250, 228, .54), rgba(46, 198, 172, .22) 50%, transparent 78%), radial-gradient(ellipse 64% 38% at 50% 56%, rgba(74, 222, 196, .24), transparent 74%), linear-gradient(160deg, #0a2b27 0%, #0e4b43 46%, #13695d 84%, #0b3c35 100%);
+}
+#copilot-app .bvp-pv2-pro-canopy .bvp-pv2-device-head h3,
+#copilot-app .bvp-pv2-pro-canopy .bvp-pv2-device-head > div > span:not(.bvp-pv2-flagship-badge),
+#copilot-app .bvp-pv2-pro-canopy .bvp-pv2-capacity-num strong,
+#copilot-app .bvp-pv2-pro-canopy .bvp-pv2-capacity-num span {
+  color: #f5fffe;
+}
+#copilot-app .bvp-pv2-pro-canopy .bvp-pv2-face-switch {
+  background: rgba(4, 22, 19, .28);
+  border-color: rgba(255, 255, 255, .20);
+}
+#copilot-app .bvp-pv2-pro-canopy .bvp-pv2-face-switch button[aria-pressed="true"] {
+  background: rgba(255, 255, 255, .22);
+  color: #ffffff;
+}
+#copilot-app .bvp-pv2-pro-canopy .bvp-pv2-stage {
+  height: 224px;
+  margin: 10px -8px 10px;
+  border: 0;
+  background: radial-gradient(ellipse 52% 24% at 50% 76%, rgba(124, 255, 230, .26), transparent 72%);
+  box-shadow: none;
+}
+#copilot-app .bvp-pv2-pro-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+#copilot-app .bvp-pv2-pro-meta-row .bvp-pv2-switch {
+  background: rgba(4, 22, 19, .34);
+  border-color: rgba(255, 255, 255, .20);
+}
+#copilot-app .bvp-pv2-pro-meta-row .bvp-pv2-switch button {
+  color: rgba(245, 255, 253, .72);
+}
+#copilot-app .bvp-pv2-pro-meta-row .bvp-pv2-switch button[aria-pressed="true"] {
+  background: rgba(231, 255, 249, .9);
+  color: #0a4037;
+}
+#copilot-app .bvp-pv2-buy--pro {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  margin-top: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+#copilot-app .bvp-pv2-pro-buy-pill {
+  display: inline-flex;
+  align-items: center;
+  flex: 1;
+  height: 46px;
+  padding: 0 22px;
+  border: 1px solid rgba(214, 255, 246, .38);
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, .14));
+  color: #f7fffe;
+  font-size: 14.5px;
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+#copilot-app .bvp-pv2-pro-buy-disc {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border: 1px solid rgba(214, 255, 246, .38);
+  border-radius: 50%;
+  background: linear-gradient(90deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, .14));
+  color: #f7fffe;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: transform .2s ease, background .2s ease, border-color .2s ease;
+}
+#copilot-app .bvp-pv2-buy--pro:hover .bvp-pv2-pro-buy-pill,
+#copilot-app .bvp-pv2-buy--pro:hover .bvp-pv2-pro-buy-disc {
+  background: rgba(255, 255, 255, .30);
+  border-color: rgba(230, 255, 250, .65);
+}
+#copilot-app .bvp-pv2-buy--pro:hover .bvp-pv2-pro-buy-disc svg {
+  transform: translate(1.5px, -1.5px);
+}
+#copilot-app .bvp-pv2-pod--pro .bvp-pv2-check-icon {
+  background: #5eead4;
+  color: #042621;
+  box-shadow: 0 0 10px rgba(94, 234, 212, .24);
+}
+#copilot-app .bvp-pv2-pod--pro .bvp-pv2-checklist li {
+  color: #e7faf6;
+}
+#copilot-app .bvp-pv2-root[data-theme="light"] .bvp-pv2-pod--mini {
+  border-color: #dbe9e5;
+  background: #ffffff;
+  box-shadow: 0 20px 50px rgba(10, 44, 39, .06), 0 3px 10px rgba(10, 44, 39, .03);
+}
+#copilot-app .bvp-pv2-root[data-theme="light"] .bvp-pv2-pod--mini .bvp-pv2-checklist-zone {
+  border-top-color: #e7f0ee;
+}
+#copilot-app .bvp-pv2-root[data-theme="light"] .bvp-pv2-pod--pro.is-featured {
+  border-color: rgba(15, 118, 110, .22);
+  box-shadow: 0 28px 68px rgba(10, 62, 54, .16), 0 6px 20px rgba(10, 62, 54, .08);
+}
+#copilot-app .bvp-pv2-root:not([data-theme="light"]) .bvp-pv2-pod--mini {
+  border-color: rgba(103, 232, 209, .15);
+  background: linear-gradient(180deg, rgba(10, 26, 24, .88) 0%, rgba(5, 14, 13, .95) 100%);
+  box-shadow: 0 24px 58px rgba(0, 0, 0, .46);
+}
+#copilot-app .bvp-pv2-root:not([data-theme="light"]) .bvp-pv2-pod--mini .bvp-pv2-stage {
+  border: 0;
+  background: radial-gradient(ellipse 54% 32% at 50% 72%, rgba(76, 224, 198, .22), transparent 74%);
+  box-shadow: none;
+}
+#copilot-app .bvp-pv2-root:not([data-theme="light"]) .bvp-pv2-buy--mini {
+  border: 1px solid rgba(103, 232, 209, .26);
+  background: rgba(14, 42, 38, .46);
+  color: #ebfffc;
+}
+#copilot-app .bvp-pv2-root:not([data-theme="light"]) .bvp-pv2-buy--mini:hover {
+  border-color: rgba(103, 232, 209, .65);
+}
+#copilot-app .bvp-pv2-root:not([data-theme="light"]) .bvp-pv2-pod--pro.is-featured {
+  border-color: rgba(103, 232, 209, .62);
+  box-shadow: 0 0 44px rgba(103, 232, 209, .16), 0 28px 70px rgba(0, 0, 0, .58);
+}
+#copilot-app .bvp-pv2-root:not([data-theme="light"]) .bvp-pv2-pro-buy-pill,
+#copilot-app .bvp-pv2-root:not([data-theme="light"]) .bvp-pv2-pro-buy-disc {
+  border-color: rgba(220, 255, 248, .72);
+  background: linear-gradient(90deg, rgba(176, 246, 232, .84), rgba(114, 230, 208, .68));
+  color: #042420;
+  box-shadow: 0 8px 24px rgba(103, 232, 209, .22), inset 0 1px 0 rgba(255, 255, 255, .55);
+}
+@media (max-width: 900px) {
+  #copilot-app .bvp-pv2-device-grid {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+    gap: 22px;
+  }
+}
+@media (max-width: 700px) {
+  #copilot-app .bvp-pv2-act--03 > .bvp-pv2-container > .bvp-pv2-chapter-bar,
+  #copilot-app .bvp-pv2-act--03 .bvp-pv2-device-headline,
+  #copilot-app .bvp-pv2-act03-stage {
+    width: 100%;
+  }
+  #copilot-app .bvp-pv2-pod--mini,
+  #copilot-app .bvp-pv2-pro-canopy {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+  #copilot-app .bvp-pv2-pod--mini {
+    padding-top: 20px;
+    padding-bottom: 22px;
+  }
+  #copilot-app .bvp-pv2-pod--mini .bvp-pv2-stage {
+    height: 198px;
+  }
+  #copilot-app .bvp-pv2-pro-canopy {
+    padding-top: 20px;
+    padding-bottom: 20px;
+  }
+  #copilot-app .bvp-pv2-pro-canopy .bvp-pv2-stage {
+    height: 210px;
+    margin-left: -5px;
+    margin-right: -5px;
+  }
+  #copilot-app .bvp-pv2-pod--pro .bvp-pv2-checklist-zone {
+    padding: 20px 18px 22px;
+  }
 }
