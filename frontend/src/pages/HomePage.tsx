@@ -7,6 +7,7 @@ import { fetchPortalNotices, fetchPortalStats } from '../api/portal';
 import type { NoticeSummary, PortalRoute } from '../types/api';
 
 interface HomePageProps {
+  theme: 'light' | 'dark';
   onNavigate: (route: PortalRoute, params?: { q?: string; noticeId?: number }) => void;
   onOpenBuy: (model: 'both' | 'mini' | 'pro') => void;
   onOpenVideo: () => void;
@@ -15,6 +16,7 @@ interface HomePageProps {
 }
 
 export const HomePage: React.FC<HomePageProps> = ({
+  theme,
   onNavigate,
   onOpenBuy,
   onOpenVideo,
@@ -142,11 +144,11 @@ export const HomePage: React.FC<HomePageProps> = ({
   };
 
   return (
-    <div className={`bvp-hv2-root${isSingleFocus ? ' is-single-focus' : ''}`}>
+    <div className={`bvp-hv2-root${isSingleFocus ? ' is-single-focus' : ''}`} data-theme={theme}>
       <section className="bvp-hv2-viewport" aria-label="弈举智能投标核心舞台">
         <div className="bvp-hv2-headline">
           <h1 className="bvp-hv2-aurora-title">
-            免费查标讯<span className="bvp-hv2-comma">，</span>内网写标书
+            智能写标书<span className="bvp-hv2-comma">，</span>智能审标书
           </h1>
           <p className="bvp-hv2-subtitle">
             公网标讯自动拆包<span className="bvp-hv2-dot" aria-hidden="true">·</span>企业内网软硬一体智能编审
@@ -207,7 +209,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       </section>
 
-      <PortalDarkFooter onNavigate={onNavigate} />
+      <PortalDarkFooter onNavigate={onNavigate} theme={theme} />
     </div>
   );
 };

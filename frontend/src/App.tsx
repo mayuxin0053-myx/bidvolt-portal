@@ -153,8 +153,8 @@ export const App: React.FC = () => {
       // Storage may be disabled. Keep the selection for this session.
     }
   };
-  const isNoticesModule = route === 'product' || route === 'notices' || route === 'notice_detail' || route === 'download_extract' || route === 'support' || route === 'workbench';
-  const darkHeader = route === 'home' || (isNoticesModule && noticesTheme === 'dark');
+  const isNoticesModule = route === 'home' || route === 'product' || route === 'notices' || route === 'notice_detail' || route === 'download_extract' || route === 'support' || route === 'workbench';
+  const darkHeader = isNoticesModule && noticesTheme === 'dark';
 
   const [config, setConfig] = useState<PortalConfig | null>(null);
 
@@ -1018,6 +1018,7 @@ export const App: React.FC = () => {
         <div className="container" id="copilot-main-container">
           {route === 'home' && (
             <HomePage
+              theme={noticesTheme}
               onNavigate={navigate}
               onOpenBuy={handleOpenBuy}
               onOpenVideo={handleOpenVideo}

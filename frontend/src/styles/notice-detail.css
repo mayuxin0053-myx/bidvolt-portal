@@ -500,10 +500,21 @@
   .bvp-nd-body { transition: grid-template-columns .22s ease, gap .22s ease; }
   .bvp-nd-page :is(button, a, .bvp-nd-card) { transition: color .16s, background-color .16s, border-color .16s; }
 }
-@media (min-width: 960px) and (max-height: 715px) {
-  .bvp-nd-promo-stage { height: 138px; }
-  .bvp-nd-chapters button { height: 34px; }
-  .bvp-nd-aside { top: min(70px, 100vh - 506px); }
+@media (min-width: 960px) and (max-height: 780px) {
+  .bvp-nd-aside { top: 76px; gap: 10px; }
+  .bvp-nd-aside .bvp-nd-toc { padding: 10px 11px 9px; }
+  .bvp-nd-toc .bvp-nd-toc-head { padding-bottom: 8px; }
+  .bvp-nd-chapters { padding-top: 6px; gap: 2px; }
+  .bvp-nd-chapters button { height: 35px; font-size: 13.5px; }
+  .bvp-nd-promo-card { padding: 12px 15px 14px; }
+  .bvp-nd-promo-stage { height: clamp(108px, 16svh, 138px); }
+  .bvp-nd-page .bvp-nd-promo-copy h2 { font-size: 17px; }
+  .bvp-nd-page .bvp-nd-promo-perks { margin-top: 8px; padding: 7px 10px; gap: 4px; font-size: 12px; }
+  .bvp-nd-promo-card .bvp-nd-promo-buy { margin-top: 10px; height: 38px; font-size: 14px; }
+}
+@media (min-width: 960px) and (max-height: 670px) {
+  .bvp-nd-page .bvp-nd-promo-perks { display: none; }
+  .bvp-nd-promo-stage { height: 102px; }
 }
 @media (min-width: 960px) and (max-width: 1179px) {
   .bvp-nd-body { grid-template-columns: 228px minmax(0, 1fr); gap: 14px; }

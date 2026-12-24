@@ -66,19 +66,20 @@
   font-weight: 650;
   letter-spacing: .08em;
 }
-#copilot-app .bvp-pv2-hero h1 {
-  max-width: 820px;
-  margin: 8px 0 9px;
+#copilot-app .bvp-pv2-hero h1,
+#copilot-app .bvp-pv2-hero-head h1 {
+  max-width: 860px;
+  margin: 0 0 6px;
   color: var(--pv2-ink);
-  font-size: clamp(30px, 3.2vw, 46px);
-  line-height: 1.22;
-  letter-spacing: 0;
-  font-weight: 750;
+  font-size: clamp(24px, min(2.6vw, 4svh), 38px);
+  line-height: 1.24;
+  letter-spacing: -.01em;
+  font-weight: 760;
 }
 #copilot-app .bvp-pv2-subtitle {
   margin: 0;
   color: var(--pv2-ink-sub);
-  font-size: clamp(15px, 1.15vw, 17.5px);
+  font-size: clamp(14px, min(1.12vw, 1.85svh), 17px);
 }
 #copilot-app .bvp-pv2-hero-cta {
   display: flex;
@@ -93,10 +94,10 @@
 #copilot-app .bvp-pv2-cta-primary,
 #copilot-app .bvp-pv2-cta-secondary,
 #copilot-app .bvp-pv2-buy {
-  min-height: 44px;
+  min-height: clamp(38px, 4.8svh, 44px);
   border-radius: 999px;
-  padding: 0 24px;
-  font-size: 15px;
+  padding: 0 clamp(18px, 1.6vw, 24px);
+  font-size: clamp(14px, 1.05vw, 15px);
   font-weight: 700;
   transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease, background .2s ease;
 }
@@ -129,16 +130,16 @@
   justify-content: center;
   flex-wrap: wrap;
   gap: 10px;
-  margin-top: clamp(28px, 3.3vw, 40px);
+  margin-top: clamp(10px, 1.7svh, 20px);
 }
 #copilot-app .bvp-pv2-tabs button {
-  min-height: 42px;
+  min-height: clamp(36px, 4.4svh, 42px);
   border: 1px solid rgba(103, 232, 209, .17);
   border-radius: 999px;
-  padding: 0 22px;
+  padding: 0 clamp(16px, 1.5vw, 22px);
   background: rgba(9, 25, 23, .7);
   color: var(--pv2-ink-sub);
-  font-size: 15px;
+  font-size: clamp(13.5px, 1.02vw, 15px);
   font-weight: 650;
   transition: .2s ease;
 }
@@ -151,17 +152,18 @@
 }
 #copilot-app .bvp-pv2-step-desc {
   max-width: 820px;
-  min-height: 26px;
-  margin: 14px auto 20px;
+  min-height: 24px;
+  margin: clamp(8px, 1.1svh, 13px) auto clamp(9px, 1.3svh, 15px);
   color: var(--pv2-ink-sub);
-  font-size: 15.5px;
-  line-height: 1.7;
+  font-size: clamp(14px, 1.05vw, 15.5px);
+  line-height: 1.55;
   text-align: center;
 }
 #copilot-app .bvp-pv2-showcase {
   position: relative;
   isolation: isolate;
-  width: min(100%, 1040px);
+  container-type: inline-size;
+  width: min(100%, 1080px, max(480px, calc((100svh - 420px) * 1.778)));
   margin: 0 auto;
 }
 #copilot-app .bvp-pv2-showcase::before {
@@ -198,10 +200,10 @@
 }
 #copilot-app .bvp-pv2-browser-bar {
   display: grid;
-  grid-template-columns: 1fr minmax(260px, 470px) 1fr;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 460px) minmax(max-content, 1fr);
   align-items: center;
   gap: 12px;
-  height: 46px;
+  height: clamp(38px, 4.6svh, 45px);
   padding: 0 10px 0 13px;
 }
 #copilot-app .bvp-pv2-browser-left {
@@ -297,6 +299,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  flex: none;
   height: 30px;
   padding: 0 11px;
   border-radius: 7px;
@@ -305,7 +308,18 @@
   color: rgba(230, 248, 244, .88);
   font-size: 13px;
   font-weight: 500;
+  white-space: nowrap;
   transition: background .16s ease, border-color .16s ease, color .16s ease;
+}
+@container (max-width: 680px) {
+  #copilot-app .bvp-pv2-browser-bar {
+    gap: 8px;
+    padding: 0 8px 0 11px;
+  }
+  #copilot-app .bvp-pv2-browser-nav,
+  #copilot-app .bvp-pv2-addr-badge {
+    display: none;
+  }
 }
 #copilot-app .bvp-pv2-zoom-btn:hover {
   background: rgba(103, 232, 209, .16);
@@ -343,7 +357,7 @@
   transform: scale(1);
 }
 #copilot-app .bvp-pv2-showcase figcaption {
-  margin-top: 13px;
+  margin-top: clamp(7px, 1.05svh, 12px);
   color: var(--pv2-ink-muted);
   font-size: 13.5px;
   text-align: center;
@@ -756,7 +770,7 @@
     grid-template-columns: 1fr;
   }
 }
-@media (max-width: 900px) {
+@media (max-width: 980px) {
   #copilot-app .bvp-pv2-root {
     margin-top: -99px;
     padding-top: 99px;
@@ -962,23 +976,24 @@
   transition: background .36s ease, background-color .36s ease, border-color .36s ease, box-shadow .36s ease, color .28s ease;
 }
 #copilot-app .bvp-pv2-container {
-  width: min(1260px, calc(100% - clamp(24px, 4.5vw, 72px)));
+  width: min(1420px, calc(100% - clamp(24px, 4.5vw, 72px)));
   margin: 0 auto;
-  padding: clamp(42px, 5vw, 72px) 0 clamp(68px, 7vw, 108px);
+  padding: clamp(22px, 3.4svh, 48px) 0 clamp(28px, 4.8svh, 68px);
 }
 #copilot-app .bvp-pv2-act--01 .bvp-pv2-container {
-  padding-top: clamp(34px, 3.8vw, 52px);
+  padding-top: clamp(12px, 1.8svh, 22px);
+  padding-bottom: clamp(18px, 3.2svh, 42px);
 }
 #copilot-app .bvp-pv2-act--02 .bvp-pv2-container,
 #copilot-app .bvp-pv2-act--03 .bvp-pv2-container {
-  padding-top: clamp(36px, 4.2vw, 58px);
+  padding-top: clamp(20px, 3.2svh, 44px);
 }
 #copilot-app .bvp-pv2-chapter-bar {
   display: flex;
   align-items: center;
   gap: 14px;
   min-height: 30px;
-  margin-bottom: clamp(28px, 3.4vw, 48px);
+  margin-bottom: clamp(10px, 1.6svh, 20px);
 }
 #copilot-app .bvp-pv2-chapter-tag {
   display: inline-flex;
@@ -1204,20 +1219,20 @@
   align-items: flex-start;
 }
 #copilot-app .bvp-pv2-act--03 .bvp-pv2-device-headline h2 {
-  margin: 0 0 8px;
-  font-size: clamp(28px, 2.7vw, 38px);
+  margin: 0 0 6px;
+  font-size: clamp(24px, min(2.5vw, 3.8svh), 36px);
   font-weight: 750;
 }
 #copilot-app .bvp-pv2-act--03 .bvp-pv2-device-headline p {
   margin: 0;
-  font-size: 15.5px;
+  font-size: clamp(14px, 1.05vw, 15.5px);
 }
 #copilot-app .bvp-pv2-act03-stage {
-  margin-top: clamp(30px, 3.5vw, 42px);
+  margin-top: clamp(14px, 2.2svh, 28px);
 }
 #copilot-app .bvp-pv2-device-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 28px;
+  gap: clamp(18px, 2.2vw, 28px);
   align-items: end;
   margin-top: 0;
 }
@@ -1229,7 +1244,7 @@
 }
 #copilot-app .bvp-pv2-pod--mini {
   border-radius: 24px;
-  padding: 26px 28px 26px;
+  padding: clamp(18px, 2.4svh, 26px) clamp(20px, 2.2vw, 28px);
 }
 #copilot-app .bvp-pv2-pod--pro.is-featured {
   border-radius: 24px;
@@ -1278,8 +1293,8 @@
   box-shadow: 0 1px 4px rgba(10, 44, 39, .08);
 }
 #copilot-app .bvp-pv2-pod--mini .bvp-pv2-stage {
-  height: 198px;
-  margin: 16px 0 20px;
+  height: clamp(148px, 19.5svh, 198px);
+  margin: clamp(10px, 1.5svh, 16px) 0 clamp(12px, 1.8svh, 20px);
   border-radius: 16px;
   background: radial-gradient(ellipse 56% 36% at 50% 70%, rgba(63, 206, 180, .28), transparent 72%), linear-gradient(180deg, #0a2420 0%, #051311 100%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
@@ -1311,8 +1326,8 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  height: 48px;
-  margin-top: 18px;
+  height: clamp(42px, 5svh, 48px);
+  margin-top: clamp(12px, 1.8svh, 18px);
   padding: 0 18px 0 22px;
   border: 0;
   border-radius: 999px;
@@ -1325,13 +1340,13 @@
   background: linear-gradient(180deg, #14564c 0%, #0a332b 100%);
 }
 #copilot-app .bvp-pv2-checklist-zone {
-  margin-top: 22px;
-  padding-top: 18px;
+  margin-top: clamp(14px, 2svh, 22px);
+  padding-top: clamp(13px, 1.8svh, 18px);
   border-top: 1px solid var(--pv2-border);
 }
 #copilot-app .bvp-pv2-checklist {
   display: grid;
-  gap: 11px;
+  gap: clamp(7px, 1.05svh, 11px);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1360,13 +1375,13 @@
 }
 #copilot-app .bvp-pv2-pod--pro .bvp-pv2-checklist-zone {
   margin-top: 0;
-  padding: 22px 28px 26px;
+  padding: clamp(15px, 2.1svh, 22px) clamp(20px, 2.2vw, 28px) clamp(16px, 2.3svh, 26px);
   border-top: 1px solid rgba(103, 232, 209, .18);
   background: rgba(6, 20, 18, .96);
 }
 #copilot-app .bvp-pv2-pro-canopy {
   position: relative;
-  padding: 26px 28px 24px;
+  padding: clamp(18px, 2.4svh, 26px) clamp(20px, 2.2vw, 28px) clamp(16px, 2.2svh, 24px);
   color: #f5fffe;
   background: radial-gradient(circle 310px at 88% 6%, rgba(146, 250, 228, .54), rgba(46, 198, 172, .22) 50%, transparent 78%), radial-gradient(ellipse 64% 38% at 50% 56%, rgba(74, 222, 196, .24), transparent 74%), linear-gradient(160deg, #0a2b27 0%, #0e4b43 46%, #13695d 84%, #0b3c35 100%);
 }
@@ -1385,8 +1400,8 @@
   color: #ffffff;
 }
 #copilot-app .bvp-pv2-pro-canopy .bvp-pv2-stage {
-  height: 224px;
-  margin: 10px -8px 10px;
+  height: clamp(160px, 21.5svh, 224px);
+  margin: clamp(4px, 0.9svh, 10px) -8px;
   border: 0;
   background: radial-gradient(ellipse 52% 24% at 50% 76%, rgba(124, 255, 230, .26), transparent 72%);
   box-shadow: none;
@@ -1414,7 +1429,7 @@
   align-items: center;
   gap: 9px;
   width: 100%;
-  margin-top: 18px;
+  margin-top: clamp(12px, 1.8svh, 18px);
   padding: 0;
   border: 0;
   background: transparent;
@@ -1423,7 +1438,7 @@
   display: inline-flex;
   align-items: center;
   flex: 1;
-  height: 48px;
+  height: clamp(42px, 5svh, 48px);
   padding: 0 22px;
   border: 1px solid rgba(214, 255, 246, .38);
   border-radius: 999px;
@@ -1439,8 +1454,8 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 48px;
-  height: 48px;
+  width: clamp(42px, 5svh, 48px);
+  height: clamp(42px, 5svh, 48px);
   border: 1px solid rgba(214, 255, 246, .38);
   border-radius: 50%;
   background: linear-gradient(90deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, .14));
@@ -1507,7 +1522,19 @@
   color: #042420;
   box-shadow: 0 8px 24px rgba(103, 232, 209, .22), inset 0 1px 0 rgba(255, 255, 255, .55);
 }
+@media (max-width: 980px) {
+  #copilot-app .bvp-pv2-root {
+    margin-top: -99px;
+    padding-top: 99px;
+  }
+  #copilot-app .bvp-pv2-act {
+    scroll-margin-top: 106px;
+  }
+}
 @media (max-width: 900px) {
+  #copilot-app .bvp-pv2-showcase {
+    width: 100%;
+  }
   #copilot-app .bvp-pv2-device-grid {
     grid-template-columns: 1fr;
     align-items: stretch;
@@ -1546,23 +1573,23 @@
   }
 }
 
-/* HJ-011 security architecture board (precision visual polish) */
+/* HJ-011 security architecture board (precision visual polish & 1420px navbar alignment) */
 #copilot-app .bvp-pv2-container {
-  width: min(1180px, calc(100% - clamp(24px, 4.5vw, 72px)));
+  width: min(1420px, calc(100% - clamp(24px, 4.5vw, 72px)));
 }
 #copilot-app .bvp-pv2-act--03 > .bvp-pv2-container > .bvp-pv2-chapter-bar,
-#copilot-app .bvp-pv2-act--03 .bvp-pv2-device-headline,
-#copilot-app .bvp-pv2-act03-stage {
+#copilot-app .bvp-pv2-act--03 .bvp-pv2-device-headline {
   width: 100%;
 }
 #copilot-app .bvp-pv2-act03-stage {
-  max-width: 1120px;
+  width: 100%;
+  max-width: 1220px;
   margin-left: auto;
   margin-right: auto;
 }
 
 #copilot-app .bvp-pv2-act--02 .bvp-pv2-chapter-bar {
-  margin-bottom: clamp(18px, 2.2vw, 26px);
+  margin-bottom: clamp(10px, 1.6svh, 20px);
 }
 #copilot-app .bvp-pv2-act--02 .bvp-pv2-chapter-rule {
   flex: 0 1 250px;
@@ -1573,8 +1600,8 @@
   align-items: center;
 }
 #copilot-app .bvp-pv2-act--02 .bvp-pv2-arch-head h2 {
-  margin: 0 0 8px;
-  font-size: clamp(26px, 2.65vw, 36px);
+  margin: 0 0 6px;
+  font-size: clamp(24px, min(2.5vw, 3.8svh), 35px);
   font-weight: 760;
   letter-spacing: -.01em;
 }
@@ -1619,8 +1646,9 @@
   grid-template-columns: minmax(0, 1fr) 174px minmax(0, 1fr);
   gap: 0;
   align-items: stretch;
-  margin-top: clamp(22px, 2.6vw, 30px);
-  padding: 18px;
+  max-width: 1280px;
+  margin: clamp(14px, 2.1svh, 26px) auto 0;
+  padding: clamp(13px, 1.8svh, 18px);
   border: 1px solid rgba(103, 232, 209, .24);
   border-radius: 26px;
   background:
@@ -1641,12 +1669,12 @@
   position: relative;
   display: flex;
   min-width: 0;
-  min-height: 396px;
+  min-height: clamp(344px, 45svh, 396px);
   flex-direction: column;
   justify-content: space-between;
   border: 1px solid var(--pv2-border);
   border-radius: 18px;
-  padding: 16px 20px 16px;
+  padding: clamp(13px, 1.8svh, 16px) clamp(16px, 1.6vw, 20px);
 }
 #copilot-app .bvp-pv2-vault-bg {
   position: absolute;
@@ -1843,11 +1871,11 @@
   z-index: 3;
   display: flex;
   min-width: 0;
-  min-height: 396px;
+  min-height: clamp(344px, 45svh, 396px);
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  padding: 68px 6px 56px;
+  padding: clamp(46px, 7.2svh, 68px) 6px clamp(38px, 6svh, 56px);
   background: transparent !important;
 }
 #copilot-app .bvp-pv2-laser-spine {
