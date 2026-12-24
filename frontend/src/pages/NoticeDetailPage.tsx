@@ -9,7 +9,7 @@ import {
   fetchNoticeRequirements,
   fetchPortalNoticeDetail,
 } from '../api/portal';
-import { noticeDeadline, StationStage, ThemeSwitch, useNoticeRail, type NoticeThemeProps } from '../components/NoticeControls';
+import { noticeDeadline, StationStage, useNoticeRail, type NoticeThemeProps } from '../components/NoticeControls';
 import type { PreviewTarget } from '../components/FilePreviewModal';
 import { ProtoIcon, TAG_CLASS_MAP } from '../components/ProtoIcons';
 import type { UKeyDownloadTarget } from '../components/UKeyDownloadModal';
@@ -406,7 +406,6 @@ function LotTable({ lots, notice, requirements, renderActions }: {
 
 export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
   theme,
-  onThemeChange,
   onOpenBuy,
   noticeId,
   config,
@@ -470,7 +469,6 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
         <ProtoIcon name="arrowLeft" size={16} />返回国网标讯大厅
       </a>
       <div className="bvp-nd-tools">
-        <ThemeSwitch theme={theme} onThemeChange={onThemeChange} />
         <button type="button" className="bvp-nd-btn" onClick={() => onNavigate('download_extract')}>
           已下载文件 <ProtoIcon name="arrowRight" size={14} />
         </button>

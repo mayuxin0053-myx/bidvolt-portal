@@ -42,8 +42,7 @@
 .bvp-sp-page button { cursor: pointer; }
 .bvp-sp-page button:disabled { cursor: default; opacity: .55; }
 .bvp-sp-page :is(button, a):focus-visible { outline: 2px solid var(--sp-accent); outline-offset: 2px; }
-.bvp-sp-wrap { width: 100%; margin: 0 auto; padding: 26px 0 56px; }
-.bvp-sp-toolbar { display: flex; justify-content: flex-end; margin-bottom: 14px; }
+.bvp-sp-wrap { width: 100%; margin: 0 auto; padding: 20px 0 56px; }
 .bvp-sp-top, .bvp-sp-contact, .bvp-sp-grid article, .bvp-sp-faq { border: 1px solid var(--sp-border); border-radius: 16px; background: var(--sp-surface); box-shadow: var(--sp-shadow); }
 .bvp-sp-top { display: grid; grid-template-columns: 43% 1fr; align-items: center; gap: 4%; min-height: 122px; margin-bottom: 18px; padding: 24px 32px; background: var(--sp-banner-bg); position: relative; overflow: hidden; }
 .bvp-sp-top::after { content: ''; position: absolute; inset: 0 0 0 48%; pointer-events: none; opacity: .55; background: linear-gradient(rgba(15, 118, 110, .055) 1px, transparent 1px) center / 24px 24px, linear-gradient(90deg, rgba(15, 118, 110, .055) 1px, transparent 1px) center / 24px 24px; }

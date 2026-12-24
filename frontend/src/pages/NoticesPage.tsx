@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { fetchPortalNotices } from '../api/portal';
-import { noticeDeadline, StationStage, ThemeSwitch, useNoticeRail, type NoticeThemeProps } from '../components/NoticeControls';
+import { noticeDeadline, StationStage, useNoticeRail, type NoticeThemeProps } from '../components/NoticeControls';
 import { ProtoIcon, TAG_CLASS_MAP } from '../components/ProtoIcons';
 import type { NoticeSummary, PortalRoute } from '../types/api';
 
@@ -16,23 +16,40 @@ interface NoticesPageProps extends NoticeThemeProps {
 function StationPromo({ onOpenBuy, onOpenVideo }: Pick<NoticesPageProps, 'onOpenBuy' | 'onOpenVideo'>) {
   const [collapsed, toggle] = useNoticeRail('bv.notices.promoCollapsed');
 
+  const toggleButton = (
+    <button
+      className="bvp-nh-toggle" type="button" onClick={toggle}
+      aria-expanded={!collapsed} aria-label={collapsed ? '展开弈举工作站' : '收起弈举工作站'}
+    >
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="m7 4-4 4 4 4m6-8-4 4 4 4" stroke="currentColor" strokeWidth="1.5" />
+      </svg>
+      <span>{collapsed ? '弈举工作站' : '收起'}</span>
+    </button>
+  );
+
   return (
     <aside className={collapsed ? 'bvp-nh-rail' : 'bvp-nh-promo'} aria-label="弈举工作站">
-      <button
-        className="bvp-nh-toggle" type="button" onClick={toggle}
-        aria-expanded={!collapsed} aria-label={collapsed ? '展开弈举工作站' : '收起弈举工作站'}
-      >
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="m7 4-4 4 4 4m6-8-4 4 4 4" stroke="currentColor" strokeWidth="1.5" />
-        </svg>
-        <span>{collapsed ? '弈举工作站' : '收起'}</span>
-      </button>
-      {!collapsed && (
+      {collapsed ? toggleButton : (
         <>
-          <StationStage className="bvp-nh-promo-stage" />
-          <div className="bvp-nh-pitch">
-            <h2>在企业内网智能写标书</h2>
-            <p>拆包直传内网 · 标书底价零泄密</p>
+          <div className="bvp-nh-promo-head">
+            <span className="bvp-nh-promo-kicker"><i aria-hidden="true" />企业内网编标中枢</span>
+            {toggleButton}
+          </div>
+          <div className="bvp-nh-promo-visual">
+            <StationStage className="bvp-nh-promo-stage" />
+            <span className="bvp-nh-model-hint">Mini 10-15份并发 · Pro 本地私有模型</span>
+          </div>
+          <div className="bvp-nh-promo-body">
+            <div className="bvp-nh-pitch">
+              <h2>在企业内网智能写标书</h2>
+              <p>拆包直传内网 · 标书底价零泄密</p>
+            </div>
+            <ul className="bvp-nh-perks" aria-label="工作站核心保障">
+              <li>招标原包局域网静默直传</li>
+              <li>★废标红线条款逐项核验</li>
+              <li>企业资信与底价不出内网</li>
+            </ul>
           </div>
           <div className="bvp-nh-cta">
             <button className="bvp-nh-buy" type="button" onClick={() => onOpenBuy('both')}>立即选购</button>
@@ -85,7 +102,7 @@ function NoticeRow({ notice: n, onNavigate, onTriggerDownload, onTriggerBid }: N
         <span className="bvp-nh-sub">{org || '-'}</span>
       </td>
       <td className="bvp-nh-code">
-        <strong>{n.project_code || '-'}</strong>
+        <span className="bvp-nh-code-text">{n.project_code || '-'}</span>
         <span className="bvp-nh-sub">{n.purchase_type || '-'}</span>
       </td>
       <td className="bvp-nh-date" title={`获取截止：${sell || '待定'}\n开标时间：${open || '待定'}`}>
@@ -107,7 +124,6 @@ function NoticeRow({ notice: n, onNavigate, onTriggerDownload, onTriggerBid }: N
 export const NoticesPage: React.FC<NoticesPageProps> = ({
   initialKeyword = '',
   theme,
-  onThemeChange,
   onOpenBuy,
   onOpenVideo,
   onNavigate,
@@ -196,10 +212,6 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
 
   return (
     <div className="bvp-nh-page" data-theme={theme} aria-label="国网标讯大厅">
-      <div className="bvp-nh-topbar">
-        <ThemeSwitch theme={theme} onThemeChange={onThemeChange} />
-      </div>
-
       <div className="bvp-nh-body">
         <StationPromo onOpenBuy={onOpenBuy} onOpenVideo={onOpenVideo} />
         <div className="bvp-nh-results">

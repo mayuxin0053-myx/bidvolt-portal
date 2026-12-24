@@ -4,11 +4,15 @@ import lightLockup from '../assets/yiju-lockup-light.svg';
 import lockup from '../assets/yiju-lockup.svg';
 import type { WorkbenchSession } from '../lib/workbenchSession';
 import type { BidbotBridgeStatus, PortalRoute } from '../types/api';
+import { ThemeSwitch } from './NoticeControls';
 import { ProtoIcon } from './ProtoIcons';
 
 interface NavbarProps {
   currentRoute: PortalRoute;
   darkHeader: boolean;
+  showThemeSwitch?: boolean;
+  theme?: 'light' | 'dark';
+  onThemeChange?: (theme: 'light' | 'dark') => void;
   bidbotStatus: BidbotBridgeStatus;
   workbenchSession: WorkbenchSession | null;
   portalSignedOut: boolean;
@@ -45,6 +49,9 @@ function SettlementMobile({ identity }: { identity: BidbotBridgeStatus }) {
 export const Navbar: React.FC<NavbarProps> = ({
   currentRoute,
   darkHeader,
+  showThemeSwitch = false,
+  theme = 'light',
+  onThemeChange,
   bidbotStatus,
   workbenchSession,
   portalSignedOut,
@@ -95,19 +102,27 @@ export const Navbar: React.FC<NavbarProps> = ({
     <header id="copilot-header">
       <nav>
         <div className="container" id="copilot-nav-container">
-          <a
-            href="#home"
-            className="logo yiju-brand"
-            aria-label="弈举智能投标首页"
-            data-nav="home"
-            onClick={(e) => {
-              e.preventDefault();
-              onNavigate('home');
-            }}
-          >
-            <img className="yiju-lockup" alt="YIJU" src={darkHeader ? lightLockup : lockup} />
-            <span className="yiju-brand-name">弈举智能投标</span>
-          </a>
+          <div className="bvp-nav-left">
+            <a
+              href="#home"
+              className="logo yiju-brand"
+              aria-label="弈举智能投标首页"
+              data-nav="home"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('home');
+              }}
+            >
+              <img className="yiju-lockup" alt="YIJU" src={darkHeader ? lightLockup : lockup} />
+              <span className="yiju-brand-name">弈举智能投标</span>
+            </a>
+            {showThemeSwitch && onThemeChange && (
+              <>
+                <span className="bvp-nav-brand-sep" aria-hidden="true" />
+                <ThemeSwitch theme={theme} onThemeChange={onThemeChange} variant="navbar" />
+              </>
+            )}
+          </div>
 
           <ul className="nav-links">
             {NAV_TABS.map((tab) => {

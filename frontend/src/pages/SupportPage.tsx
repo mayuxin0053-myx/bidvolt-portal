@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { isNewerVersion } from '../api/ukey';
-import { ThemeSwitch, type NoticeThemeProps } from '../components/NoticeControls';
+import type { NoticeThemeProps } from '../components/NoticeControls';
 import type { BidbotBridgeStatus, PortalConfig, PortalRoute } from '../types/api';
 
 interface SupportPageProps extends NoticeThemeProps {
@@ -42,7 +42,7 @@ function CardIcon({ index }: { index: number }) {
 }
 
 export const SupportPage: React.FC<SupportPageProps> = ({
-  config, bidbotStatus, onInstallOrConfigureBidbot, onOpenBuy, onNavigate, onNotify, theme, onThemeChange,
+  config, bidbotStatus, onInstallOrConfigureBidbot, onOpenBuy, onNavigate, onNotify, theme,
 }) => {
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const latestPublishedVersion = config?.latest_client?.file_available ? config.latest_client.version : '';
@@ -67,8 +67,6 @@ export const SupportPage: React.FC<SupportPageProps> = ({
   return (
     <div className="bvp-sp-page" data-theme={theme}>
       <div className="bvp-sp-wrap">
-        <div className="bvp-sp-toolbar"><ThemeSwitch theme={theme} onThemeChange={onThemeChange} /></div>
-
         <section className="bvp-sp-top">
           <div className="bvp-sp-intro"><small>PRODUCT SUPPORT</small><h1>产品支持中心</h1><p>三步完成助手安装、招标文件自动拆包与内网工作站连接</p></div>
           <ol className="bvp-sp-steps" aria-label="三步上手">{STEPS.map(([title, detail], idx) => <li key={title}><span aria-hidden="true">0{idx + 1}</span><strong>{title}</strong><em>{detail}</em></li>)}</ol>

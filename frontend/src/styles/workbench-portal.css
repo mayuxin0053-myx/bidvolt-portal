@@ -64,11 +64,10 @@
   width: min(1080px, calc(100% - clamp(28px, 6vw, 88px)));
   min-height: calc(100svh - 66px);
   margin: 0 auto;
-  padding: 20px 0 28px;
+  padding: 18px 0 24px;
   display: flex;
   flex-direction: column;
 }
-.bvp-wb2-topbar { display: flex; justify-content: flex-end; margin-bottom: 12px; }
 .bvp-wb2-card {
   width: min(920px, 100%);
   margin: auto;

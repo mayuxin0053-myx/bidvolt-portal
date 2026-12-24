@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { createLocalDownloadTask, isNewerVersion, localFailure, openLocalFolder } from '../api/ukey';
 import { syncDownloadRecordsToStorage } from '../api/storage';
 import { ProtoIcon } from '../components/ProtoIcons';
-import { StationStage, ThemeSwitch, useNoticeRail, type NoticeThemeProps } from '../components/NoticeControls';
+import { StationStage, useNoticeRail, type NoticeThemeProps } from '../components/NoticeControls';
 import type { BidbotBridgeStatus, LocalDownloadTask, PortalConfig, PortalRoute } from '../types/api';
 
 interface DownloadExtractPageProps extends NoticeThemeProps {
@@ -62,7 +62,7 @@ function fileMeta(file: { name?: string; path?: string; rel_path?: string; ext?:
 export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
   config, bidbotStatus, localTasks, downloadDir, loading, onRefreshTasks, onOpenBidbotSettings,
   onInstallOrConfigureBidbot, onEnsureBidbotConfigured, onOpenBidFromLocalTask, onNavigate,
-  theme, onThemeChange, onOpenBuy, onOpenVideo, onNotify,
+  theme, onOpenBuy, onOpenVideo, onNotify,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -146,40 +146,53 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
   ];
 
   return (
-    <div className="bvp-de-page" id="bv260-dl-extract-page" data-theme={theme}>
-      <header className="bvp-de-header">
-        <div className="bvp-de-title-row">
-          <h1>下载招标文件并解压</h1>
-          <span className="bvp-de-count" id="bv260-dl-count">共 {localTasks.length} 项</span>
-        </div>
-        <div className="bvp-de-header-actions">
-          <ThemeSwitch theme={theme} onThemeChange={onThemeChange} />
-          <button type="button" className="bvp-de-jump" onClick={() => onNavigate('notices')}>
-            去国网标讯大厅 <ProtoIcon name="arrowRight" size={14} />
-          </button>
-        </div>
-      </header>
-
+    <div className="bvp-de-page" id="bv260-dl-extract-page" data-theme={theme} aria-label="下载招标文件并解压">
       <div className="bvp-de-layout">
         <aside className={promoCollapsed ? 'bvp-de-rail' : 'bvp-de-promo'} aria-label="弈举工作站">
-          <button
-            type="button"
-            className="bvp-de-promo-toggle"
-            onClick={togglePromo}
-            aria-expanded={!promoCollapsed}
-            aria-label={promoCollapsed ? '展开弈举工作站' : '收起弈举工作站'}
-          >
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="m7 4-4 4 4 4m6-8-4 4 4 4" stroke="currentColor" strokeWidth="1.5" />
-            </svg>
-            <span>{promoCollapsed ? '弈举工作站' : '收起'}</span>
-          </button>
-          {!promoCollapsed && (
+          {promoCollapsed ? (
+            <button
+              type="button"
+              className="bvp-de-promo-toggle"
+              onClick={togglePromo}
+              aria-expanded={false}
+              aria-label="展开弈举工作站"
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="m7 4-4 4 4 4m6-8-4 4 4 4" stroke="currentColor" strokeWidth="1.5" />
+              </svg>
+              <span>弈举工作站</span>
+            </button>
+          ) : (
             <>
-              <StationStage className="bvp-de-promo-stage" />
-              <div className="bvp-de-promo-copy">
-                <h2>原包直传内网写标书</h2>
-                <p>免U盘拷贝 · 底价不出内网</p>
+              <div className="bvp-de-promo-head">
+                <span className="bvp-de-promo-kicker"><i aria-hidden="true" />企业内网编标中枢</span>
+                <button
+                  type="button"
+                  className="bvp-de-promo-toggle"
+                  onClick={togglePromo}
+                  aria-expanded={true}
+                  aria-label="收起弈举工作站"
+                >
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="m7 4-4 4 4 4m6-8-4 4 4 4" stroke="currentColor" strokeWidth="1.5" />
+                  </svg>
+                  <span>收起</span>
+                </button>
+              </div>
+              <div className="bvp-de-promo-visual">
+                <StationStage className="bvp-de-promo-stage" />
+                <span className="bvp-de-model-hint">Mini 10-15份并发 · Pro 本地私有模型</span>
+              </div>
+              <div className="bvp-de-promo-body">
+                <div className="bvp-de-promo-copy">
+                  <h2>原包直传内网写标书</h2>
+                  <p>免U盘拷贝 · 底价不出内网</p>
+                </div>
+                <ul className="bvp-de-perks" aria-label="工作站核心保障">
+                  <li>点去投标后台自动静默传包</li>
+                  <li>★废标红线条款逐项核验</li>
+                  <li>企业资信与底价不出内网</li>
+                </ul>
               </div>
               <div className="bvp-de-promo-actions">
                 <button type="button" className="bvp-de-buy" onClick={() => onOpenBuy('both')}>立即选购</button>
