@@ -138,7 +138,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="yiju-downloads"
               href="#download_extract"
               data-nav="download_extract"
-              aria-label="下载招标文件并解压"
+              aria-label="已下载招标文件"
               aria-current={activeNav === 'download_extract' ? 'page' : undefined}
               onClick={(e) => {
                 e.preventDefault();
@@ -146,7 +146,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               }}
             >
               <ProtoIcon name="folder" size={16} />
-              <span>下载招标文件并解压</span>
+              <span>已下载招标文件</span>
             </a>
             {showIdentity ? (
               <div className={`user-dropdown ${menuOpen ? 'open' : ''}`} ref={dropdownRef}>

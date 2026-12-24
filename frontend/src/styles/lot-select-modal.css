@@ -1,0 +1,83 @@
+.lot-select-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(15, 38, 35, .42);
+}
+.lot-select-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, 100%);
+  max-height: min(760px, 90dvh);
+  overflow: hidden;
+  background: #fff;
+  color: #142e2a;
+  box-shadow: 0 24px 80px #0b393233;
+  border-radius: 18px;
+  font-size: 14px;
+}
+.lot-select-dialog header, .lot-select-tools, .lot-select-dialog footer, .lot-select-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px;
+}
+.lot-select-dialog h3 { margin: 0; font-size: 19px; }
+.lot-select-dialog button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  color: #0f766e;
+  cursor: pointer;
+  font: inherit;
+  white-space: nowrap;
+  padding: 6px;
+  border-radius: 8px;
+}
+.lot-select-dialog button:hover { background: #edf7f5; }
+.lot-select-project {
+  display: grid;
+  gap: 6px;
+  margin: 0 22px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: #f0f8f6;
+  overflow-wrap: anywhere;
+}
+.lot-select-project span, .lot-select-item small { color: #54716e; font-size: 13px; }
+.lot-select-tools label, .lot-select-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+}
+.lot-select-tools label, .lot-select-item > span:last-child { color: #0f766e; white-space: nowrap; }
+.lot-select-dialog input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: #0f766e;
+  cursor: pointer;
+}
+.lot-select-list { overflow: auto; overscroll-behavior: contain; padding: 0 14px 8px; }
+.lot-select-item { padding: 14px 8px; border-top: 1px solid #e4efeb; }
+.lot-select-item:hover { background: #f5faf9; }
+.lot-select-item > span:nth-child(2) { flex: 1; overflow-wrap: anywhere; }
+.lot-select-item small { display: block; margin-top: 4px; }
+.lot-select-dialog footer { border-top: 1px solid #dbe9e6; color: #30554f; }
+.lot-select-dialog footer button { padding: 10px 20px; color: #fff; background: #0f766e; }
+.lot-select-dialog footer button:hover { background: #0b625b; }
+.lot-select-dialog footer button:disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 480px) {
+  .lot-select-dialog { font-size: 13px; }
+  .lot-select-dialog footer, .lot-select-dialog header, .lot-select-tools { padding: 14px; }
+  .lot-select-project { margin: 0 14px; }
+  .lot-select-dialog footer button { padding-inline: 12px; }
+}

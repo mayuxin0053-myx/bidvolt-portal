@@ -1,4 +1,4 @@
-"""官网同款墨绿风「UKey 与企业结算」精简合一配置窗 + 本机环回桥接服务（v1.1.1）。
+"""官网同款墨绿风「UKey 与企业结算」精简合一配置窗 + 本机环回桥接服务（v1.1.2）。
 
 严格遵循安全与架构边界：
 1. 仅监听 127.0.0.1:58910（绝不绑定 0.0.0.0），仅使用 Python 标准库；
@@ -129,6 +129,11 @@ def build_sanitized_status(
         "ok": True,
         "running": True,
         "version": version or app_config.APP_VERSION,
+        "capabilities": {
+            "multi_lot_download": True,
+            "multi_lot_send_bid": True,
+            "send_bid_dedupe_hint": True,
+        },
         "configured": configured,
         "local_ready": configured,
         "enterprise_name": enterprise_name,
@@ -458,6 +463,14 @@ class PortalBridgeServer:
                     return False, None, role
                 return True, origin, role
 
+            def _route_path(self) -> str:
+                path = urlparse(self.path).path.rstrip("/") or "/"
+                if path in ("/api/status", "/api/tasks", "/api/workbench/send-bid") or path.startswith(
+                    ("/api/tasks/", "/api/workbench/send-bid/")
+                ):
+                    return path.removeprefix("/api")
+                return path
+
             def do_OPTIONS(self) -> None:
                 if not self._valid_host():
                     self._reject_denied(403, "ORIGIN_DENIED", "非法 Host")
@@ -467,7 +480,7 @@ class PortalBridgeServer:
                     self._reject_denied(403, "ORIGIN_DENIED", "拒绝未授权预检来源")
                     return
 
-                path = urlparse(self.path).path.rstrip("/") or "/"
+                path = self._route_path()
                 req_method = (self.headers.get("Access-Control-Request-Method") or "").strip().upper()
                 if path.startswith("/signing/"):
                     if role != "portal" or req_method != "POST":
@@ -492,7 +505,7 @@ class PortalBridgeServer:
                 self.end_headers()
 
             def do_GET(self) -> None:
-                path = urlparse(self.path).path.rstrip("/") or "/"
+                path = self._route_path()
 
                 # ── 1) 状态与健康检查（保留非浏览器本地访问，浏览器调用严格校验受信来源） ──
                 if path in ("/status", "/health"):
@@ -617,7 +630,7 @@ class PortalBridgeServer:
                 self._send_json(404, {"ok": False, "error": "not_found"})
 
             def do_POST(self) -> None:
-                path = urlparse(self.path).path.rstrip("/") or "/"
+                path = self._route_path()
 
                 # ── 1) 优泰签章检测（完整保留 v1.0.9 严格校验与四态响应 + 对齐 X-BidVolt-Bridge: 1） ──
                 if self.path in ("/signing/ensure", "/signing/check"):
@@ -841,7 +854,7 @@ class PortalBridgeServer:
                     )
                     if not ok:
                         return
-                    if self.path != path:
+                    if self.path != path and self.path != "/api/tasks":
                         self._reject_denied(403, "ORIGIN_DENIED", "请从本机官网打开后重试。")
                         return
 
@@ -894,7 +907,7 @@ class PortalBridgeServer:
                         allowed = {
                             "notice_id", "project_code", "notice_title", "project_name",
                             "lot_code", "lot_name", "subbid_name", "package_name",
-                            "packages", "expected_package_count",
+                            "packages", "expected_package_count", "lot_id", "lots",
                         }
                         if body.keys() - allowed:
                             self._send_json(
@@ -920,6 +933,8 @@ class PortalBridgeServer:
                             self._folder_error(exc, allow_origin)
                         except OSError as exc:
                             self._folder_error(app_config.folder_error("staging", exc), allow_origin)
+                        except ValueError as exc:
+                            self._send_json(400, {"ok": False, "error": str(exc)}, allow_origin=allow_origin)
                         except Exception as exc:
                             logger.warning("提交本机任务失败 type=%s", type(exc).__name__)
                             self._send_json(

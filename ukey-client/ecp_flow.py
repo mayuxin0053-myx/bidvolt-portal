@@ -742,25 +742,29 @@ async def open_persistent_session(
         raise RuntimeError("账号、密码或UKey PIN 未配置")
 
     from ecp_robot import ECPBidRobot
+    from ukey_login import UKeyClient
 
+    # 复用登录之前只读证书列表，不靠尝试 PIN 判断可用性。
+    available, _ = UKeyClient().check_ukey_available()
+    if not available:
+        raise RuntimeError("电子钥匙不可用，请检查优泰服务和电子钥匙")
     robot = ECPBidRobot()
-    logger.info("正在初始化浏览器（持久会话）...")
-    await robot.init_browser(download_dir=download_dir_base)
-
-    driver = robot.driver
-    print(f"尝试登录账号: {ECP_USERNAME}")
-    result = await robot.login(
-        username=ECP_USERNAME,
-        password=ECP_PASSWORD,
-        ukey_required=True,
-        ukey_pin=UKEY_PIN,
-    )
-    print("登录结果:", result)
-
-    wait = WebDriverWait(driver, 30)
-    _handle_choice_page(driver, wait)
-    logger.info("持久会话已就绪（登录+身份选择完成）")
-    return robot
+    try:
+        logger.info("正在初始化浏览器（持久会话）...")
+        await robot.init_browser(download_dir=download_dir_base)
+        await robot.login(
+            username=ECP_USERNAME,
+            password=ECP_PASSWORD,
+            ukey_required=True,
+            ukey_pin=UKEY_PIN,
+        )
+        _handle_choice_page(robot.driver, WebDriverWait(robot.driver, 30))
+        logger.info("持久会话已就绪（登录+身份选择完成）")
+        return robot
+    except BaseException:
+        # 登录或身份选择失败时，调用方还未拿到会话。
+        await close_persistent_session(robot)
+        raise
 
 
 async def close_persistent_session(robot) -> None:
@@ -881,7 +885,8 @@ async def ukey_login_test(
                     )
                     logger.info("已切换本任务下载目录: %s", download_dir)
                 except Exception as e:
-                    logger.warning("CDP 切换下载目录失败，可能走默认目录: %s", e)
+                    logger.warning("CDP 切换下载目录失败 type=%s", type(e).__name__)
+                    return {"success": False, "message": "无法切换分标下载目录", "downloaded_files": []}
             print(f"[会话复用] 跳过登录与身份选择，直接进入项目搜索页")
 
         # ── 步骤2：在当前窗口地址栏直接打开项目搜索页 ──

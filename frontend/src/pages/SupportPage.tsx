@@ -161,7 +161,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
                 data-action="downloads"
                 onClick={() => onNavigate('download_extract')}
               >
-                查看已下载招标文件
+                已下载招标文件
               </button>
               <button
                 type="button"

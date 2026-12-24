@@ -39,7 +39,7 @@ from typing import Any, Callable
 from urllib.parse import urlparse
 
 import app_config
-from local_tasks import ArchiveValidationError, LocalDownloadManager
+from local_tasks import ArchiveValidationError, LocalDownloadManager, lot_identity, normalize_lot_field
 
 logger = logging.getLogger(__name__)
 
@@ -248,6 +248,7 @@ def build_bid_project_name(
     archive_name: str = "",
     archive_names: list[str] | None = None,
     archive_count: int | None = None,
+    lot_count: int = 1,
 ) -> str:
     """生成写标项目名称（安全兜底 1-200 字，不含脏路径）：
     1. 仅 1 个原包时沿用单包规则：
@@ -266,6 +267,8 @@ def build_bid_project_name(
     title = _sanitize_name_segment(notice_title)
     pkg = _sanitize_name_segment(package_name)
 
+    if lot_count > 1:
+        return f"{_short_project_name(title)}（{lot_count}个分标/共{count}个包）"
     if count > 1:
         short_notice = _short_project_name(title, "") if title else ""
         if short_notice and lot:
@@ -309,23 +312,17 @@ def build_bid_project_name(
 
 def build_project_idempotency_key(
     notice_id: str,
-    lot_code: str,
-    archive_sha256s: list[str],
+    lot_code: str = "",
+    archive_sha256s: list[str] | None = None,
+    *,
+    lot_codes: list[str] | None = None,
 ) -> str:
-    """项目/分标批次级 Idempotency-Key（对齐博哥 20:00 升级版 B2）：
-    由 `["project", notice_id, lot_code, sorted_archive_sha256s]` 计算 64 位小写 SHA-256。
-    建项 `POST /api/projects` 与整批解析 `POST /api/projects/{project_id}/parse` 共用此键，
-    明确与单原包 `client_file_id` 拆开防撞车。
-    """
-    sorted_hashes = sorted(str(s or "").strip().lower() for s in archive_sha256s if str(s or "").strip())
-    payload = [
-        "project",
-        str(notice_id or "").strip(),
-        str(lot_code or "").strip(),
-        sorted_hashes,
-    ]
+    """建项和解析共享稳定的批次键；单包上传 ID 仍绑定原件的真实字节。"""
+    codes = sorted({normalize_lot_field(code) for code in (lot_codes or [lot_code])})
+    hashes = sorted({h.strip().lower() for h in archive_sha256s or [] if h.strip()})
+    payload = ["project", str(notice_id or "").strip(), codes[0] if len(codes) == 1 else codes, hashes]
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest().lower()
+    return hashlib.sha256(raw).hexdigest()
 
 
 def build_archive_client_file_id(
@@ -807,12 +804,9 @@ class SendBidManager:
         origin, token, user, epoch = self._send_credentials()
 
         local_task_id = str(payload.get("local_task_id") or "").strip()
-        raw_archive_ids = payload.get("archive_ids")
-        archive_ids: list[str] = []
-        if isinstance(raw_archive_ids, list):
-            archive_ids = [str(x).strip() for x in raw_archive_ids if str(x).strip()]
-        elif payload.get("archive_id"):
-            archive_ids = [str(payload.get("archive_id")).strip()]
+        archive_ids = payload.get("archive_ids")
+        if archive_ids is None and payload.get("archive_id"):
+            archive_ids = [payload["archive_id"]]
 
         req_notice_id = "" if payload.get("notice_id") is None else str(payload.get("notice_id")).strip()
         req_lot_code = str(payload.get("lot_code") or "").strip()
@@ -822,9 +816,12 @@ class SendBidManager:
 
         task_info, verified_archives = self._task_manager.verify_archives_for_send(
             local_task_id=local_task_id,
-            archive_ids=archive_ids or None,
+            archive_ids=archive_ids,
+            source_task_ids=payload.get("source_task_ids"),
+            lots=payload.get("lots"),
             notice_id=req_notice_id,
             lot_code=req_lot_code,
+            lot_name=req_lot_name,
             package_name=req_package_name,
         )
 
@@ -833,11 +830,15 @@ class SendBidManager:
         effective_lot_name = req_lot_name or str(task_info.get("lot_name") or "")
         effective_notice_title = req_notice_title or str(task_info.get("notice_title") or "")
 
-        # 1) 计算项目/分标批次级 Idempotency-Key（建项与整批解析共用）
+        # 分标集合只取助手核验过的本地索引。缺号或重号时同时纳入分标名。
+        lots = task_info.get("lots") or [{"lot_code": effective_lot_code, "lot_name": effective_lot_name}]
+        keys = sorted({lot_identity(lot) for lot in lots})
+        codes = [code for code, _ in keys]
+        if not all(codes) or len(set(codes)) != len(keys):
+            codes = [json.dumps(key, ensure_ascii=False) for key in keys]
         project_idem_key = build_project_idempotency_key(
-            effective_notice_id,
-            effective_lot_code,
-            [arc["sha256"] for arc in verified_archives],
+            effective_notice_id, lot_codes=codes,
+            archive_sha256s=[arc.get("content_sha256") or arc["sha256"] for arc in verified_archives],
         )
 
         # 2) 为每个原压缩包独立计算各自的 client_file_id（与项目级 Idempotency-Key 明确拆开防撞车）
@@ -870,6 +871,7 @@ class SendBidManager:
             archive_name=archive_plans[0]["archive_name"],
             archive_names=[it["archive_name"] for it in archive_plans],
             archive_count=len(archive_plans),
+            lot_count=len(keys),
         )
 
         user_key = str(user.get("id") or user.get("username") or "")
@@ -879,7 +881,8 @@ class SendBidManager:
             existing_id = self._dedupe_index.get(dedupe_key)
             existing = self._jobs.get(existing_id) if existing_id else None
             if existing and existing["status"] in ("queued", "creating", "uploading"):
-                return {"job_id": existing_id, "status": existing["status"]}
+                return {"job_id": existing_id, "status": existing["status"],
+                        "reused": True, "reuse_reason": "in_progress"}
             check_submitted = existing is not None and existing["status"] == "submitted"
 
         # 即使未重新登录，盒端项目也可能已被删除。核对期间允许查进度和其他任务入队。
@@ -897,9 +900,16 @@ class SendBidManager:
             latest_id = self._dedupe_index.get(dedupe_key)
             if latest_id and latest_id != existing_id:
                 # 并发点击已发布替代任务，即使它刚刚结束，也不能用迟到的核对结果覆盖。
-                return {"job_id": latest_id, "status": self._jobs[latest_id]["status"]}
+                status = self._jobs[latest_id]["status"]
+                if status != "failed":
+                    return {"job_id": latest_id, "status": status, "reused": True,
+                            "reuse_reason": "already_submitted" if status == "submitted" else "in_progress"}
+                # 新任务已经失败，后续点击按该任务的实际上传进度续传。
+                existing = self._jobs[latest_id]
+                verified_pid = None
             if verified_pid and existing and verified_pid == existing["project_id"]:
-                return {"job_id": existing_id, "status": "submitted"}
+                return {"job_id": existing_id, "status": "submitted",
+                        "reused": True, "reuse_reason": "already_submitted"}
 
             resume_project_id = verified_pid
             if existing and existing["status"] == "failed" and existing.get("project_id"):
@@ -935,7 +945,7 @@ class SendBidManager:
 
         t = threading.Thread(target=self._run_job, args=(job_id,), name=f"SendBid-{job_id}", daemon=True)
         t.start()
-        return {"job_id": job_id, "status": "queued"}
+        return {"job_id": job_id, "status": "queued", "reused": False}
 
     def _update_job(self, job_id: str, **updates: Any) -> None:
         with self._lock:

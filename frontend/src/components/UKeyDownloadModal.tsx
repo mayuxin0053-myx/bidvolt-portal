@@ -9,7 +9,8 @@ import {
   type SigningCheck,
 } from '../api/ukey';
 import { ProtoIcon } from './ProtoIcons';
-import type { BidbotBridgeStatus, LocalDownloadTask } from '../types/api';
+import { NO_LOTS, packageCount, supportsMultiLot, UPGRADE_DOWNLOAD } from '../lib/lotSelection';
+import type { BidbotBridgeStatus, DownloadLot, LocalDownloadTask } from '../types/api';
 import '../styles/download-precheck-modal.css';
 
 export interface UKeyDownloadTarget {
@@ -23,7 +24,8 @@ export interface UKeyDownloadTarget {
   lot_name?: string;
   package_name?: string;
   packages?: string[];
-  batch_all_lots?: boolean;
+  package_count?: number;
+  lots?: DownloadLot[];
 }
 
 interface UKeyDownloadModalProps {
@@ -168,7 +170,12 @@ function DownloadPrecheck({
           ? signing.state
           : 'unknown';
 
-  const allReady = helperState === 'ready' && signingState === 'ready';
+  const lots = target.lots || [];
+  const multi = lots.length > 1;
+  const needsUpgrade = multi && bidbotStatus.reachable && bidbotStatus.running &&
+    !supportsMultiLot(bidbotStatus, 'multi_lot_download');
+  const validSelection = multi ? lots.every(lot => lot.lot_name.trim()) : Boolean(target.lot_name?.trim());
+  const allReady = validSelection && !needsUpgrade && helperState === 'ready' && signingState === 'ready';
   const project = [target.project_name, target.lot_name, target.package_name].filter(Boolean).join(' · ');
   const offerUpgrade = signingState === 'unknown' && Boolean(version) &&
     isNewerVersion(version as string, '1.0.9') && isNewerVersion(version as string, installer.version);
@@ -201,14 +208,23 @@ function DownloadPrecheck({
         setErrorMsg('助手状态已变化，请重新确认后再下载。');
         return;
       }
+      if (multi && !supportsMultiLot(fresh.helper, 'multi_lot_download')) {
+        setErrorMsg(UPGRADE_DOWNLOAD);
+        return;
+      }
       const task = await createLocalDownloadTask({
         notice_id: target.notice_id,
         project_code: target.project_code,
         notice_title: target.project_name,
-        lot_code: target.lot_code || '',
-        lot_name: target.lot_name || '',
-        package_name: target.package_name || '',
-        packages: target.packages || [],
+        ...(multi ? { lots } : {
+          // v1.1.1 的下载请求白名单中没有 lot_id。
+          ...(supportsMultiLot(fresh.helper, 'multi_lot_download') ? { lot_id: target.lot_id } : {}),
+          lot_code: target.lot_code || '',
+          lot_name: target.lot_name!.trim(),
+          package_name: target.package_name || '',
+          packages: target.packages || [],
+          expected_package_count: target.package_count,
+        }),
       });
       if (active.current) onCreated(task);
     } catch (err) {
@@ -287,15 +303,32 @@ function DownloadPrecheck({
           <strong title={project}>{project}</strong>
           <code title={target.project_code}>{target.project_code || '—'}</code>
         </div>
+        {multi && (
+          <div style={{ marginTop: 10, color: '#0F766E', fontSize: 13 }}>
+            <strong>已选 {lots.length} 个分标，共 {packageCount(lots)} 个包</strong>
+            <div style={{ maxHeight: 86, overflowY: 'auto', overflowWrap: 'anywhere', marginTop: 4 }}>
+              {lots.map(lot => [lot.lot_code, lot.lot_name].filter(Boolean).join(' ')).join('、')}
+            </div>
+          </div>
+        )}
+        {!validSelection && <p className="download-precheck-error" role="alert">{NO_LOTS}</p>}
         <div className="download-precheck-summary">
           <strong>下载前环境确认（2 项）</strong>
           <span role="status">
-            {checking ? '正在检测...' : allReady ? '本机两项环境均正常' : '请手动点击重新检测'}
+            {needsUpgrade ? '请升级投标助手' : checking ? '正在检测...' : allReady ? '本机两项环境均正常' : '请手动点击重新检测'}
           </span>
         </div>
 
         <div className="download-checks">
-          <CheckRow name={`弈举投标助手${version ? `（v${version}）` : ''}`} state={helperState}>
+          <CheckRow name={`弈举投标助手${version ? `（v${version}）` : ''}`} state={needsUpgrade ? 'unsupported' : helperState}>
+            {needsUpgrade && (
+              <>
+                <p role="alert">{UPGRADE_DOWNLOAD}</p>
+                <div className="download-check-actions">
+                  <button type="button" onClick={onInstallBidbot}>下载新版助手</button>
+                </div>
+              </>
+            )}
             {helperState === 'configure' && (
               <>
                 <p>助手已启动，请先在助手窗口中完成国网账号、保存路径与企业结算信息保存。</p>

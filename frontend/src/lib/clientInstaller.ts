@@ -1,7 +1,7 @@
 import { checkClientUpdate } from '../api/portal';
 import { isNewerVersion } from '../api/ukey';
 
-const FALLBACK_VERSION = '1.1.1';
+const FALLBACK_VERSION = '1.1.2';
 
 export interface ClientInstaller {
   version: string;

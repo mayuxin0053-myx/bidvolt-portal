@@ -35,13 +35,14 @@ async function mountPage(t, config, files = [file]) {
   const open = t.mock.method(window, 'open', () => null);
   const onOpenPreview = t.mock.fn();
   const onOpenDownloadModal = t.mock.fn();
+  const onChooseDownloadLots = t.mock.fn();
   await act(async () => {
     root.render(createElement(NoticeDetailPage, {
-      noticeId: notice.notice_id, config, onOpenPreview, onOpenDownloadModal,
+      noticeId: notice.notice_id, config, onOpenPreview, onOpenDownloadModal, onChooseDownloadLots,
     }));
   });
   assert.ok(document.querySelector('.bv-files-toolbar-right .bv-files-search #fileSearchInput'));
-  return { document, open, onOpenPreview, onOpenDownloadModal };
+  return { document, open, onOpenPreview, onOpenDownloadModal, onChooseDownloadLots };
 }
 
 for (const [label, config] of [
@@ -51,7 +52,7 @@ for (const [label, config] of [
   ['非布尔值', { allow_public_notice_download_all: 'true' }],
 ]) {
   test(label + '时不渲染打包按钮，保留单文件操作和国网文件包', async t => {
-    const { document, open, onOpenPreview, onOpenDownloadModal } = await mountPage(t, config);
+    const { document, open, onOpenPreview, onOpenDownloadModal, onChooseDownloadLots } = await mountPage(t, config);
     assert.ok(!document.getElementById('btn-download-all'));
     const row = document.querySelector('#bv-public-file-list .bv-file-row');
     row.querySelector('button').click();
@@ -59,7 +60,9 @@ for (const [label, config] of [
     assert.equal(row.querySelector('a.bv-file-act-btn').getAttribute('href'),
       '/notices/file/download?notice_id=9001&path=notice.pdf&name=notice.pdf');
     document.getElementById('btn-ecp-pkg-dl').click();
-    assert.equal(onOpenDownloadModal.mock.calls[0].arguments[0].batch_all_lots, true);
+    assert.equal(onOpenDownloadModal.mock.callCount(), 0);
+    assert.equal(onChooseDownloadLots.mock.calls[0].arguments[0].notice_id, 9001);
+    assert.deepEqual(onChooseDownloadLots.mock.calls[0].arguments[1], []);
     assert.equal(open.mock.callCount(), 0);
   });
 }

@@ -2,10 +2,12 @@ import type { ClientInstaller } from '../lib/clientInstaller';
 import React, { useMemo, useState } from 'react';
 import {
   createLocalDownloadTask,
+  fetchBidbotStatus,
   isNewerVersion,
   localFailure,
   openLocalFolder,
 } from '../api/ukey';
+import { NO_LOTS, supportsMultiLot, UPGRADE_DOWNLOAD } from '../lib/lotSelection';
 import { syncDownloadRecordsToStorage } from '../api/storage';
 import { ProtoIcon } from '../components/ProtoIcons';
 import type {
@@ -86,6 +88,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
       return [
         t.notice_title,
         t.project_code,
+        ...(t.lots || []).map(lot => lot.lot_code + ' ' + lot.lot_name),
         t.lot_code,
         t.lot_name,
         t.package_name,
@@ -132,14 +135,26 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
     onEnsureBidbotConfigured(async () => {
       setRetryingId(task.task_id);
       try {
+        const multi = (task.lots?.length || 0) > 1;
+        if (multi && !supportsMultiLot(await fetchBidbotStatus(), 'multi_lot_download')) {
+          onNotify(UPGRADE_DOWNLOAD, 'info');
+          return;
+        }
+        if (multi ? task.lots?.some(lot => !lot.lot_name?.trim()) : !task.lot_name?.trim()) {
+          onNotify(NO_LOTS, 'info');
+          return;
+        }
         const createdTask = await createLocalDownloadTask({
           notice_id: task.notice_id,
           project_code: task.project_code,
           notice_title: task.notice_title,
-          lot_code: task.lot_code,
-          lot_name: task.lot_name,
-          package_name: task.package_name,
-          packages: task.packages,
+          ...(multi ? { lots: task.lots } : {
+            lot_code: task.lot_code,
+            lot_name: task.lot_name,
+            package_name: task.package_name,
+            packages: task.packages,
+            expected_package_count: task.expected_package_count,
+          }),
         });
         void syncDownloadRecordsToStorage([createdTask], bidbotStatus, {
           sourceTrigger: 'retry_local_task',
@@ -297,9 +312,10 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
               {filteredTasks.map((task) => {
                 const expanded = Boolean(expandedKeys[task.task_id]);
                 const badge = getStatusBadge(task);
-                const lotMeta = [task.lot_code, task.lot_name, task.package_name]
-                  .filter(Boolean)
-                  .join(' / ');
+                const lots = task.lots || [];
+                const lotMeta = lots.length > 1
+                  ? `${lots.length} 个分标 · ${task.archives?.length || 0} 个原包 · ${lots.map(l => l.lot_code + ' ' + l.lot_name).join('、')}`
+                  : [task.lot_code, task.lot_name, task.package_name].filter(Boolean).join(' / ');
                 const timeText = String(
                   task.completed_at || task.started_at || task.created_at || '—',
                 ).slice(0, 16);
@@ -321,10 +337,10 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
                         </button>
                         <div className="bv-308h-meta">
                           <code>{task.project_code || '—'}</code>
-                          <span>{lotMeta || '整标采购文件包'}</span>
+                          <span title={lotMeta}>{lotMeta || '整标采购文件包'}</span>
                         </div>
                         {task.status === 'running' || task.status === 'pending' ? (
-                          <div className="bvp-local-stage-note">当前阶段：{task.stage || task.message}</div>
+                          <div className="bvp-local-stage-note">当前阶段：{task.progress_text || task.stage || task.message}</div>
                         ) : badge.retryable && task.error_msg && task.error_msg !== badge.text ? (
                           <div className="bvp-local-stage-note is-err">失败原因：{localFailure(task.error_msg, '请检查助手设置中的保存路径后重试。')}</div>
                         ) : null}
@@ -415,7 +431,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
                               <div style={{ fontSize: 12, color: '#5b6e72', padding: '6px 4px' }}>
                                 {badge.retryable
                                   ? '下载未完成，可点击状态旁红色刷新图标重新下载'
-                                  : `正在处理：${task.stage || task.message || '等待弈举投标助手执行'}`}
+                                  : `正在处理：${task.progress_text || task.stage || task.message || '等待弈举投标助手执行'}`}
                               </div>
                             ) : files.length === 0 ? (
                               <div style={{ fontSize: 12, color: '#5b6e72', padding: '6px 4px' }}>
