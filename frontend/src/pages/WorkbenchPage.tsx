@@ -508,7 +508,7 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
             textDecoration: 'underline',
           }}
         >
-          {showCustomBox ? '收起自定义工作站地址' : '自定义工作站地址'}
+          {showCustomBox ? '收起自定义工作站地址' : '使用自定义工作站地址'}
         </button>
       </div>
 
