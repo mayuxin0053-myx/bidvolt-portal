@@ -56,6 +56,7 @@ export interface PortalConfig {
   ops_auth_url: string;
   ukey_daemon_url: string;
   onlyoffice_configured: boolean;
+  allow_public_notice_download_all?: boolean;
   latest_client: ClientVersionInfo | null;
 }
 

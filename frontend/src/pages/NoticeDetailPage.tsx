@@ -897,22 +897,24 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
                     onChange={(e) => setFileQuery(e.target.value)}
                   />
                 </div>
-                <button
-                  id="btn-download-all"
-                  className="bv-btn-dl-all"
-                  type="button"
-                  disabled={files.length === 0}
-                  onClick={() =>
-                    window.open(
-                      buildNoticeDownloadAllUrl(notice.notice_id),
-                      '_blank',
-                      'noopener,noreferrer',
-                    )
-                  }
-                >
-                  <ProtoIcon name="download" size={14} />
-                  <span>打包下载全部</span>
-                </button>
+                {config?.allow_public_notice_download_all === true && (
+                  <button
+                    id="btn-download-all"
+                    className="bv-btn-dl-all"
+                    type="button"
+                    disabled={files.length === 0}
+                    onClick={() =>
+                      window.open(
+                        buildNoticeDownloadAllUrl(notice.notice_id),
+                        '_blank',
+                        'noopener,noreferrer',
+                      )
+                    }
+                  >
+                    <ProtoIcon name="download" size={14} />
+                    <span>打包下载全部</span>
+                  </button>
+                )}
               </div>
             </div>
 
