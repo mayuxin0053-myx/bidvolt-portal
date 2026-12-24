@@ -78,7 +78,7 @@
 #copilot-app .bvp-pv2-subtitle {
   margin: 0;
   color: var(--pv2-ink-sub);
-  font-size: clamp(14px, 1.05vw, 16px);
+  font-size: clamp(15px, 1.15vw, 17.5px);
 }
 #copilot-app .bvp-pv2-hero-cta {
   display: flex;
@@ -93,9 +93,10 @@
 #copilot-app .bvp-pv2-cta-primary,
 #copilot-app .bvp-pv2-cta-secondary,
 #copilot-app .bvp-pv2-buy {
-  min-height: 42px;
+  min-height: 44px;
   border-radius: 999px;
-  padding: 0 22px;
+  padding: 0 24px;
+  font-size: 15px;
   font-weight: 700;
   transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease, background .2s ease;
 }
@@ -131,13 +132,13 @@
   margin-top: clamp(28px, 3.3vw, 40px);
 }
 #copilot-app .bvp-pv2-tabs button {
-  min-height: 40px;
+  min-height: 42px;
   border: 1px solid rgba(103, 232, 209, .17);
   border-radius: 999px;
-  padding: 0 20px;
+  padding: 0 22px;
   background: rgba(9, 25, 23, .7);
   color: var(--pv2-ink-sub);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 650;
   transition: .2s ease;
 }
@@ -149,11 +150,11 @@
   box-shadow: 0 0 22px rgba(103, 232, 209, .15);
 }
 #copilot-app .bvp-pv2-step-desc {
-  max-width: 780px;
-  min-height: 24px;
+  max-width: 820px;
+  min-height: 26px;
   margin: 14px auto 20px;
   color: var(--pv2-ink-sub);
-  font-size: 14px;
+  font-size: 15.5px;
   line-height: 1.7;
   text-align: center;
 }
@@ -261,7 +262,7 @@
 }
 #copilot-app .bvp-pv2-addr-url {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-size: 13px;
   letter-spacing: .01em;
   color: rgba(235, 250, 247, .92);
   overflow: hidden;
@@ -272,10 +273,10 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  height: 19px;
-  padding: 0 7px;
+  height: 21px;
+  padding: 0 8px;
   border-radius: 5px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: .02em;
   background: rgba(103, 232, 209, .14);
@@ -296,13 +297,13 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 28px;
-  padding: 0 10px;
+  height: 30px;
+  padding: 0 11px;
   border-radius: 7px;
   border: 1px solid rgba(255, 255, 255, .11);
   background: rgba(255, 255, 255, .055);
-  color: rgba(230, 248, 244, .86);
-  font-size: 12px;
+  color: rgba(230, 248, 244, .88);
+  font-size: 13px;
   font-weight: 500;
   transition: background .16s ease, border-color .16s ease, color .16s ease;
 }
@@ -344,7 +345,7 @@
 #copilot-app .bvp-pv2-showcase figcaption {
   margin-top: 13px;
   color: var(--pv2-ink-muted);
-  font-size: 12px;
+  font-size: 13.5px;
   text-align: center;
 }
 #copilot-app .bvp-pv2-section {
@@ -556,10 +557,10 @@
 #copilot-app .bvp-pv2-face-switch button {
   border: 0;
   border-radius: 999px;
-  padding: 3px 10px;
+  padding: 4px 11px;
   background: transparent;
   color: var(--pv2-ink-muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 #copilot-app .bvp-pv2-face-switch button[aria-pressed="true"] {
   background: rgba(103, 232, 209, .17);
@@ -900,8 +901,8 @@
   --pv2-border-featured: rgba(103, 232, 209, .58);
   --pv2-shadow: 0 18px 44px rgba(0, 0, 0, .34);
   min-height: 100vh;
-  margin-top: -66px;
-  padding-top: 66px;
+  margin-top: -70px;
+  padding-top: 70px;
   overflow: visible;
   color: var(--pv2-ink);
   background: transparent;
@@ -984,25 +985,25 @@
   align-items: center;
   gap: 8px;
   flex: none;
-  min-height: 28px;
-  padding: 3px 12px 3px 4px;
+  min-height: 30px;
+  padding: 3px 13px 3px 4px;
   border: 1px solid var(--pv2-border);
   border-radius: 999px;
   background: var(--pv2-accent-soft);
   color: var(--pv2-ink-sub);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: .06em;
 }
 #copilot-app .bvp-pv2-chapter-num {
   display: inline-grid;
   place-items: center;
-  min-width: 26px;
-  height: 24px;
+  min-width: 28px;
+  height: 25px;
   border-radius: 999px;
   background: var(--pv2-accent);
   color: var(--pv2-accent-ink);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 #copilot-app .bvp-pv2-chapter-rule {
@@ -1014,7 +1015,7 @@
 #copilot-app .bvp-pv2-chapter-note {
   flex: none;
   color: var(--pv2-ink-muted);
-  font-size: 11px;
+  font-size: 12.5px;
   letter-spacing: .04em;
 }
 #copilot-app .bvp-pv2-act-nav {
@@ -1022,19 +1023,19 @@
   align-items: center;
   gap: 4px;
   flex: none;
-  padding: 3px;
+  padding: 3.5px;
   border: 1px solid var(--pv2-border);
   border-radius: 999px;
   background: var(--pv2-subcard);
 }
 #copilot-app .bvp-pv2-act-nav button {
-  min-height: 27px;
+  min-height: 29px;
   border: 0;
   border-radius: 999px;
-  padding: 0 10px;
+  padding: 0 12px;
   background: transparent;
   color: var(--pv2-ink-muted);
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 650;
   white-space: nowrap;
 }
@@ -1209,7 +1210,7 @@
 }
 #copilot-app .bvp-pv2-act--03 .bvp-pv2-device-headline p {
   margin: 0;
-  font-size: 14.5px;
+  font-size: 15.5px;
 }
 #copilot-app .bvp-pv2-act03-stage {
   margin-top: clamp(30px, 3.5vw, 42px);
@@ -1242,24 +1243,25 @@
   gap: 9px;
 }
 #copilot-app .bvp-pv2-device-head h3 {
-  font-size: 20px;
+  font-size: 22px;
   line-height: 1.25;
 }
 #copilot-app .bvp-pv2-device-head > div > span:not(.bvp-pv2-flagship-badge) {
   margin-top: 4px;
+  font-size: 13.5px;
 }
 #copilot-app .bvp-pv2-flagship-badge {
   display: inline-flex !important;
   align-items: center;
   gap: 4px;
   margin: 0 !important;
-  min-height: 22px;
-  padding: 0 9px;
+  min-height: 24px;
+  padding: 0 10px;
   border: 1px solid rgba(218, 255, 248, .38);
   border-radius: 999px;
   background: rgba(207, 255, 244, .20);
   color: #f4fffd;
-  font-size: 11px !important;
+  font-size: 12px !important;
   font-weight: 700;
 }
 #copilot-app .bvp-pv2-flagship-badge i {
@@ -1302,21 +1304,21 @@
 #copilot-app .bvp-pv2-capacity-hero p {
   margin: 6px 0 0;
   color: var(--pv2-ink-muted);
-  font-size: 13px;
+  font-size: 14px;
 }
 #copilot-app .bvp-pv2-buy--mini {
   display: flex;
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  height: 46px;
+  height: 48px;
   margin-top: 18px;
   padding: 0 18px 0 22px;
   border: 0;
   border-radius: 999px;
   background: linear-gradient(180deg, #0d3d36 0%, #072722 100%);
   color: #f4fffd;
-  font-size: 14.5px;
+  font-size: 15.5px;
   font-weight: 650;
 }
 #copilot-app .bvp-pv2-buy--mini:hover {
@@ -1340,8 +1342,8 @@
   gap: 10px;
   min-width: 0;
   color: var(--pv2-ink);
-  font-size: 13.5px;
-  line-height: 1.45;
+  font-size: 14.5px;
+  line-height: 1.48;
 }
 #copilot-app .bvp-pv2-checklist li > span:last-child {
   min-width: 0;
@@ -1421,13 +1423,13 @@
   display: inline-flex;
   align-items: center;
   flex: 1;
-  height: 46px;
+  height: 48px;
   padding: 0 22px;
   border: 1px solid rgba(214, 255, 246, .38);
   border-radius: 999px;
   background: linear-gradient(90deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, .14));
   color: #f7fffe;
-  font-size: 14.5px;
+  font-size: 15.5px;
   font-weight: 700;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28);
   backdrop-filter: blur(12px);
@@ -1437,8 +1439,8 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 46px;
-  height: 46px;
+  width: 48px;
+  height: 48px;
   border: 1px solid rgba(214, 255, 246, .38);
   border-radius: 50%;
   background: linear-gradient(90deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, .14));
@@ -1577,7 +1579,7 @@
   letter-spacing: -.01em;
 }
 #copilot-app .bvp-pv2-act--02 .bvp-pv2-arch-head > div > p:last-child {
-  font-size: 14.5px;
+  font-size: 15.5px;
 }
 #copilot-app .bvp-pv2-arch-head .bvp-pv2-switch {
   padding: 4px;
@@ -1586,10 +1588,10 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
 }
 #copilot-app .bvp-pv2-arch-head .bvp-pv2-switch button {
-  min-height: 34px;
-  padding: 0 16px;
+  min-height: 36px;
+  padding: 0 17px;
   color: #96b5b0;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 650;
 }
 #copilot-app .bvp-pv2-arch-head .bvp-pv2-switch button[aria-pressed="true"] {
@@ -1673,7 +1675,7 @@
   gap: 8px;
   min-height: 24px;
   color: #eaf7ff;
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 720;
   letter-spacing: .01em;
   background: transparent !important;
@@ -1735,7 +1737,7 @@
 }
 #copilot-app .bvp-pv2-float-card {
   display: inline-flex;
-  height: 33px;
+  height: 34px;
   align-items: center;
   gap: 7px;
   padding: 0 11px;
@@ -1746,7 +1748,7 @@
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   color: #102a30;
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -1779,7 +1781,7 @@
 #copilot-app .bvp-pv2-vault-meta h3 {
   margin: 0 0 10px;
   color: var(--pv2-ink);
-  font-size: 17.5px;
+  font-size: 18.5px;
   font-weight: 760;
   line-height: 1.3;
 }
@@ -1794,7 +1796,7 @@
 }
 #copilot-app .bvp-pv2-vault-pills li {
   display: inline-flex;
-  height: 26px;
+  height: 28px;
   align-items: center;
   gap: 5px;
   padding: 0 11px;
@@ -1802,7 +1804,7 @@
   border-radius: 999px;
   background: rgba(255, 255, 255, .06);
   color: #cde5f5;
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 560;
   white-space: nowrap;
 }
@@ -1812,21 +1814,21 @@
   color: #cbfcf1;
 }
 #copilot-app .bvp-pv2-vault-pills svg {
-  width: 12.5px;
-  height: 12.5px;
+  width: 13px;
+  height: 13px;
   color: #3dd6b5;
   flex: none;
 }
 #copilot-app .bvp-pv2-vault-foot {
   display: flex;
-  height: 34px;
+  height: 36px;
   align-items: center;
   justify-content: center;
   padding: 0 14px;
   border-radius: 9px;
   background: rgba(28, 56, 74, .52);
   color: #a9c6d8;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 540;
   text-align: center;
 }
@@ -1874,13 +1876,13 @@
 }
 #copilot-app .bvp-pv2-gate-pill {
   display: inline-flex;
-  height: 27px;
+  height: 28px;
   align-items: center;
   justify-content: center;
   gap: 4px;
   padding: 0 11px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 720;
   line-height: 1;
   white-space: nowrap;
@@ -1929,7 +1931,7 @@
   border-radius: 999px;
   background: #071918;
   color: #b5f5e7;
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 700;
   line-height: 1.35;
   white-space: nowrap;
