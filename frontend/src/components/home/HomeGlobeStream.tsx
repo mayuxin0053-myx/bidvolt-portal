@@ -53,19 +53,19 @@ const Globe = memo(function Globe() {
     <svg className="bvp-hv2-globe" viewBox="0 0 500 500" aria-hidden="true">
       <defs>
         <radialGradient id="hv2-sphere" cx="44%" cy="55%" r="56%">
-          <stop stopColor="#030c0e" />
-          <stop offset=".75" stopColor="#103334" stopOpacity=".5" />
-          <stop offset=".96" stopColor="#357272" stopOpacity=".32" />
-          <stop offset="1" stopColor="#8eded9" stopOpacity=".27" />
+          <stop style={{ stopColor: 'var(--hv2-sphere-0, #030c0e)', stopOpacity: 'var(--hv2-sphere-op-0, 1)' } as React.CSSProperties} />
+          <stop offset=".75" style={{ stopColor: 'var(--hv2-sphere-1, #103334)', stopOpacity: 'var(--hv2-sphere-op-1, .5)' } as React.CSSProperties} />
+          <stop offset=".96" style={{ stopColor: 'var(--hv2-sphere-2, #357272)', stopOpacity: 'var(--hv2-sphere-op-2, .32)' } as React.CSSProperties} />
+          <stop offset="1" style={{ stopColor: 'var(--hv2-sphere-3, #8eded9)', stopOpacity: 'var(--hv2-sphere-op-3, .27)' } as React.CSSProperties} />
         </radialGradient>
         <pattern id="hv2-land" width="3.6" height="3.6" patternUnits="userSpaceOnUse">
-          <circle cx="1.8" cy="1.8" r=".94" fill="#7bcac4" opacity=".65" />
+          <circle cx="1.8" cy="1.8" r=".98" style={{ fill: 'var(--hv2-globe-land-dot, #7bcac4)', opacity: 'var(--hv2-globe-land-op, .65)' } as React.CSSProperties} />
         </pattern>
         <clipPath id="hv2-disc"><circle cx="250" cy="250" r="245" /></clipPath>
       </defs>
-      <circle cx="250" cy="250" r="245" fill="url(#hv2-sphere)" stroke="#74e5dc" strokeOpacity=".26" />
+      <circle cx="250" cy="250" r="245" fill="url(#hv2-sphere)" style={{ stroke: 'var(--hv2-globe-rim, rgba(116, 229, 220, .26))' }} />
       <g clipPath="url(#hv2-disc)">
-        <g fill="none" stroke="#67e8d1" strokeOpacity=".14" strokeWidth=".9" transform="rotate(-15 250 250)">
+        <g fill="none" style={{ stroke: 'var(--hv2-globe-grid, rgba(103, 232, 209, .14))' }} strokeWidth=".9" transform="rotate(-15 250 250)">
           {[48, 95, 138, 177, 207, 229, 241].map(r => (
             <ellipse key={r} cx="250" cy="250" rx={r} ry="245" />
           ))}
@@ -74,19 +74,18 @@ const Globe = memo(function Globe() {
           ))}
         </g>
         {/* Dotted Asia–Pacific silhouette */}
-        <g fill="url(#hv2-land)" stroke="#8acfc9" strokeOpacity=".36" strokeWidth=".65">
+        <g fill="url(#hv2-land)" style={{ stroke: 'var(--hv2-globe-land-stroke, rgba(138, 207, 201, .36))' }} strokeWidth=".65">
           <path d="M74 85L161 18 236 30 260 45 286 41 330 68 347 64 374 81 400 79 417 98 395 102 409 118 390 134 385 119 366 121 351 141 360 147 346 166 326 172 334 190 327 196 315 179 305 191 292 188 311 209 316 232 302 249 282 255 276 267 257 265 269 286 260 301 253 310 240 304 229 284 238 308 248 329 238 327 218 291 212 274 198 263 175 274 162 299 151 302 133 265 121 249 109 248 95 227 58 197Z" />
           <path d="M382 157L375 178 362 191 348 194 344 201 362 200 380 185 387 167ZM324 239L319 252 324 257 329 242ZM326 272L316 276 326 292 332 290 341 313 349 309 343 287ZM279 318L304 307 315 322 295 341 278 336ZM227 332L268 351 309 357 299 364 251 355ZM341 334L380 336 400 353 377 356ZM329 380L362 366 370 376 383 363 413 398 398 432 365 436 350 423 310 427 301 406Z" />
         </g>
-        <g fill="#81f4df">{stars}</g>
+        <g style={{ fill: 'var(--hv2-globe-star, #81f4df)' }}>{stars}</g>
       </g>
-      <g fill="none" stroke="#86eddf" strokeWidth="1">
+      <g fill="none" style={{ stroke: 'var(--hv2-globe-orbit, #86eddf)' }} strokeWidth="1">
         <ellipse cx="250" cy="250" rx="276" ry="67" transform="rotate(-37 250 250)" opacity=".38" />
         <ellipse cx="250" cy="250" rx="289" ry="83" transform="rotate(12 250 250)" opacity=".23" />
       </g>
       {[[246, 91], [289, 175], [245, 219], [334, 247], [236, 296], [414, 365]].map(([x, y], i) => (
-        <circle key={i} className="bvp-hv2-beacon" cx={x} cy={y} r="2.6" fill="#adfff0"
-          style={{ animationDelay: -i * 0.6 + 's' }} />
+        <circle key={i} className="bvp-hv2-beacon" cx={x} cy={y} r="2.8" style={{ fill: 'var(--hv2-globe-beacon, #adfff0)', animationDelay: -i * 0.6 + 's' }} />
       ))}
     </svg>
   );
@@ -99,8 +98,8 @@ export function HomeGlobeStream({ notices, total, loading, onNavigate, inactive 
       <svg className="bvp-hv2-tracks" viewBox="0 0 455 400" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <linearGradient id="hv2-in">
-            <stop stopColor="#67e8d1" stopOpacity=".12" />
-            <stop offset="1" stopColor="#92ffed" stopOpacity=".63" />
+            <stop style={{ stopColor: 'var(--hv2-track-start, #67e8d1)', stopOpacity: 'var(--hv2-track-op-start, .12)' } as React.CSSProperties} />
+            <stop offset="1" style={{ stopColor: 'var(--hv2-track-end, #92ffed)', stopOpacity: 'var(--hv2-track-op-end, .63)' } as React.CSSProperties} />
           </linearGradient>
         </defs>
         {tracks.map((d, i) => (

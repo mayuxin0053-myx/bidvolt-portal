@@ -35,7 +35,7 @@ export function HomeDocStream({ inactive, onOpenProduct }: { inactive: boolean; 
         {[9, 29, 55, 76, 100].map((y, i) => (
           <g key={y} fill="none">
             <path id={'hv2-ray-' + i} d={'M0 ' + (34 + i * 9) + ' C145 ' + (34 + i * 9) + ' 112 ' + y + ' 200 ' + y}
-              stroke="#98f9ee" strokeOpacity=".32" />
+              style={{ stroke: 'var(--hv2-ray-stroke, rgba(152, 249, 238, .32))' }} />
             <use href={'#hv2-ray-' + i} className="bvp-hv2-pulse" style={{ animationDelay: -i * 0.85 + 's' }} />
           </g>
         ))}

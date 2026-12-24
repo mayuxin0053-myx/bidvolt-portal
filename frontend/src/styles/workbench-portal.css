@@ -207,6 +207,16 @@
 .bvp-wb2-page .bvp-workbench-secondary { border-color: var(--wb-input-border); background: var(--wb-input-bg); color: var(--wb-label); }
 .bvp-wb2-page .bvp-workbench-secondary:hover { border-color: var(--wb-focus); background: var(--wb-soft); color: var(--wb-soft-ink); }
 
+@media (min-width: 860px) and (max-height: 760px) {
+  .bvp-wb2-wrap { padding: 10px 0 14px; }
+  .bvp-wb2-showcase { min-height: 408px; padding: 20px 24px; }
+  .bvp-wb2-stage { height: clamp(146px, 22svh, 184px); margin: 2px 0; }
+  .bvp-wb2-pitch h1 { font-size: 21px; }
+  .bvp-wb2-convert { margin-top: 12px; padding-top: 10px; }
+  .bvp-wb2-auth { padding: 22px 28px; }
+  .bvp-wb2-head { margin-bottom: 16px; }
+  .bvp-wb2-trust { margin-top: 14px; }
+}
 @media (max-width: 859px) {
   .bvp-wb2-wrap { width: min(480px, calc(100% - 28px)); padding-top: 14px; }
   .bvp-wb2-card { grid-template-columns: 1fr; border-radius: 18px; }
