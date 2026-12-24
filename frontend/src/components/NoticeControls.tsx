@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import lockup from '../assets/yiju-lockup.svg';
 import lightLockup from '../assets/yiju-lockup-light.svg';
 import type { PortalRoute } from '../types/api';
 
@@ -18,21 +19,42 @@ export interface NoticeThemeProps {
   onThemeChange: (theme: Theme) => void;
 }
 
-export function ThemeSwitch({ theme, onThemeChange }: NoticeThemeProps) {
+export function ThemeSwitch({
+  theme,
+  onThemeChange,
+  variant = 'default',
+}: NoticeThemeProps & { variant?: 'default' | 'navbar' }) {
+  const isNav = variant === 'navbar';
   return (
-    <div className="bvp-nh-theme-switch" role="group" aria-label="页面主题切换">
-      <button type="button" aria-pressed={theme === 'light'} onClick={() => onThemeChange('light')}>
+    <div
+      className={`bvp-nh-theme-switch${isNav ? ' bvp-nh-theme-switch--nav' : ''}`}
+      role="group"
+      aria-label="页面主题切换"
+    >
+      <button
+        type="button"
+        aria-pressed={theme === 'light'}
+        aria-label="切换为浅色主题"
+        title="浅色主题"
+        onClick={() => onThemeChange('light')}
+      >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="4" fill="currentColor" />
           <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4L19 5" />
         </svg>
-        浅色
+        <span>浅色</span>
       </button>
-      <button type="button" aria-pressed={theme === 'dark'} onClick={() => onThemeChange('dark')}>
+      <button
+        type="button"
+        aria-pressed={theme === 'dark'}
+        aria-label="切换为深色主题"
+        title="深色主题"
+        onClick={() => onThemeChange('dark')}
+      >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z" fill="currentColor" />
         </svg>
-        深色
+        <span>深色</span>
       </button>
     </div>
   );
@@ -87,12 +109,14 @@ export function noticeDeadline(notice: { bid_doc_sell_end: string; ended: boolea
 
 export function PortalDarkFooter({
   onNavigate,
+  theme = 'dark',
 }: {
   onNavigate: (route: PortalRoute) => void;
+  theme?: Theme;
 }) {
   return (
-    <footer className="bvp-hv2-footer">
-      <img src={lightLockup} alt="YIJU 弈举智能投标" />
+    <footer className="bvp-hv2-footer" data-footer-theme={theme}>
+      <img src={theme === 'light' ? lockup : lightLockup} alt="YIJU 弈举智能投标" />
       <div>
         {PORTAL_FOOTER_NAV.map(([route, label]) => (
           <button key={route} type="button" onClick={() => onNavigate(route)}>

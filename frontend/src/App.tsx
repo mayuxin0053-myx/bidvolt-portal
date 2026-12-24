@@ -153,8 +153,8 @@ export const App: React.FC = () => {
       // Storage may be disabled. Keep the selection for this session.
     }
   };
-  const isNoticesModule = route === 'notices' || route === 'notice_detail' || route === 'download_extract' || route === 'support' || route === 'workbench';
-  const darkHeader = route === 'home' || route === 'product' || (isNoticesModule && noticesTheme === 'dark');
+  const isNoticesModule = route === 'product' || route === 'notices' || route === 'notice_detail' || route === 'download_extract' || route === 'support' || route === 'workbench';
+  const darkHeader = route === 'home' || (isNoticesModule && noticesTheme === 'dark');
 
   const [config, setConfig] = useState<PortalConfig | null>(null);
 
@@ -1000,6 +1000,9 @@ export const App: React.FC = () => {
       <Navbar
         currentRoute={route}
         darkHeader={darkHeader}
+        showThemeSwitch={isNoticesModule}
+        theme={noticesTheme}
+        onThemeChange={handleChangeNoticesTheme}
         bidbotStatus={bidbotStatus}
         workbenchSession={wbSession}
         portalSignedOut={portalSignedOut}
@@ -1025,6 +1028,7 @@ export const App: React.FC = () => {
 
           {route === 'product' && (
             <ProductPage
+              theme={noticesTheme}
               onNavigate={navigate}
               onOpenBuy={handleOpenBuy}
               onOpenVideo={handleOpenVideo}

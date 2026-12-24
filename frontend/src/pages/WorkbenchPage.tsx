@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ResolveWorkstationError, resolveWorkstationByAccount } from '../api/portal';
-import { ThemeSwitch, type NoticeThemeProps } from '../components/NoticeControls';
+import type { NoticeThemeProps } from '../components/NoticeControls';
 import {
   fetchBidbotStatus,
   helperWorkbenchLogin,
@@ -510,7 +510,6 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
   onInstallBidbot,
   onOpenBuy,
   theme,
-  onThemeChange,
 }) => {
   const isLoggedIn = Boolean(session?.authenticated && session.user?.username);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -534,9 +533,6 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
   return (
     <div className="bvp-wbl-page bvp-wb2-page" data-theme={theme}>
       <div className="bvp-wb2-wrap">
-        <div className="bvp-wb2-topbar">
-          <ThemeSwitch theme={theme} onThemeChange={onThemeChange} />
-        </div>
         <section className="bvp-wb2-card" aria-label="弈举投标工作台连接门户">
           <div className="bvp-wb2-showcase">
             <div className="bvp-wb2-kicker"><span aria-hidden="true" />企业内网专属编标中枢</div>
