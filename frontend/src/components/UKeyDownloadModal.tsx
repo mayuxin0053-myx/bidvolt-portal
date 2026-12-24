@@ -55,6 +55,7 @@ const checks = {
   certificateError: { icon: 'alert', label: '证书检测异常', tone: 'warning' },
   timeout: { icon: 'alert', label: '签章通信超时', tone: 'warning' },
   unknown: { icon: 'alert', label: '签章检测异常', tone: 'warning' },
+  blocked: { icon: 'alert', label: '当前页面无法检测', tone: 'warning' },
   pending: { icon: 'alert', label: '待助手启动后检测', tone: 'warning' },
   restricted: { icon: 'alert', label: '需手动启动', tone: 'warning' },
   unsupported: { icon: 'alert', label: '助手版本过旧', tone: 'warning' },
@@ -153,9 +154,10 @@ function DownloadPrecheck({
     };
   }, [refresh]);
 
-  const helperState = helperStateOf(bidbotStatus);
+  const blocked = result?.state === 'blocked';
+  const helperState = blocked ? 'blocked' : helperStateOf(bidbotStatus);
   const version = bidbotStatus.reachable && bidbotStatus.version;
-  const signing = result && sameHelper(result.helper, bidbotStatus) ? result : null;
+  const signing = result && (blocked || sameHelper(result.helper, bidbotStatus)) ? result : null;
 
   const signingState: CheckState =
     helperState === 'offline'

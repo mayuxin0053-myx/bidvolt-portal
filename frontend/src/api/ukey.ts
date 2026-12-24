@@ -36,11 +36,39 @@ const BIDBOT_BRIDGE_STORAGE_KEY = 'bidvolt_portal_bidbot_bridge_url_v1';
 
 const DEFAULT_BIDBOT_BRIDGE_URL = 'http://127.0.0.1:58910';
 
+// 与 ukey-client/workbench_bridge.py 的 DEFAULT_TRUSTED_PORTAL_ORIGINS 保持一致。
+const TRUSTED_PORTAL_ORIGINS = new Set([
+  'https://www.yijutoubiao.com',
+  'https://yijutoubiao.com',
+  'http://127.0.0.1:5173',
+  'http://localhost:5173',
+  'http://127.0.0.1:8080',
+  'http://localhost:8080',
+]);
+
 function localPortalBridge(): string {
+  if (!TRUSTED_PORTAL_ORIGINS.has(window.location.origin)) return '';
   const base = getSavedBidbotBridgeUrl();
-  if (!['http://127.0.0.1:5173', 'http://localhost:5173'].includes(window.location.origin) ||
-      !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base)) return '';
+  if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base)) return '';
   return base.replace('://localhost:', '://127.0.0.1:');
+}
+
+function bridgeBlockedMessage(): string {
+  return TRUSTED_PORTAL_ORIGINS.has(window.location.origin)
+    ? '本机助手地址无效，请检查地址后重新检测。'
+    : '当前页面来源不在受信任官网白名单中，请从正式官网打开后重新检测。';
+}
+
+// 所有官网 → 助手请求都在发送前检查来源和目标。Origin、Host 与预检由浏览器生成。
+function fetchBridge(path: string, init: RequestInit, expectedBase?: string): Promise<Response> {
+  const base = localPortalBridge();
+  if (!base) throw new LocalBridgeError(bridgeBlockedMessage(), 0, 'BRIDGE_BLOCKED');
+  if (expectedBase && base !== expectedBase) {
+    throw new LocalBridgeError('本机助手地址已变化，请重新检测。', 0, 'BRIDGE_CHANGED');
+  }
+  const headers = new Headers(init.headers);
+  headers.set('X-BidVolt-Bridge', '1');
+  return fetch(`${base}${path}`, { ...init, headers, credentials: 'omit', cache: 'no-store', redirect: 'error' });
 }
 
 // 与 ukey-client/ukey_login.py:351 保持一致的默认 proID
@@ -104,17 +132,10 @@ export function createOfflineBidbotStatus(): BidbotBridgeStatus {
 }
 
 export async function fetchBidbotStatus(timeoutMs = 1800): Promise<BidbotBridgeStatus> {
-  const base = getSavedBidbotBridgeUrl();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const resp = await fetch(`${base}/status`, {
-      method: 'GET',
-      credentials: 'omit',
-      cache: 'no-store',
-      headers: { 'X-BidVolt-Bridge': '1' },
-      signal: controller.signal,
-    });
+    const resp = await fetchBridge('/status', { signal: controller.signal });
     if (!resp.ok) {
       return createOfflineBidbotStatus();
     }
@@ -152,10 +173,7 @@ export async function fetchSettlementMobile(identity: BidbotBridgeStatus, signal
   if (isNewerVersion(identity.version, '1.0.5') ||
       (window.location.hostname === 'localhost' && identity.version === '1.0.5')) return '请升级投标助手';
   try {
-    const response = await fetch(`${base}/status?contact=1`, {
-      signal, cache: 'no-store', credentials: 'omit', redirect: 'error',
-      headers: { 'X-BidVolt-Bridge': '1' },
-    });
+    const response = await fetchBridge('/status?contact=1', { signal }, base);
     if (!response.ok) return '暂不可用';
     const current = await response.json();
     if (!current?.ok || !current.running || !current.configured ||
@@ -169,7 +187,7 @@ export async function fetchSettlementMobile(identity: BidbotBridgeStatus, signal
 
 const signingStates = ['ready', 'missingKey', 'certificateError', 'unknown', 'starting', 'notFound', 'restricted', 'failed', 'timeout', 'offline'] as const;
 export type SigningCheck = {
-  state: typeof signingStates[number] | 'pending' | 'unsupported';
+  state: typeof signingStates[number] | 'pending' | 'unsupported' | 'blocked';
   message: string;
   helper: BidbotBridgeStatus;
 };
@@ -179,22 +197,19 @@ export async function checkSigningClient(
   refreshHelper = fetchBidbotStatus,
 ): Promise<SigningCheck> {
   const base = localPortalBridge();
+  if (!base) return { helper: createOfflineBidbotStatus(), state: 'blocked', message: bridgeBlockedMessage() };
   const helper = await refreshHelper();
   // 只信任助手的状态枚举。助手离线、版本过旧时，不从网页直接读取证书。
   if (!helper.reachable || !helper.running) return { helper, state: 'pending', message: '' };
-  if (!base || base !== localPortalBridge()) {
-    return { helper, state: 'unknown', message: '当前页面无法连接本机签章检测，请从本机官网重新检测。' };
-  }
   if (!/^\d+\.\d+\.\d+$/.test(helper.version) || isNewerVersion(helper.version, '1.0.7')) {
     return { helper, state: 'unsupported', message: '当前助手版本不支持签章检测，请升级投标助手后重新检测。' };
   }
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 4500);
   try {
-    const response = await fetch(`${base}/signing/${allowStart ? 'ensure' : 'check'}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-BidVolt-Bridge': '1' }, body: '{}',
-      cache: 'no-store', credentials: 'omit', redirect: 'error', signal: controller.signal,
-    });
+    const response = await fetchBridge(allowStart ? '/signing/ensure' : '/signing/check', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: controller.signal,
+    }, base);
     if (response.ok && base === localPortalBridge()) {
       const data = await response.json();
       if (data?.ok === true && signingStates.includes(data.state) && typeof data.message === 'string') {
@@ -210,7 +225,8 @@ export async function checkSigningClient(
         return { helper, state: data.state, message: data.message };
       }
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof LocalBridgeError) return { helper, state: 'unknown', message: err.message };
     if (controller.signal.aborted) return { helper, state: 'timeout', message: '等待签章服务响应超时，无法确认电子钥匙状态。请检查优泰客户端后重新检测。' };
   } finally {
     window.clearTimeout(timer);
@@ -232,15 +248,12 @@ export async function createLocalDownloadTask(
   payload: CreateLocalTaskPayload,
   timeoutMs = 4000,
 ): Promise<LocalDownloadTask> {
-  const base = getSavedBidbotBridgeUrl();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const resp = await fetch(`${base}/tasks`, {
+    const resp = await fetchBridge('/tasks', {
       method: 'POST',
-      credentials: 'omit',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json', 'X-BidVolt-Bridge': '1' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
@@ -271,17 +284,10 @@ export async function createLocalDownloadTask(
 }
 
 export async function fetchLocalDownloadTasks(timeoutMs = 2500): Promise<LocalTasksListResponse> {
-  const base = getSavedBidbotBridgeUrl();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const resp = await fetch(`${base}/tasks`, {
-      method: 'GET',
-      credentials: 'omit',
-      cache: 'no-store',
-      headers: { 'X-BidVolt-Bridge': '1' },
-      signal: controller.signal,
-    });
+    const resp = await fetchBridge('/tasks', { signal: controller.signal });
     if (!resp.ok) {
       return { ok: false, download_dir: '', default_download_dir: '', tasks: [] };
     }
@@ -303,17 +309,10 @@ export async function fetchLocalDownloadTask(
   taskId: string,
   timeoutMs = 2500,
 ): Promise<LocalDownloadTask | null> {
-  const base = getSavedBidbotBridgeUrl();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const resp = await fetch(`${base}/tasks/${encodeURIComponent(taskId)}`, {
-      method: 'GET',
-      credentials: 'omit',
-      cache: 'no-store',
-      headers: { 'X-BidVolt-Bridge': '1' },
-      signal: controller.signal,
-    });
+    const resp = await fetchBridge(`/tasks/${encodeURIComponent(taskId)}`, { signal: controller.signal });
     if (!resp.ok) return null;
     const data = (await resp.json()) as { ok?: boolean; task?: LocalDownloadTask };
     return data.ok && data.task ? data.task : null;
@@ -328,15 +327,12 @@ export async function openLocalFolder(
   params: { task_id?: string; open_root?: boolean },
   timeoutMs = 3000,
 ): Promise<{ ok: boolean; path: string }> {
-  const base = getSavedBidbotBridgeUrl();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const resp = await fetch(`${base}/open-folder`, {
+    const resp = await fetchBridge('/open-folder', {
       method: 'POST',
-      credentials: 'omit',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json', 'X-BidVolt-Bridge': '1' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
       signal: controller.signal,
     });
@@ -385,18 +381,14 @@ export async function extractLocalArchiveViaBidbot(
   file: File,
   timeoutMs = 120000,
 ): Promise<LocalDownloadTask> {
-  const base = getSavedBidbotBridgeUrl();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const resp = await fetch(`${base}/extract-local`, {
+    const resp = await fetchBridge('/extract-local', {
       method: 'POST',
-      credentials: 'omit',
-      cache: 'no-store',
       headers: {
         'Content-Type': 'application/octet-stream',
         'X-Filename': encodeURIComponent(file.name || '本地压缩包.zip'),
-        'X-BidVolt-Bridge': '1',
       },
       body: file,
       signal: controller.signal,
@@ -442,15 +434,12 @@ export function triggerBidbotProtocolWake(): void {
 export async function openBidbotSettings(
   timeoutMs = 2200,
 ): Promise<{ ok: boolean; viaProtocol?: boolean }> {
-  const base = getSavedBidbotBridgeUrl();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const resp = await fetch(`${base}/open-settings`, {
+    const resp = await fetchBridge('/open-settings', {
       method: 'POST',
-      credentials: 'omit',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json', 'X-BidVolt-Bridge': '1' },
+      headers: { 'Content-Type': 'application/json' },
       body: '{}',
       signal: controller.signal,
     });
@@ -460,7 +449,8 @@ export async function openBidbotSettings(
         return { ok: true };
       }
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof LocalBridgeError) return { ok: false };
     // fallback to bidbot:// protocol below
   } finally {
     window.clearTimeout(timer);
@@ -592,24 +582,13 @@ export async function probeLocalUKey(endpoint: string, timeoutMs = 4000): Promis
 
 // ── 本机助手工作台会话与后台静默送标回环接口（全部带 X-BidVolt-Bridge: 1, credentials: 'omit', cache: 'no-store'） ──
 
-const BRIDGE_HEADERS = {
-  'X-BidVolt-Bridge': '1',
-};
-
 export async function fetchHelperWorkbenchSession(
   timeoutMs = 2000,
 ): Promise<HelperWorkbenchSession | null> {
-  const base = getSavedBidbotBridgeUrl();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const resp = await fetch(`${base}/workbench/session`, {
-      method: 'GET',
-      credentials: 'omit',
-      cache: 'no-store',
-      headers: BRIDGE_HEADERS,
-      signal: controller.signal,
-    });
+    const resp = await fetchBridge('/workbench/session', { signal: controller.signal });
     if (!resp.ok) return null;
     const data = (await resp.json()) as Partial<HelperWorkbenchSession>;
     return {
@@ -630,18 +609,12 @@ export async function helperWorkbenchLogin(
   payload: { workbench_url: string; username: string; password: string },
   timeoutMs = 15000,
 ): Promise<HelperLoginResponse> {
-  const base = getSavedBidbotBridgeUrl();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const resp = await fetch(`${base}/workbench/login`, {
+    const resp = await fetchBridge('/workbench/login', {
       method: 'POST',
-      credentials: 'omit',
-      cache: 'no-store',
-      headers: {
-        'Content-Type': 'application/json',
-        ...BRIDGE_HEADERS,
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
@@ -679,18 +652,12 @@ export async function helperWorkbenchLogin(
 }
 
 export async function helperWorkbenchLogout(timeoutMs = 4000): Promise<{ authenticated: boolean }> {
-  const base = getSavedBidbotBridgeUrl();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const resp = await fetch(`${base}/workbench/logout`, {
+    const resp = await fetchBridge('/workbench/logout', {
       method: 'POST',
-      credentials: 'omit',
-      cache: 'no-store',
-      headers: {
-        'Content-Type': 'application/json',
-        ...BRIDGE_HEADERS,
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: '{}',
       signal: controller.signal,
     });
@@ -707,11 +674,9 @@ export async function helperWorkbenchLogout(timeoutMs = 4000): Promise<{ authent
 export async function helperRefreshOrigin(workbenchUrl: string): Promise<
   (HelperWorkbenchSession & { switched: boolean }) | { revoked: true; workbench_url: string }
 > {
-  const resp = await fetch(`${getSavedBidbotBridgeUrl()}/workbench/refresh-origin`, {
+  const resp = await fetchBridge('/workbench/refresh-origin', {
     method: 'POST',
-    credentials: 'omit',
-    cache: 'no-store',
-    headers: { 'Content-Type': 'application/json', ...BRIDGE_HEADERS },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ workbench_url: workbenchUrl }),
     signal: AbortSignal.timeout(9000),
   });
@@ -737,18 +702,12 @@ export async function helperRefreshOrigin(workbenchUrl: string): Promise<
 export async function helperRequestSsoTicket(
   timeoutMs = 13000,
 ): Promise<{ sso_ticket: string; ticket_expires_in: number; workbench_url?: string }> {
-  const base = getSavedBidbotBridgeUrl();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const resp = await fetch(`${base}/workbench/sso-ticket`, {
+    const resp = await fetchBridge('/workbench/sso-ticket', {
       method: 'POST',
-      credentials: 'omit',
-      cache: 'no-store',
-      headers: {
-        'Content-Type': 'application/json',
-        ...BRIDGE_HEADERS,
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: '{}',
       signal: controller.signal,
     });
@@ -792,18 +751,12 @@ export async function helperStartSendBid(
   },
   timeoutMs = 20000,
 ): Promise<{ job_id: string; status: string }> {
-  const base = getSavedBidbotBridgeUrl();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const resp = await fetch(`${base}/workbench/send-bid`, {
+    const resp = await fetchBridge('/workbench/send-bid', {
       method: 'POST',
-      credentials: 'omit',
-      cache: 'no-store',
-      headers: {
-        'Content-Type': 'application/json',
-        ...BRIDGE_HEADERS,
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
@@ -837,17 +790,10 @@ export async function helperGetSendBidJob(
   jobId: string,
   timeoutMs = 5000,
 ): Promise<SendBidJob> {
-  const base = getSavedBidbotBridgeUrl();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const resp = await fetch(`${base}/workbench/send-bid/${encodeURIComponent(jobId)}`, {
-      method: 'GET',
-      credentials: 'omit',
-      cache: 'no-store',
-      headers: BRIDGE_HEADERS,
-      signal: controller.signal,
-    });
+    const resp = await fetchBridge(`/workbench/send-bid/${encodeURIComponent(jobId)}`, { signal: controller.signal });
     const data = (await resp.json().catch(() => ({}))) as SendBidJob & {
       code?: string;
       message?: string;
