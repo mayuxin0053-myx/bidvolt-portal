@@ -1,9 +1,9 @@
-﻿; 弈举投标助手 Inno Setup 6 中文标准安装脚本
+; 弈举投标助手 Inno Setup 6 中文标准安装脚本
 ; 用法：由 build.cmd 自动调用 ISCC.exe 传入 /DAppVersion 等参数编译
 ; 特性：中文安装向导、默认免 UAC 当前用户安装、覆盖升级自动关闭旧实例且保留 %APPDATA%\BidCopilot 配置、注册 bidbot:// 协议
 
 #ifndef AppVersion
-  #define AppVersion "1.1.1"
+  #define AppVersion "1.1.2"
 #endif
 #ifndef AppName
   #define AppName "BidCopilot"

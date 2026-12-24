@@ -80,7 +80,7 @@ for (const origin of origins) {
   });
 }
 
-const task = { project_code: 'test', notice_title: '测试项目', packages: ['包1'] };
+const task = { project_code: 'test', lot_name: '测试分标', notice_title: '测试项目', packages: ['包1'] };
 const routes = [
   ['GET', '/tasks', () => api.fetchLocalDownloadTasks()],
   ['GET', '/tasks/id', () => api.fetchLocalDownloadTask('id')],

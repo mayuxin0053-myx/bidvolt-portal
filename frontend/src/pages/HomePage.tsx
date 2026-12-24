@@ -18,7 +18,7 @@ const FOOTER_NAV: Array<[PortalRoute, string]> = [
   ['notices', '国网标讯大厅'],
   ['product', '产品介绍'],
   ['support', '产品支持'],
-  ['download_extract', '下载招标文件并解压'],
+  ['download_extract', '已下载招标文件'],
   ['workbench', '弈举投标工作台'],
 ];
 

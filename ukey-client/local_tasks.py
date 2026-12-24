@@ -19,13 +19,16 @@ import logging
 import os
 import queue
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
+import unicodedata
 import uuid
+import zipfile
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 
 import app_config
@@ -34,6 +37,7 @@ from local_extractor import (
     extract_archives_to_folder,
     format_file_size,
 )
+from task_runner import LotDownloadError, run_local_downloads
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +93,52 @@ def compute_file_sha256(file_path: Path) -> tuple[str, int]:
     return h.hexdigest().lower(), total
 
 
+_MAX_FINGERPRINT_BYTES = 512 * 1024 * 1024
+_MAX_FINGERPRINT_ENTRIES = 10_000
+
+
+def compute_archive_content_fingerprint(path: Path, fallback_sha256: str) -> str:
+    """只读 ZIP 成员，忽略顺序、时间、压缩方式。异常时保留原件 SHA-256。"""
+    try:
+        if path.stat().st_size > _MAX_FINGERPRINT_BYTES or not zipfile.is_zipfile(path):
+            return fallback_sha256
+        # 在 ZipFile 构造 ZipInfo 列表前限制中央目录大小，避免大量空成员耗尽内存。
+        with path.open("rb") as source:
+            source.seek(max(0, path.stat().st_size - (65535 + 22)))
+            tail = source.read()
+        footer = tail.rfind(b"PK\x05\x06")
+        if footer < 0:
+            return fallback_sha256
+        entries, directory_bytes = struct.unpack_from("<HI", tail, footer + 10)
+        if entries > _MAX_FINGERPRINT_ENTRIES or directory_bytes > 8 * 1024 * 1024:
+            return fallback_sha256
+        members: list[tuple[str, str]] = []
+        with zipfile.ZipFile(path) as archive:
+            infos = archive.infolist()
+            if len(infos) > _MAX_FINGERPRINT_ENTRIES or sum(i.file_size for i in infos) > _MAX_FINGERPRINT_BYTES:
+                return fallback_sha256
+            budget = _MAX_FINGERPRINT_BYTES
+            for info in infos:
+                if info.is_dir():
+                    continue
+                name = PurePosixPath(unicodedata.normalize("NFC", info.filename.replace("\\", "/")))
+                if name.is_absolute() or ".." in name.parts or info.flag_bits & 1:
+                    return fallback_sha256
+                digest = hashlib.sha256()
+                with archive.open(info) as stream:
+                    while chunk := stream.read(1024 * 1024):
+                        budget -= len(chunk)
+                        if budget < 0:
+                            return fallback_sha256
+                        digest.update(chunk)
+                members.append((name.as_posix(), digest.hexdigest()))
+        raw = json.dumps(sorted(members), ensure_ascii=False, separators=(",", ":"))
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    except Exception as exc:
+        logger.warning("原包内容指纹不可用，沿用原件校验值 type=%s", type(exc).__name__)
+        return fallback_sha256
+
+
 def _ensure_archives_dir() -> Path:
     root = app_config.archives_dir()
     root.mkdir(parents=True, exist_ok=True)
@@ -106,6 +156,7 @@ def _archive_single_file_atomically(
     notice_id: Any,
     lot_code: str,
     package_name: str,
+    lot_name: str = "",
     original_name: str | None = None,
 ) -> dict[str, Any]:
     """将原始压缩包原子拷贝保存至助手专属 archives 目录，返回内部索引记录。"""
@@ -144,11 +195,13 @@ def _archive_single_file_atomically(
         "archive_id": archive_id,
         "notice_id": "" if notice_id is None else str(notice_id),
         "lot_code": str(lot_code or "").strip(),
+        "lot_name": str(lot_name or "").strip(),
         "package_name": str(package_name or "").strip(),
         "archive_name": display_name,
         "stored_filename": stored_filename,
         "size": size,
         "sha256": sha.hexdigest().lower(),
+        "content_sha256": compute_archive_content_fingerprint(dest_path, sha.hexdigest()),
         "created_at": _now_utc_iso(),
         "expired": False,
     }
@@ -182,6 +235,8 @@ def _project_archive_public(record: dict[str, Any], *, default_notice_id: Any = 
         "archive_id": str(record.get("archive_id") or ""),
         "notice_id": nid,
         "lot_code": str(record.get("lot_code") or default_lot_code or ""),
+        "lot_name": str(record.get("lot_name") or ""),
+        "content_sha256": str(record.get("content_sha256") or ""),
         "package_name": str(record.get("package_name") or default_pkg or ""),
         "archive_name": str(record.get("archive_name") or ""),
         "size": int(record.get("size") or 0),
@@ -199,6 +254,8 @@ def project_task_for_api(task: dict[str, Any]) -> dict[str, Any]:
         raw_records = []
     tid = str(copy.get("task_id") or "")
     copy["local_task_id"] = tid
+    copy["progress_text"] = copy.get("stage", "")
+    copy["error_message"] = copy.get("error_msg", "")
     copy["archives"] = [
         _project_archive_public(
             rec,
@@ -212,81 +269,51 @@ def project_task_for_api(task: dict[str, Any]) -> dict[str, Any]:
     return copy
 
 
-def _real_ecp_downloader(
-    cfg: dict[str, Any],
-    task: dict[str, Any],
-    temp_work_dir: Path,
-    on_stage: Callable[[str], None],
-) -> dict[str, Any]:
-    """与原 task_runner.py 保持 100% 参数契约一致的国网真机下载调用。"""
-    from ecp_flow import ukey_login_test
-
-    project_code = str(task.get("project_code") or "").strip()
-    subbid_name = str(task.get("lot_name") or task.get("subbid_name") or "").strip()
-    lot_code = str(task.get("lot_code") or "").strip()
-
-    try:
-        popup_batch_max = int(cfg.get("popup_batch_max", 25) or 25)
-        if popup_batch_max <= 0:
-            popup_batch_max = 25
-    except (TypeError, ValueError):
-        popup_batch_max = 25
-
-    try:
-        expected_package_count = int(task.get("expected_package_count") or len(task.get("packages") or []) or 0)
-    except (TypeError, ValueError):
-        expected_package_count = 0
-
-    on_stage("正在通过国网 UKey 登录 ECP 并拉取标书压缩包")
-    return asyncio.run(
-        ukey_login_test(
-            project_code=project_code,
-            subbid_name=subbid_name,
-            lot_code=lot_code or None,
-            username=cfg["ecp_username"],
-            password=cfg["ecp_password"],
-            ukey_pin=cfg["ukey_pin"],
-            page_click_delay_sec=cfg.get("page_click_delay_sec", 1),
-            settlement_user_name=cfg.get("settlement_user_name") or None,
-            settlement_mobile=cfg.get("settlement_mobile") or None,
-            settlement_org_addr=cfg.get("settlement_org_addr") or None,
-            settlement_zip=cfg.get("settlement_zip") or None,
-            settlement_tel=cfg.get("settlement_tel") or None,
-            settlement_email=cfg.get("settlement_email") or None,
-            ecp_headless=cfg.get("ecp_headless") or None,
-            download_dir=str(temp_work_dir),
-            popup_batch_max=popup_batch_max,
-            expected_package_count=expected_package_count,
-            robot=None,
-        )
-    )
+def normalize_lot_field(value: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", value or "").split()).casefold()
 
 
-def _collect_downloaded_artifacts(result: dict[str, Any], temp_work_dir: Path) -> list[Path]:
-    """收集 ecp_flow 返回的或落在临时工作目录中的有效下载文件。"""
-    candidates: list[Path] = []
-    seen: set[str] = set()
-    for raw in result.get("downloaded_files") or []:
-        if not raw:
-            continue
-        p = Path(str(raw))
-        if p.is_file() and p.stat().st_size > 0:
-            key = str(p.resolve())
-            if key not in seen:
-                seen.add(key)
-                candidates.append(p)
-    if not candidates and temp_work_dir.is_dir():
-        for p in sorted(temp_work_dir.rglob("*")):
-            if not p.is_file():
-                continue
-            if p.suffix.lower() in (".crdownload", ".tmp", ".part"):
-                continue
-            if p.stat().st_size > 0:
-                key = str(p.resolve())
-                if key not in seen:
-                    seen.add(key)
-                    candidates.append(p)
-    return candidates
+def lot_identity(lot: dict[str, Any]) -> tuple[str, str]:
+    return normalize_lot_field(lot.get("lot_code", "")), normalize_lot_field(lot.get("lot_name", ""))
+
+
+def normalize_lots(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """旧单分标与新版数组统一为非空有序清单，白名单投影后持久化。"""
+    raw = payload.get("lots", [payload])
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("请选择至少一个分标")
+    result = []
+    seen: set[tuple[str, str]] = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValueError("分标参数无效")
+        name = item.get("lot_name")
+        if "lots" not in payload and "lot_name" not in item:
+            name = item.get("subbid_name")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("分标名称 lot_name 不能为空")
+        code = item.get("lot_code") or ""
+        lot_id = item.get("lot_id")
+        packages = item.get("packages", [])
+        if not isinstance(code, str) or (lot_id is not None and not isinstance(lot_id, (int, str))):
+            raise ValueError("分标编号无效")
+        if not isinstance(packages, list) or not all(isinstance(pkg, (str, dict)) for pkg in packages):
+            raise ValueError("分包清单无效")
+        packages = [str(pkg.get("package_name") or "") if isinstance(pkg, dict) else pkg.strip() for pkg in packages]
+        count = item.get("package_count", item.get("expected_package_count"))
+        if count is None:
+            count = len(packages)
+        if isinstance(count, str) and count.isdecimal() and len(count) < 10:
+            count = int(count)
+        if type(count) is not int or count < 0:
+            raise ValueError("分包数量无效")
+        lot = {"lot_id": lot_id, "lot_code": code.strip(), "lot_name": name.strip(),
+               "package_count": count or len(packages), "packages": packages}
+        key = lot_identity(lot)
+        if key not in seen:
+            seen.add(key)
+            result.append(lot)
+    return result
 
 
 def open_folder_in_explorer(target_dir: Path) -> None:
@@ -332,7 +359,7 @@ class LocalDownloadManager:
         auto_start: bool = True,
     ) -> None:
         self._config_loader = config_loader or _resolve_config_loader
-        self._downloader = downloader or _real_ecp_downloader
+        self._downloader = downloader
         self._on_change = on_change
         self._lock = threading.RLock()
         self._queue: queue.Queue[str | None] = queue.Queue()
@@ -535,31 +562,102 @@ class LocalDownloadManager:
     def verify_archives_for_send(
         self,
         *,
-        local_task_id: str,
+        local_task_id: str = "",
         archive_ids: list[str] | None = None,
+        source_task_ids: list[str] | None = None,
         notice_id: str = "",
         lot_code: str = "",
+        lot_name: str = "",
         package_name: str = "",
+        lots: list[dict[str, Any]] | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        """根据 local_task_id 与可选 archive_ids 从本机索引实核原包存在且 SHA-256 一致。
+        """从本机索引解析归属。联合送标只接受同公告、整组齐全、无重复的原包。"""
+        def mismatch(message: str) -> ArchiveValidationError:
+            return ArchiveValidationError(409, "SELECTION_MISMATCH", message)
 
-        规则：
-        - 绝不接受网页传入的绝对文件路径；
-        - 若未传 archive_ids，则默认返回该任务下全部就绪原包（由送标引擎合并传入同 1 个写标项目后统一触发 1 次解析）；
-        - 校验 notice_id / lot_code 匹配（传值时），不符报 409 SELECTION_MISMATCH；
-        - 历史未留原包或原包已删/过期报 404 FILE_NOT_FOUND；
-        - 任务未完成或 SHA-256 损坏报 409 FILE_NOT_READY。
-        """
-        tid = str(local_task_id or "").strip()
-        if not tid:
-            raise ArchiveValidationError(404, "FILE_NOT_FOUND", "缺少本地任务标识，请先下载招标文件原包")
+        for ids in (source_task_ids, archive_ids):
+            if ids is not None and (not isinstance(ids, list) or not ids
+                                    or not all(isinstance(x, str) and x.strip() for x in ids)):
+                raise mismatch("任务或原包标识无效")
+        tids = list(dict.fromkeys(x.strip() for x in source_task_ids or []))
+        anchor = str(local_task_id or "").strip()
+        if anchor and tids and anchor not in tids:
+            raise mismatch("所选任务不包含当前下载记录")
+        wanted = set(x.strip() for x in archive_ids or [])
+        if len(wanted) != len(archive_ids or []):
+            raise mismatch("原包标识重复")
 
         with self._lock:
-            raw_task = self._get_raw_task_locked(tid)
-            if raw_task is None:
-                raise ArchiveValidationError(404, "FILE_NOT_FOUND", "未找到对应的本机下载任务，请重新下载或手动选择原包")
-            task_snap = json.loads(json.dumps(raw_task, ensure_ascii=False))
+            # 兼容只给出 archive_ids 的请求；显式提供来源时绝不扩展到其他任务。
+            if not tids and wanted:
+                tids = [
+                    t["task_id"] for t in self._tasks
+                    if any(r.get("archive_id") in wanted for r in t.get("_archive_records") or [])
+                ]
+                if anchor and anchor not in tids:
+                    raise mismatch("指定的原包不属于当前任务")
+            if not tids and anchor:
+                tids = [anchor]
+            if not tids:
+                raise ArchiveValidationError(404, "FILE_NOT_FOUND", "未找到对应的本机下载任务")
+            snapshots = []
+            for tid in tids:
+                task = self._get_raw_task_locked(tid)
+                if task is None:
+                    raise ArchiveValidationError(404, "FILE_NOT_FOUND", "未找到对应的本机下载任务")
+                snapshots.append(json.loads(json.dumps(task, ensure_ascii=False)))
 
+        nid = str(notice_id or snapshots[0].get("notice_id") or "").strip()
+        combined = len(snapshots) > 1 or any(len(t.get("lots") or []) > 1 for t in snapshots)
+        if combined and (not nid or lot_code or lot_name):
+            raise mismatch("联合送标须指定同一公告，不能仅指定首个分标")
+        actual_lots: list[dict[str, Any]] = []
+        verified: list[dict[str, Any]] = []
+        for task in snapshots:
+            if combined and str(task.get("notice_id") or "").strip() != nid:
+                raise mismatch("不能合并其他公告的原包")
+            task_lots = task.get("lots") or [{"lot_code": task.get("lot_code"), "lot_name": task.get("lot_name")}]
+            if lot_name and task.get("lot_name") and normalize_lot_field(lot_name) != lot_identity(task)[1]:
+                raise mismatch("所选分标名称与本机记录不一致")
+            actual_lots.extend(task_lots)
+            records = task.get("_archive_records") or []
+            ids = {rec.get("archive_id") for rec in records}
+            selected = ids & wanted if wanted else ids
+            if wanted and (not selected or (combined and selected != ids)):
+                raise mismatch("请完整选择来源任务中的所有原包")
+            items = self._verify_task_archives(task, selected, nid, lot_code, package_name)
+            if {lot_identity(it) for it in items} != {lot_identity(it) for it in task_lots}:
+                raise mismatch("原包未完整覆盖所属分标")
+            verified.extend(items)
+
+        verified_ids = {item["archive_id"] for item in verified}
+        if len(verified_ids) != len(verified) or (wanted and wanted != verified_ids):
+            raise mismatch("指定的原包编号不属于所选任务")
+        keys = {lot_identity(lot) for lot in actual_lots}
+        if combined and (len(keys) != len(actual_lots) or any(not name for _, name in keys)):
+            raise mismatch("分标重复或缺少分标名称")
+        if lots is not None:
+            try:
+                requested = normalize_lots({"lots": lots})
+            except ValueError as exc:
+                raise mismatch(str(exc)) from None
+            if {lot_identity(lot) for lot in requested} != keys:
+                raise mismatch("本机原包与所选分标不一致")
+            counts = {lot_identity(lot): lot.get("package_count") for lot in actual_lots}
+            for lot in requested:
+                count = counts.get(lot_identity(lot))
+                if count and lot["package_count"] and count != lot["package_count"]:
+                    raise mismatch("分包数量与本机下载记录不一致，请重新下载")
+        info = project_task_for_api(snapshots[0])
+        info["lots"] = actual_lots
+        if combined:
+            info.update(lot_code="", lot_name="", package_name="")
+        return info, verified
+
+    @staticmethod
+    def _verify_task_archives(
+        task_snap: dict[str, Any], selected: set[str], notice_id: str, lot_code: str, package_name: str,
+    ) -> list[dict[str, Any]]:
         if task_snap.get("status") in ("pending", "running"):
             raise ArchiveValidationError(409, "FILE_NOT_READY", "招标文件仍在下载解压中，请稍候完成后再试")
         if task_snap.get("status") != "completed":
@@ -573,7 +671,7 @@ class LocalDownloadManager:
 
         req_lot = str(lot_code or "").strip()
         task_lot = str(task_snap.get("lot_code") or "").strip()
-        if req_lot and task_lot and req_lot != task_lot:
+        if req_lot and task_lot and normalize_lot_field(req_lot) != normalize_lot_field(task_lot):
             raise ArchiveValidationError(409, "SELECTION_MISMATCH", "所选任务与当前分标不匹配，请刷新后重试")
 
         records = task_snap.get("_archive_records")
@@ -584,20 +682,13 @@ class LocalDownloadManager:
                 "未保留该记录的原始压缩包，请重新下载或手动选择本地原包",
             )
 
-        wanted_ids = [str(x).strip() for x in (archive_ids or []) if str(x).strip()]
-        if wanted_ids:
-            by_id = {str(r.get("archive_id")): r for r in records if isinstance(r, dict)}
-            selected_records = []
-            for aid in wanted_ids:
-                rec = by_id.get(aid)
-                if rec is None:
-                    raise ArchiveValidationError(409, "SELECTION_MISMATCH", "指定的原包编号不属于当前任务")
-                selected_records.append(rec)
-        else:
-            selected_records = [r for r in records if isinstance(r, dict)]
-
+        selected_records = [r for r in records if r.get("archive_id") in selected]
         verified: list[dict[str, Any]] = []
         for rec in selected_records:
+            if ((rec.get("notice_id") and str(rec["notice_id"]) != task_nid)
+                    or (rec.get("lot_code") and task_lot and
+                        normalize_lot_field(rec["lot_code"]) != normalize_lot_field(task_lot))):
+                raise ArchiveValidationError(409, "SELECTION_MISMATCH", "原包与来源任务不一致")
             if rec.get("expired"):
                 raise ArchiveValidationError(
                     404,
@@ -613,7 +704,7 @@ class LocalDownloadManager:
                 )
             expected_sha = str(rec.get("sha256") or "").strip().lower()
             actual_sha, actual_size = compute_file_sha256(path)
-            if actual_size <= 0 or (expected_sha and actual_sha != expected_sha):
+            if actual_size <= 0 or actual_sha != expected_sha:
                 raise ArchiveValidationError(
                     409,
                     "FILE_NOT_READY",
@@ -630,6 +721,9 @@ class LocalDownloadManager:
                 "path": path,
                 "size": actual_size,
                 "sha256": actual_sha,
+                # 旧索引只留外层 SHA，核验原件后按需补算。
+                "content_sha256": rec.get("content_sha256") or compute_archive_content_fingerprint(path, actual_sha),
+                "lot_name": str(rec.get("lot_name") or task_snap.get("lot_name") or ""),
                 "notice_id": str(rec.get("notice_id") or task_nid),
                 "lot_code": str(rec.get("lot_code") or task_lot),
                 "package_name": arc_pkg,
@@ -641,7 +735,7 @@ class LocalDownloadManager:
                 "FILE_NOT_FOUND",
                 "未找到可发送的原始压缩包，请重新下载或手动选择本地原包",
             )
-        return project_task_for_api(task_snap), verified
+        return verified
 
     def enqueue_task(self, payload: dict[str, Any]) -> dict[str, Any]:
         project_code = str(payload.get("project_code") or "").strip()
@@ -649,21 +743,24 @@ class LocalDownloadManager:
         if not project_code:
             raise ValueError("缺少必填参数 project_code（项目编号）")
 
+        lots = normalize_lots(payload)
         cfg = self._config_loader()
         download_dir = str(app_config.check_folder(app_config.configured_download_dir(cfg), create=True, write=True))
 
         task_id = f"local_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
-        packages = payload.get("packages") if isinstance(payload.get("packages"), list) else []
+        single = lots[0] if len(lots) == 1 else {}
         task = {
             "task_id": task_id,
             "notice_id": payload.get("notice_id"),
             "project_code": project_code,
             "notice_title": notice_title or project_code,
-            "lot_code": str(payload.get("lot_code") or "").strip(),
-            "lot_name": str(payload.get("lot_name") or payload.get("subbid_name") or "").strip(),
-            "package_name": str(payload.get("package_name") or "").strip(),
-            "packages": [str(p or "").strip() for p in packages],
-            "expected_package_count": int(payload.get("expected_package_count") or len(packages) or 0),
+            "lots": lots,
+            "lot_id": single.get("lot_id"),
+            "lot_code": single.get("lot_code", ""),
+            "lot_name": single.get("lot_name", ""),
+            "package_name": str(payload.get("package_name") or "").strip() if single else "",
+            "packages": [p for lot in lots for p in lot["packages"]],
+            "expected_package_count": sum(lot["package_count"] for lot in lots),
             "status": "pending",
             "stage": "已加入本机队列，准备启动",
             "message": "任务已创建，即将开始通过本机 UKey 拉取并自动解压",
@@ -731,6 +828,7 @@ class LocalDownloadManager:
                 staging_file,
                 notice_id=notice_id,
                 lot_code=lot_code,
+                lot_name=lot_name,
                 package_name=package_name,
                 original_name=safe_name,
             )
@@ -858,38 +956,15 @@ class LocalDownloadManager:
                 self._update_task(task_id, stage=text, message=text)
 
             try:
-                result = self._downloader(cfg, task, temp_work_dir, _stage_cb)
-            except OSError as exc:
-                raise app_config.folder_error("staging", exc) from None
-            downloaded_count = int(result.get("downloaded_package_count") or 0)
-            result_msg = str(result.get("message") or "").strip()
-            if "Traceback" in result_msg or "[WinError" in result_msg or "[Errno" in result_msg:
-                result_msg = "下载器访问临时文件失败，请检查本机目录权限和空间后重试。"
-            artifacts = _collect_downloaded_artifacts(result, temp_work_dir)
-
-            if not result.get("success") and not artifacts:
-                err_msg = result_msg or "未能从国网 ECP 拉取到招标文件压缩包"
+                results = asyncio.run(run_local_downloads(cfg, task, temp_work_dir, _stage_cb, self._downloader))
+            except LotDownloadError as exc:
                 self._update_task(
-                    task_id,
-                    status="failed",
-                    stage="下载失败",
-                    error_msg=err_msg,
-                    message=err_msg,
-                    completed_at=_now_str(),
+                    task_id, status="failed", stage="下载失败", error_msg=str(exc),
+                    message=str(exc), completed_at=_now_str(),
                 )
                 return
-
-            if not artifacts:
-                err_msg = result_msg or "下载流程结束但未在临时目录找到有效文件"
-                self._update_task(
-                    task_id,
-                    status="failed",
-                    stage="未找到下载产物",
-                    error_msg=err_msg,
-                    message=err_msg,
-                    completed_at=_now_str(),
-                )
-                return
+            downloaded_count = sum(entry.package_count for entry in results)
+            artifacts = [path for entry in results for path in entry.files]
 
             # 1) 关键修复：先将每个原始下载包原子归档到助手专属目录并计算 SHA-256
             self._update_task(
@@ -898,24 +973,18 @@ class LocalDownloadManager:
                 message="正在安全留存原始招标压缩包（保留 30 天）",
             )
             archive_records: list[dict[str, Any]] = []
-            task_packages = task.get("packages") if isinstance(task.get("packages"), list) else []
-            for idx, art in enumerate(artifacts):
-                if len(task_packages) == len(artifacts):
-                    pkg_name = str(task_packages[idx] or "").strip()
-                elif len(artifacts) == 1:
-                    pkg_name = str(task.get("package_name") or "").strip()
-                elif idx < len(task_packages):
-                    pkg_name = str(task_packages[idx] or "").strip()
-                else:
-                    pkg_name = ""
-                rec = _archive_single_file_atomically(
-                    art,
-                    notice_id=task.get("notice_id"),
-                    lot_code=str(task.get("lot_code") or ""),
-                    package_name=pkg_name,
-                    original_name=art.name,
-                )
-                archive_records.append(rec)
+            for entry in results:
+                packages = entry.lot["packages"]
+                for idx, art in enumerate(entry.files):
+                    package_name = packages[idx] if len(packages) == len(entry.files) else task.get("package_name", "")
+                    archive_records.append(_archive_single_file_atomically(
+                        art,
+                        notice_id=task.get("notice_id"),
+                        lot_code=entry.lot["lot_code"],
+                        lot_name=entry.lot["lot_name"],
+                        package_name=package_name,
+                        original_name=art.name,
+                    ))
 
             # 2) 再拿临时副本（temp_work_dir 中的文件）解压到用户目录；清理临时目录绝不影响归档原包
             self._update_task(

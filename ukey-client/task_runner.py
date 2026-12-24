@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -15,6 +16,135 @@ from server_client import TaskExecutionService
 
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class DownloadedLot:
+    lot: dict[str, Any]
+    files: list[Path]
+    package_count: int
+
+
+class LotDownloadError(Exception):
+    """下载失败的用户可见摘要，不含本机路径或登录信息。"""
+
+
+def _lot_files(result: dict[str, Any], directory: Path) -> list[Path]:
+    # ECP 返回 {path, name, size} 列表，历史下载器也可能只返回路径。
+    reported = result.get("downloaded_files") or []
+    paths = [Path(str(x.get("path") if isinstance(x, dict) else x)) for x in reported]
+    if not paths:
+        paths = sorted(p for p in directory.rglob("*") if p.is_file())
+    files = []
+    for path in paths:
+        path = path.resolve()
+        if (not path.is_relative_to(directory.resolve()) or path.suffix.lower() in (".tmp", ".part", ".crdownload")
+                or not path.is_file() or path.stat().st_size <= 0):
+            raise LotDownloadError("下载文件不完整或不在本分标目录")
+        if path not in files:
+            files.append(path)
+    if not files:
+        raise LotDownloadError("未找到有效下载文件")
+    return files
+
+
+def _download_failure_reason(message: str, cfg: dict[str, Any]) -> str:
+    """仅返回简短的下载错误，避免把本机路径、凭据和堆栈传给网页。"""
+    if re.search(r"Traceback|WinError|Errno|[a-zA-Z]:[\\/]", message):
+        return "下载异常，请检查本机目录权限和空间"
+    if re.search(r"https?://|password|token|cookie|session|stacktrace", message, re.I):
+        return "国网会话或网络异常，请检查连接后重试"
+    for field in ("ecp_password", "ukey_pin", "ecp_username"):
+        if cfg.get(field):
+            message = message.replace(str(cfg[field]), "***")
+    return " ".join(message.split())[:180] or "国网下载失败"
+
+
+async def run_local_downloads(
+    cfg: dict[str, Any],
+    task: dict[str, Any],
+    directory: Path,
+    on_stage: Callable[[str], None],
+    downloader: Callable[..., dict[str, Any]] | None = None,
+) -> list[DownloadedLot]:
+    """本机直推队列串行消费。只有整组下载成功才把文件交给归档层。"""
+    lots = task["lots"]
+    if not lots or any(not lot["lot_name"].strip() for lot in lots):
+        raise LotDownloadError("分标名称不能为空")
+    multi = len(lots) > 1
+    robot = None
+    complete: list[DownloadedLot] = []
+    failures: list[str] = []
+    try:
+        if downloader is None:
+            from ecp_flow import close_persistent_session, open_persistent_session, ukey_login_test as run_flow
+
+            login = dict(
+                username=cfg["ecp_username"], password=cfg["ecp_password"], ukey_pin=cfg["ukey_pin"],
+                page_click_delay_sec=cfg.get("page_click_delay_sec", 1),
+                ecp_headless=cfg.get("ecp_headless") or None,
+            )
+            try:
+                batch_max = int(cfg.get("popup_batch_max", 25))
+            except (ValueError, TypeError):
+                batch_max = 25
+            on_stage("正在通过国网 UKey 登录 ECP 并拉取标书压缩包")
+            if multi:
+                try:
+                    robot = await open_persistent_session(**login, download_dir_base=str(directory))
+                    if robot is None:
+                        raise RuntimeError("未建立持久会话")
+                except Exception as exc:
+                    logger.warning("本机联合下载登录失败 type=%s", type(exc).__name__)
+                    names = "、".join(lot["lot_name"] for lot in lots)
+                    raise LotDownloadError(f"成功分标：无。失败分标：{names}（国网登录失败，请检查账号和 UKey）") from None
+
+        for idx, lot in enumerate(lots, 1):
+            name = lot["lot_name"]
+            code = re.sub(r"[^\w-]", "_", lot["lot_code"])[:32]
+            per_lot_dir = directory / f"lot_{idx:02d}_{code}" if multi else directory
+            text = f"正在下载第 {idx}/{len(lots)} 个分标：{name}"
+            logger.info("%s", text)
+            on_stage(text)
+            try:
+                per_lot_dir.mkdir(exist_ok=True)
+                expected = lot["package_count"]
+                if downloader is not None:
+                    result = downloader(cfg, {**task, **lot, "expected_package_count": expected}, per_lot_dir, on_stage)
+                else:
+                    result = await run_flow(
+                        **login, project_code=task["project_code"], subbid_name=name, lot_code=lot["lot_code"],
+                        settlement_user_name=cfg.get("settlement_user_name") or None,
+                        settlement_mobile=cfg.get("settlement_mobile") or None,
+                        settlement_org_addr=cfg.get("settlement_org_addr") or None,
+                        settlement_zip=cfg.get("settlement_zip") or None,
+                        settlement_tel=cfg.get("settlement_tel") or None,
+                        settlement_email=cfg.get("settlement_email") or None,
+                        download_dir=str(per_lot_dir), robot=robot,
+                        popup_batch_max=batch_max if batch_max > 0 else 25, expected_package_count=expected,
+                    )
+                if not result.get("success") or result.get("failed_batches"):
+                    message = str(result.get("message") or result.get("error") or "")
+                    raise LotDownloadError(_download_failure_reason(message, cfg))
+                files = _lot_files(result, per_lot_dir)
+                # 一个外层 ZIP 可装多包，优先使用国网实际勾选的分包数。
+                actual = int(result.get("downloaded_package_count") or 0)
+                if "downloaded_package_count" in result and (actual <= 0 or (expected and actual != expected)):
+                    raise LotDownloadError(f"应下载 {expected} 个包，实际下载 {actual} 个")
+                complete.append(DownloadedLot(lot, files, actual))
+            except LotDownloadError as exc:
+                failures.append(f"{name}（{exc}）")
+            except Exception as exc:
+                logger.warning("分标 %s 下载失败 type=%s", name, type(exc).__name__)
+                reason = _download_failure_reason(str(exc), cfg) if isinstance(exc, RuntimeError) else "下载异常"
+                failures.append(f"{name}（{reason}，{type(exc).__name__}）")
+    finally:
+        if robot is not None:
+            await close_persistent_session(robot)
+    if failures:
+        names = "、".join(entry.lot["lot_name"] for entry in complete) or "无"
+        raise LotDownloadError(f"成功分标：{names}。失败分标：{'、'.join(failures)}")
+    return complete
 
 
 # ─────────────────────────── 结果 & 事件 ───────────────────────────

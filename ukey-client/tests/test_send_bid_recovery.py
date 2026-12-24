@@ -114,7 +114,8 @@ class SendBidRecoveryTests(unittest.TestCase):
         first = self.send()
         self.http.reset_mock()
         self.assertEqual(self.manager.enqueue_send_bid(self.payload),
-                         {"status": "submitted", "job_id": first["job_id"]})
+                         {"status": "submitted", "job_id": first["job_id"],
+                          "reused": True, "reuse_reason": "already_submitted"})
         self.assertEqual(len(self.calls("/projects")), 1)
         self.assertEqual(self.http.call_count, 1)
         self.pid = "p2"

@@ -11,9 +11,11 @@ import {
 } from '../api/portal';
 import type { PreviewTarget } from '../components/FilePreviewModal';
 import { ProtoIcon, TAG_CLASS_MAP } from '../components/ProtoIcons';
+import { noticeLots } from '../lib/lotSelection';
 import type { UKeyDownloadTarget } from '../components/UKeyDownloadModal';
 import type {
   BidRequirementItem,
+  DownloadLot,
   NoticeDetail,
   NoticeFileItem,
   NoticeLotInfo,
@@ -38,6 +40,7 @@ interface NoticeDetailPageProps {
   config: PortalConfig | null;
   onNavigate: (route: PortalRoute) => void;
   onOpenDownloadModal: (target: UKeyDownloadTarget) => void;
+  onChooseDownloadLots: (notice: UKeyDownloadTarget, lots: DownloadLot[] | null) => void;
   onOpenHandoffModal: (payload: NoticeBidPayload) => void;
   onOpenPreview: (target: PreviewTarget) => void;
 }
@@ -54,10 +57,12 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
   config,
   onNavigate,
   onOpenDownloadModal,
+  onChooseDownloadLots,
   onOpenHandoffModal,
   onOpenPreview,
 }) => {
   const [notice, setNotice] = useState<NoticeDetail | null>(null);
+  const [lotsUnavailable, setLotsUnavailable] = useState(false);
   const [lots, setLots] = useState<NoticeLotInfo[]>([]);
   const [requirements, setRequirements] = useState<BidRequirementItem[]>([]);
   const [files, setFiles] = useState<NoticeFileItem[]>([]);
@@ -83,17 +88,14 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
           })),
         ]);
 
-        const lotsRes = await fetchNoticeLotsPublic(noticeId).catch(() => ({
-          lots: [] as NoticeLotInfo[],
-          count: 0,
-          scan: null,
-        }));
+        const lotsRes = await fetchNoticeLotsPublic(noticeId).catch(() => null);
 
         if (!active) return;
         setNotice(detailRes.notice);
         setFiles(filesRes.files || []);
         setRequirements(reqRes.requirements || []);
-        setLots(lotsRes.lots || []);
+        setLotsUnavailable(!Array.isArray(lotsRes?.lots));
+        setLots(lotsRes?.lots || []);
       } catch (err) {
         if (!active) return;
         setErrorMsg(err instanceof Error ? err.message : '公告详情加载失败');
@@ -1012,14 +1014,13 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
                             className="bv-file-act-btn bv-file-act-btn--primary"
                             id="btn-ecp-pkg-dl"
                             onClick={() =>
-                              onOpenDownloadModal({
+                              onChooseDownloadLots({
                                 notice_id: notice.notice_id,
                                 project_code: notice.project_code,
                                 project_name: notice.project_name,
                                 notice_type_name: notice.notice_type_name,
                                 ended: notice.ended,
-                                batch_all_lots: true,
-                              })
+                              }, lotsUnavailable ? null : noticeLots(lots))
                             }
                           >
                             <ProtoIcon name="download" size={13} />

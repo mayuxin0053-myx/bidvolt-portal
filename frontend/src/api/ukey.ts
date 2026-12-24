@@ -11,6 +11,7 @@
 import type {
   BidbotBridgeStatus,
   CreateLocalTaskPayload,
+  DownloadLot,
   HelperLoginResponse,
   HelperWorkbenchSession,
   LocalDownloadTask,
@@ -148,6 +149,7 @@ export async function fetchBidbotStatus(timeoutMs = 1800): Promise<BidbotBridgeS
       reachable: true,
       running: Boolean(data.running ?? true),
       version: String(data.version || ''),
+      capabilities: data.capabilities,
       configured,
       local_ready: Boolean(data.local_ready ?? configured),
       enterprise_name: String(data.enterprise_name || ''),
@@ -244,10 +246,18 @@ export function localFailure(text: string | undefined, fallback: string): string
   return text;
 }
 
+/**
+ * 单分标兼容旧版助手；跨分标仅向支持 v1.1.2 的助手提交非空 lots。
+ * 每项带分标名、编号及可用的标包信息。进度和原包仍归属于同一条本机任务。
+ */
 export async function createLocalDownloadTask(
   payload: CreateLocalTaskPayload,
   timeoutMs = 4000,
 ): Promise<LocalDownloadTask> {
+  const lots = payload.lots ?? [payload];
+  if (!lots.length || lots.some(lot => !lot.lot_name?.trim())) {
+    throw new LocalBridgeError('请选择有效的分标后再下载', 400, 'INVALID_LOT');
+  }
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -738,6 +748,17 @@ export async function helperRequestSsoTicket(
   }
 }
 
+interface SendBidStart {
+  job_id: string;
+  status: string;
+  reused?: boolean;
+  reuse_reason?: 'already_submitted' | 'in_progress';
+}
+
+/**
+ * 联合送标将同公告、完整覆盖 lots 的 source_task_ids 与 archive_ids 一次提交。
+ * 重用现有任务时，助手返回 reused 和 reuse_reason，旧助手仅返回 job_id 与 status。
+ */
 export async function helperStartSendBid(
   payload: {
     notice_id?: string;
@@ -748,9 +769,11 @@ export async function helperStartSendBid(
     package_name?: string;
     local_task_id: string;
     archive_ids?: string[];
+    source_task_ids?: string[];
+    lots?: DownloadLot[];
   },
   timeoutMs = 20000,
-): Promise<{ job_id: string; status: string }> {
+): Promise<SendBidStart> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -763,6 +786,8 @@ export async function helperStartSendBid(
     const data = (await resp.json().catch(() => ({}))) as {
       job_id?: string;
       status?: string;
+      reused?: boolean;
+      reuse_reason?: SendBidStart['reuse_reason'];
       code?: string;
       message?: string;
       error?: string;
@@ -777,6 +802,8 @@ export async function helperStartSendBid(
     return {
       job_id: data.job_id,
       status: String(data.status || 'queued'),
+      reused: data.reused,
+      reuse_reason: data.reuse_reason,
     };
   } catch (err) {
     if (err instanceof LocalBridgeError) throw err;

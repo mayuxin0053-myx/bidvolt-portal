@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { fallbackInstaller, fetchClientInstaller } from './lib/clientInstaller';
-import { fetchPortalConfig } from './api/portal';
+import { fetchNoticeLotsPublic, fetchPortalConfig } from './api/portal';
+import { LotSelectModal, type LotSelection } from './components/LotSelectModal';
+import {
+  matchDownloads, NO_LOTS, noticeLots, selectionFields, summaryLots, supportsMultiLot, UPGRADE_BID,
+} from './lib/lotSelection';
 import { syncDownloadRecordsToStorage } from './api/storage';
 import {
   checkSigningClient,
@@ -50,6 +54,7 @@ import { SupportPage } from './pages/SupportPage';
 import { WorkbenchPage } from './pages/WorkbenchPage';
 import type {
   BidbotBridgeStatus,
+  DownloadLot,
   HelperLoginResponse,
   LocalDownloadTask,
   NoticeSummary,
@@ -83,6 +88,8 @@ function parseHashRoute(): { route: PortalRoute; noticeId: number | null } {
 }
 
 interface TrackedSendJob {
+  highlight: number;
+  alreadySubmitted: boolean;
   job: SendBidJob;
   target: SendBidTarget;
   title: string;
@@ -91,51 +98,19 @@ interface TrackedSendJob {
   autoOpenProjectOnSubmit?: boolean;
 }
 
-function getReadyArchives(task: LocalDownloadTask) {
-  return (task.archives || []).filter((a) => a && a.ready && a.archive_id);
-}
-
-function findMatchingLocalTask(
-  tasks: LocalDownloadTask[],
-  query: {
-    local_task_id?: string;
-    notice_id?: number | null;
-    project_code?: string;
-    lot_code?: string;
-    lot_name?: string;
-  },
-): { matchedWithArchive: LocalDownloadTask | null; matchedWithoutArchive: LocalDownloadTask | null } {
-  if (query.local_task_id) {
-    const exact = tasks.find(
-      (t) => t.task_id === query.local_task_id || t.local_task_id === query.local_task_id,
-    );
-    if (exact && exact.status === 'completed') {
-      return getReadyArchives(exact).length > 0
-        ? { matchedWithArchive: exact, matchedWithoutArchive: null }
-        : { matchedWithArchive: null, matchedWithoutArchive: exact };
-    }
-    return { matchedWithArchive: null, matchedWithoutArchive: null };
-  }
-
-  let withoutArchive: LocalDownloadTask | null = null;
-  for (const t of tasks) {
-    if (t.status !== 'completed') continue;
-    const noticeMatch =
-      (query.notice_id != null && t.notice_id != null && Number(t.notice_id) === Number(query.notice_id))
-      || (Boolean(query.project_code) && t.project_code === query.project_code);
-    if (!noticeMatch) continue;
-    const lotMatch =
-      (!query.lot_code && !query.lot_name)
-      || (query.lot_code && t.lot_code === query.lot_code)
-      || (query.lot_name && t.lot_name === query.lot_name)
-      || (!t.lot_code && !t.lot_name);
-    if (!lotMatch) continue;
-    if (getReadyArchives(t).length > 0) {
-      return { matchedWithArchive: t, matchedWithoutArchive: null };
-    }
-    if (!withoutArchive) withoutArchive = t;
-  }
-  return { matchedWithArchive: null, matchedWithoutArchive: withoutArchive };
+// 每次重复点击用新序号重挂卡片，轮询更新不会重置高亮计时器。
+function SendJobFrame({ highlight, style, ...props }: React.HTMLAttributes<HTMLDivElement> & { highlight: number }) {
+  const [active, setActive] = useState(Boolean(highlight));
+  useEffect(() => {
+    if (!highlight) return;
+    const timer = window.setTimeout(() => setActive(false), 1800);
+    return () => window.clearTimeout(timer);
+  }, [highlight]);
+  return <div {...props} style={{
+    ...style,
+    ...(active ? { border: '1px solid #0F766E', boxShadow: '0 0 0 4px #99F6E4, 0 12px 32px #0F766E40' } : {}),
+    transition: 'border-color .2s, box-shadow .2s',
+  }} />;
 }
 
 export const App: React.FC = () => {
@@ -172,12 +147,13 @@ export const App: React.FC = () => {
   const pendingActionRef = useRef<(() => void) | null>(null);
 
   const [localTasks, setLocalTasks] = useState<LocalDownloadTask[]>([]);
-  const localTasksRef = useRef<LocalDownloadTask[]>(localTasks);
-  localTasksRef.current = localTasks;
   const [localDownloadDir, setLocalDownloadDir] = useState<string>('');
   const [loadingTasks, setLoadingTasks] = useState(false);
 
   // 门户弹窗与送标状态
+  const [selection, setSelection] = useState<LotSelection | null>(null);
+  const selectionRequest = useRef(0);
+  const highlightSeq = useRef(0);
   const [downloadTarget, setDownloadTarget] = useState<UKeyDownloadTarget | null>(null);
   const signingCheck = useRef<Promise<SigningCheck> | null>(null);
   const [handoffModal, setHandoffModal] = useState<{
@@ -189,7 +165,8 @@ export const App: React.FC = () => {
   } | null>(null);
   const [handoffToast, setHandoffToast] = useState<{ url: string; project: string; label?: string } | null>(null);
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
-  const [toast, setToast] = useState<{ msg: string; type: 'success' | 'info' | 'error' } | null>(
+  const toastSeq = useRef(0);
+  const [toast, setToast] = useState<{ seq: number; msg: string; type: 'success' | 'info' | 'error' } | null>(
     null,
   );
 
@@ -216,7 +193,7 @@ export const App: React.FC = () => {
 
   const showToast = useCallback(
     (msg: string, type: 'success' | 'info' | 'error' = 'info') => {
-      setToast({ msg, type });
+      setToast({ msg, type, seq: ++toastSeq.current });
     },
     [],
   );
@@ -326,7 +303,8 @@ export const App: React.FC = () => {
   useEffect(() => {
     void refreshBidbotStatus();
     const syncBoth = () => {
-      void refreshBidbotStatus();
+      // 弹窗固定展示本轮检测结果，直至人工复检或提交前复核。
+      if (!signingCheck.current) void refreshBidbotStatus();
       void refreshWorkbenchSession();
     };
     const onVis = () => {
@@ -518,28 +496,14 @@ export const App: React.FC = () => {
   const openDownloadTargetWithGate = useCallback(
     (target: UKeyDownloadTarget) => {
       if (signingCheck.current) return;
-      signingCheck.current = checkSigningClient(navigator.userActivation?.isActive === true);
-      void refreshBidbotStatus();
+      if (target.lots?.length ? target.lots.some(lot => !lot.lot_name.trim()) : !target.lot_name?.trim()) {
+        showToast(NO_LOTS, 'info');
+        return;
+      }
+      signingCheck.current = checkSigningClient(navigator.userActivation?.isActive === true, refreshBidbotStatus);
       setDownloadTarget(target);
     },
-    [refreshBidbotStatus],
-  );
-
-  const openDownloadFromSummary = useCallback(
-    (n: NoticeSummary) => {
-      openDownloadTargetWithGate({
-        notice_id: n.notice_id,
-        project_code: n.project_code,
-        project_name: n.project_name,
-        notice_type_name: n.notice_type_name,
-        ended: n.ended,
-        lot_id: n.first_lot?.id ?? null,
-        lot_code: n.first_lot?.lot_code || '',
-        lot_name: n.first_lot?.lot_name || '',
-        batch_all_lots: !n.first_lot,
-      });
-    },
-    [openDownloadTargetWithGate],
+    [refreshBidbotStatus, showToast],
   );
 
   // 同一会话并发失败共享一次查址。退出或重新登录后丢弃迟到的结果。
@@ -701,10 +665,17 @@ export const App: React.FC = () => {
     ) => {
       let originRetried = Boolean(options?.originRetried);
       try {
+        // 可能经过重登、改密或换址，发给助手前再次确认当前运行版本。
+        if (target.lots?.length && !supportsMultiLot(await refreshBidbotStatus(), 'multi_lot_send_bid')) {
+          showToast(UPGRADE_BID, 'info');
+          return;
+        }
         const start = () => helperStartSendBid({
           notice_id: target.notice_id != null ? String(target.notice_id) : '',
-          lot_code: target.lot_code || '',
-          lot_name: target.lot_name || '',
+          ...(target.lots?.length ? { lots: target.lots, source_task_ids: target.source_task_ids } : {
+            lot_code: target.lot_code || '',
+            lot_name: target.lot_name || '',
+          }),
           notice_title: target.notice_title || '',
           project_code: target.project_code || '',
           package_name: target.package_name || '',
@@ -723,47 +694,57 @@ export const App: React.FC = () => {
           started = await start();
         }
         const title = target.notice_title || target.lot_name || target.project_code || '当前标书项目';
-        let initialJob: SendBidJob = {
+        const alreadySubmitted = started.reuse_reason === 'already_submitted' || started.status === 'submitted';
+        const previous = trackedJobsRef.current[started.job_id];
+        const uploading = !alreadySubmitted && (started.reuse_reason === 'in_progress' || started.reused === true ||
+          (started.reused == null && (Boolean(previous) || ['uploading', 'creating'].includes(started.status))));
+        if (alreadySubmitted) {
+          showToast('该项目已在工作台标书撰写列表中，无需重复提交，可点右下角「去查看」直达', 'info');
+        } else if (uploading) {
+          showToast('该项目正在后台送标中，无需重复点击', 'info');
+        }
+        const highlight = alreadySubmitted || uploading ? ++highlightSeq.current : 0;
+        const initialJob: SendBidJob = {
           job_id: started.job_id,
-          status: started.status === 'failed' ? 'queued' : (started.status as SendBidJob['status']) || 'queued',
-          progress: started.status === 'submitted' ? 100 : 0,
+          status: alreadySubmitted ? 'submitted' : (started.status as SendBidJob['status']) || 'queued',
+          progress: alreadySubmitted ? 100 : 0,
           project_id: null,
           project_name: title,
           project_url: null,
           run_id: null,
           parse_status: 'pending',
           project_count: 1,
-          completed_count: started.status === 'submitted' ? 1 : 0,
+          completed_count: alreadySubmitted ? 1 : 0,
           archive_count: target.archive_ids.length,
-          uploaded_count: started.status === 'submitted' ? target.archive_ids.length : 0,
+          uploaded_count: alreadySubmitted ? target.archive_ids.length : 0,
           archives: [],
           error: null,
           workbench_url: activeSess.workbench_url,
         };
-        if (started.status === 'submitted') {
-          try {
-            initialJob = await helperGetSendBidJob(started.job_id);
-          } catch {
-            // keep initial fallback
+        const jobId = started.job_id;
+        setTrackedJobs(prev => {
+          const jobs = { ...prev };
+          const current = jobs[jobId];
+          delete jobs[jobId]; // 重新插入末尾，即浮层中最新的可见位置
+          jobs[jobId] = {
+            job: current && (uploading || current.job.status === 'submitted') ? current.job : initialJob,
+            highlight, alreadySubmitted, target, title, session: activeSess,
+            originRetried: originRetried || Boolean(current?.originRetried),
+            autoOpenProjectOnSubmit: current?.autoOpenProjectOnSubmit || Boolean(options?.autoOpenProjectOnSubmit),
+          };
+          return jobs;
+        });
+        if (alreadySubmitted) {
+          // 先让卡片重浮，再异步补全直达路径；关闭后或重复点击后不接受上一次的迟到结果。
+          const job = await helperGetSendBidJob(jobId).catch(() => null);
+          if (!job) return;
+          setTrackedJobs(prev => prev[jobId]?.highlight === highlight
+            ? { ...prev, [jobId]: { ...prev[jobId], job, autoOpenProjectOnSubmit: false } }
+            : prev);
+          if (options?.autoOpenProjectOnSubmit && job.project_id) {
+            void openWorkbenchPathWithSso(job.project_url || `/projects/${job.project_id}/tender`,
+              job.workbench_url || activeSess.workbench_url);
           }
-        }
-        const shouldAutoOpenNow = Boolean(
-          options?.autoOpenProjectOnSubmit && initialJob.status === 'submitted' && initialJob.project_id,
-        );
-        setTrackedJobs((prev) => ({
-          ...prev,
-          [started.job_id]: {
-            job: initialJob,
-            target,
-            title,
-            session: activeSess,
-            originRetried,
-            autoOpenProjectOnSubmit: shouldAutoOpenNow ? false : Boolean(options?.autoOpenProjectOnSubmit),
-          },
-        }));
-        if (shouldAutoOpenNow && initialJob.project_id) {
-          const targetPath = initialJob.project_url || `/projects/${initialJob.project_id}/tender`;
-          void openWorkbenchPathWithSso(targetPath, initialJob.workbench_url || activeSess.workbench_url);
         }
       } catch (err) {
         if (err instanceof LocalBridgeError) {
@@ -799,7 +780,7 @@ export const App: React.FC = () => {
         showToast('静默送标启动失败，请确认本机助手运行正常', 'error');
       }
     },
-    [openWorkbenchPathWithSso, recoverAddress, showToast],
+    [openWorkbenchPathWithSso, recoverAddress, refreshBidbotStatus, showToast],
   );
 
   // 首登改密完成后，助手静默同步会话且 must_change_password 变为 false 时，自动恢复暂停的送标任务
@@ -879,7 +860,7 @@ export const App: React.FC = () => {
           if (latest.status === 'failed' && latest.error?.http_status === 401) {
             setWbSession(null);
             const alreadyPaused = paused401TargetsRef.current.some(
-              (p) => p.target.local_task_id === entry.target.local_task_id,
+              (p) => p.target.archive_ids.join(',') === entry.target.archive_ids.join(','),
             );
             if (!alreadyPaused) {
               paused401TargetsRef.current.push({
@@ -931,37 +912,30 @@ export const App: React.FC = () => {
       lot_name?: string;
       package_name?: string;
       local_task_id?: string;
+      lots?: DownloadLot[];
+      packages?: string[];
+      package_count?: number;
     }) => {
       const taskListRes = await fetchLocalDownloadTasks(2500);
-      const freshTasks = taskListRes.ok ? (taskListRes.tasks || []) : localTasksRef.current;
-      if (taskListRes.ok) {
-        setLocalTasks(freshTasks);
-      }
+      const freshTasks = taskListRes.ok ? (taskListRes.tasks || []) : [];
+      if (taskListRes.ok) setLocalTasks(freshTasks);
 
-      const { matchedWithArchive, matchedWithoutArchive } = findMatchingLocalTask(freshTasks, {
-        local_task_id: params.local_task_id,
-        notice_id: params.notice_id,
-        project_code: params.project_code,
-        lot_code: params.lot_code,
-        lot_name: params.lot_name,
-      });
-
-      if (!matchedWithArchive) {
-        if (matchedWithoutArchive) {
+      const multi = (params.lots?.length || 0) > 1;
+      const { sources, missing, missingArchive } = matchDownloads(freshTasks, params);
+      if (!sources.length) {
+        if (!taskListRes.ok) {
+          showToast('暂时无法读取本机原包，请检查弈举投标助手是否已启动', 'info');
+        } else if (multi) {
+          showToast(`所选分标中还有 ${missing} 个尚未下载，先为您拉齐所选分标`, 'info');
+        } else if (missingArchive) {
           showToast('该历史记录未保留原始压缩包，请重新下载原包或手动选择本地压缩包', 'info');
         }
         if (params.notice_id && params.project_code) {
           openDownloadTargetWithGate({
+            ...params,
             notice_id: params.notice_id,
             project_code: params.project_code,
             project_name: params.notice_title || params.project_code,
-            notice_type_name: params.notice_type_name,
-            ended: params.ended,
-            lot_id: params.lot_id ?? null,
-            lot_code: params.lot_code || '',
-            lot_name: params.lot_name || '',
-            package_name: params.package_name || '',
-            batch_all_lots: !params.lot_code && !params.lot_name,
           });
         } else {
           showToast('未找到可发送的原始招标压缩包，请先前往国网标讯大厅重新下载原包', 'info');
@@ -969,19 +943,28 @@ export const App: React.FC = () => {
         return;
       }
 
-      // 官网不弹选包框：一击一项目，同分标多原包全部静默传进同 1 个写标项目后统一触发 1 次解析
-      const readyArchives = getReadyArchives(matchedWithArchive);
+      if (multi && !supportsMultiLot(await refreshBidbotStatus(), 'multi_lot_send_bid')) {
+        showToast(UPGRADE_BID, 'info');
+        return;
+      }
+      const source = sources[0];
+      const readyArchives = sources.flatMap(task => task.archives || []);
       const sendTarget: SendBidTarget = {
-        notice_id: params.notice_id ?? matchedWithArchive.notice_id,
-        project_code: params.project_code || matchedWithArchive.project_code,
-        notice_title: params.notice_title || matchedWithArchive.notice_title,
-        lot_id: params.lot_id ?? null,
-        lot_code: params.lot_code || matchedWithArchive.lot_code,
-        lot_name: params.lot_name || matchedWithArchive.lot_name,
-        package_name: params.package_name || matchedWithArchive.package_name,
-        local_task_id: matchedWithArchive.local_task_id || matchedWithArchive.task_id,
-        archive_ids: readyArchives.map((a) => a.archive_id),
-        archive_names: readyArchives.map((a) => a.archive_name),
+        notice_id: params.notice_id ?? source.notice_id,
+        project_code: params.project_code || source.project_code,
+        notice_title: params.notice_title || source.notice_title,
+        ...(multi ? {
+          lots: params.lots,
+          source_task_ids: sources.map(task => task.local_task_id || task.task_id),
+        } : {
+          lot_id: params.lot_id ?? null,
+          lot_code: params.lot_code || source.lot_code,
+          lot_name: params.lot_name || source.lot_name,
+          package_name: params.package_name || source.package_name,
+        }),
+        local_task_id: source.local_task_id || source.task_id,
+        archive_ids: readyArchives.map(a => a.archive_id),
+        archive_names: readyArchives.map(a => a.archive_name),
       };
 
       const activeSess = await refreshWorkbenchSession();
@@ -994,24 +977,49 @@ export const App: React.FC = () => {
       // 已登录去投标：留在官网不跳页、不自动开标签，后台静默送标！
       await dispatchSilentSendBid(sendTarget, activeSess);
     },
-    [dispatchSilentSendBid, openDownloadTargetWithGate, refreshWorkbenchSession, showToast],
+    [dispatchSilentSendBid, openDownloadTargetWithGate, refreshBidbotStatus, refreshWorkbenchSession, showToast],
   );
 
-  const openBidFromSummary = useCallback(
-    (n: NoticeSummary) => {
-      void triggerBidFlow({
-        notice_id: n.notice_id,
-        project_code: n.project_code,
-        notice_title: n.project_name,
-        notice_type_name: n.notice_type_name,
-        ended: n.ended,
-        lot_id: n.first_lot?.id ?? null,
-        lot_code: n.first_lot?.lot_code || '',
-        lot_name: n.first_lot?.lot_name || '',
-      });
-    },
-    [triggerBidFlow],
-  );
+  const closeSelection = useCallback(() => {
+    selectionRequest.current++;
+    setSelection(null);
+  }, []);
+
+  const applySelection = useCallback((notice: UKeyDownloadTarget, intent: LotSelection['intent'], lots: DownloadLot[]) => {
+    closeSelection();
+    if (!lots.length) {
+      showToast(NO_LOTS, 'info');
+      return;
+    }
+    const target = { ...notice, ...selectionFields(lots) };
+    if (intent === 'download') openDownloadTargetWithGate(target);
+    else void triggerBidFlow({ ...target, notice_title: notice.project_name });
+  }, [closeSelection, openDownloadTargetWithGate, showToast, triggerBidFlow]);
+
+  const chooseLots = useCallback(async ({ notice, intent, lots }: LotSelection) => {
+    const request = ++selectionRequest.current;
+    if (!lots) {
+      setSelection({ notice, intent, lots: null });
+      try {
+        const response = await fetchNoticeLotsPublic(notice.notice_id);
+        if (selectionRequest.current !== request) return;
+        lots = noticeLots(response.lots);
+      } catch {
+        if (selectionRequest.current === request) setSelection({ notice, intent, lots: null, failed: true });
+        return;
+      }
+    }
+    if (lots.length < 2) applySelection(notice, intent, lots);
+    else setSelection({ notice, intent, lots });
+  }, [applySelection]);
+
+  const chooseFromSummary = useCallback((n: NoticeSummary, intent: LotSelection['intent']) => {
+    const { notice_id, project_code, project_name, notice_type_name, ended } = n;
+    void chooseLots({
+      notice: { notice_id, project_code, project_name, notice_type_name, ended },
+      intent, lots: summaryLots(n),
+    });
+  }, [chooseLots]);
 
   const openBidFromDetail = useCallback(
     (payload: NoticeBidPayload) => {
@@ -1034,6 +1042,7 @@ export const App: React.FC = () => {
     (task: LocalDownloadTask) => {
       void triggerBidFlow({
         local_task_id: task.local_task_id || task.task_id,
+        lots: task.lots,
         notice_id: task.notice_id,
         project_code: task.project_code,
         notice_title: task.notice_title,
@@ -1158,8 +1167,8 @@ export const App: React.FC = () => {
               onNavigate={navigate}
               onOpenBuy={handleOpenBuy}
               onOpenVideo={handleOpenVideo}
-              onTriggerDownload={openDownloadFromSummary}
-              onTriggerBid={openBidFromSummary}
+              onTriggerDownload={n => chooseFromSummary(n, 'download')}
+              onTriggerBid={n => chooseFromSummary(n, 'bid')}
             />
           )}
 
@@ -1171,8 +1180,8 @@ export const App: React.FC = () => {
             <NoticesPage
               initialKeyword={noticeKeyword}
               onNavigate={navigate}
-              onTriggerDownload={openDownloadFromSummary}
-              onTriggerBid={openBidFromSummary}
+              onTriggerDownload={n => chooseFromSummary(n, 'download')}
+              onTriggerBid={n => chooseFromSummary(n, 'bid')}
             />
           )}
 
@@ -1182,6 +1191,7 @@ export const App: React.FC = () => {
               config={config}
               onNavigate={navigate}
               onOpenDownloadModal={openDownloadTargetWithGate}
+              onChooseDownloadLots={(notice, lots) => void chooseLots({ notice, intent: 'download', lots })}
               onOpenHandoffModal={openBidFromDetail}
               onOpenPreview={(target) => setPreviewTarget(target)}
             />
@@ -1230,6 +1240,12 @@ export const App: React.FC = () => {
         </div>
       </main>
 
+      {selection && (
+        <LotSelectModal {...selection} onClose={closeSelection}
+          onRetry={() => void chooseLots(selection)}
+          onConfirm={lots => applySelection(selection.notice, selection.intent, lots)} />
+      )}
+
       <UKeyDownloadModal
         open={Boolean(downloadTarget)}
         target={downloadTarget}
@@ -1249,10 +1265,6 @@ export const App: React.FC = () => {
               {
                 ...task,
                 lot_id: createdTarget?.lot_id ?? '',
-                batch_all_lots:
-                  typeof createdTarget?.batch_all_lots === 'boolean'
-                    ? createdTarget.batch_all_lots
-                    : null,
               },
             ],
             bidbotStatusRef.current,
@@ -1320,7 +1332,7 @@ export const App: React.FC = () => {
             maxWidth: 'calc(100vw - 32px)',
           }}
         >
-          {visibleJobs.map(({ job, title, session }) => {
+          {visibleJobs.map(({ job, title, session, highlight, alreadySubmitted }) => {
             const isDone = job.status === 'submitted';
             const isFailed = job.status === 'failed';
             const archiveCount = Math.max(
@@ -1332,8 +1344,9 @@ export const App: React.FC = () => {
             const displayName = job.project_name || title;
             const targetPath = job.project_url || (job.project_id ? `/projects/${job.project_id}/tender` : '/write-list');
             return (
-              <div
-                key={job.job_id}
+              <SendJobFrame
+                key={`${job.job_id}-${highlight}`}
+                highlight={highlight}
                 data-send-bid-job={job.job_id}
                 data-send-bid-status={job.status}
                 data-project-count="1"
@@ -1362,7 +1375,8 @@ export const App: React.FC = () => {
                     }}
                   >
                     {isDone
-                      ? (isMultiArchive ? `✓ 已加入标书撰写列表（含 ${archiveCount} 个包）` : '✓ 已加入标书撰写列表')
+                      ? alreadySubmitted ? '✓ 已在标书撰写列表（无需重复提交）'
+                        : (isMultiArchive ? `✓ 已加入标书撰写列表（含 ${archiveCount} 个包）` : '✓ 已加入标书撰写列表')
                       : isFailed
                         ? (job.error?.http_status === 401 ? '会话已失效，请重新登录' : '送标未完成')
                         : (isMultiArchive
@@ -1458,7 +1472,7 @@ export const App: React.FC = () => {
                     {job.error.message}
                   </div>
                 )}
-              </div>
+              </SendJobFrame>
             );
           })}
         </div>
@@ -1487,7 +1501,7 @@ export const App: React.FC = () => {
       <FilePreviewModal target={previewTarget} onClose={() => setPreviewTarget(null)} />
 
       {toast && (
-        <div className={`bvp-portal-toast is-${toast.type}`} role="status">
+        <div key={toast.seq} style={downloadTarget ? { zIndex: 2200 } : undefined} className={`bvp-portal-toast is-${toast.type}`} role="status">
           {toast.msg}
         </div>
       )}
