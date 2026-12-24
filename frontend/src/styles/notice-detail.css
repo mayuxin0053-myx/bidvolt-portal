@@ -79,7 +79,7 @@
   align-items: start;
 }
 .bvp-nd-body:has(> .bvp-nd-rail) { grid-template-columns: 38px minmax(0, 1fr); gap: 14px; }
-.bvp-nd-aside, .bvp-nd-rail { position: sticky; top: 76px; min-width: 0; }
+.bvp-nd-aside, .bvp-nd-rail { position: sticky; top: 80px; min-width: 0; }
 .bvp-nd-aside, .bvp-nd-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .bvp-nd-card {
   background: var(--nh-surface);
@@ -87,7 +87,7 @@
   border-radius: 16px;
   box-shadow: var(--nh-shadow);
   padding: 22px 26px;
-  scroll-margin-top: 76px;
+  scroll-margin-top: 80px;
 }
 .bvp-nd-page .bvp-nd-empty { color: var(--nh-ink-sub); text-align: center; padding: 26px 8px; }
 .bvp-nd-page [role="alert"] { color: var(--nh-error); }

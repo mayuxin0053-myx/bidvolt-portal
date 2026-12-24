@@ -137,20 +137,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           </ul>
 
           <div className="nav-right">
-            <a
-              className="yiju-downloads"
-              href="#download_extract"
-              data-nav="download_extract"
-              aria-label="下载招标文件并解压"
-              aria-current={activeNav === 'download_extract' ? 'page' : undefined}
-              onClick={(e) => {
-                e.preventDefault();
-                onNavigate('download_extract');
-              }}
-            >
-              <ProtoIcon name="folder" size={16} />
-              <span>下载招标文件并解压</span>
-            </a>
             {showIdentity ? (
               <div className={`user-dropdown ${menuOpen ? 'open' : ''}`} ref={dropdownRef}>
                 <button
@@ -294,14 +280,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <button
                     type="button"
                     data-nav="restore-assistant"
-                    className="bvp-restore-assistant-btn"
+                    className="bvp-restore-assistant-btn bvp-nav-ghost-action"
                     onClick={onRestoreAssistant}
                     title="仅显示本机助手配置的企业和用户，无需登录工作台"
                   >
                     显示本机用户
                   </button>
                 )}
-                <a href="#workbench" data-nav="login" onClick={(e) => {
+                <a href="#workbench" data-nav="login" className="bvp-nav-ghost-action" onClick={(e) => {
                   e.preventDefault();
                   onNavigate('workbench');
                 }}>登录</a>
@@ -311,6 +297,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 href="#ukey-settings"
                 data-nav="login"
                 id="nav-ukey-config-btn"
+                className="bvp-nav-ghost-action"
                 title={
                   bidbotStatus.reachable
                     ? '打开弈举投标助手设置'
@@ -324,6 +311,20 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {bidbotStatus.reachable ? '配置助手' : '获取助手'}
               </a>
             )}
+            <a
+              className="yiju-downloads"
+              href="#download_extract"
+              data-nav="download_extract"
+              aria-label="下载招标文件并解压"
+              aria-current={activeNav === 'download_extract' ? 'page' : undefined}
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('download_extract');
+              }}
+            >
+              <ProtoIcon name="folder" size={16} />
+              <span>下载招标文件并解压</span>
+            </a>
           </div>
         </div>
       </nav>

@@ -195,18 +195,9 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
   const activeConditions = [keyword.trim(), noticeType, purchaseType, statusText].filter(Boolean);
 
   return (
-    <div className="bvp-nh-page" data-theme={theme}>
+    <div className="bvp-nh-page" data-theme={theme} aria-label="国网标讯大厅">
       <div className="bvp-nh-topbar">
-        <div>
-          <h1>国网标讯大厅</h1>
-          <span className="bvp-nh-count">共 {total.toLocaleString('zh-CN')} 条</span>
-        </div>
-        <div>
-          <ThemeSwitch theme={theme} onThemeChange={onThemeChange} />
-          <button type="button" className="bvp-nh-jump" onClick={() => onNavigate('download_extract')}>
-            已下载招标文件 <ProtoIcon name="arrowRight" size={14} />
-          </button>
-        </div>
+        <ThemeSwitch theme={theme} onThemeChange={onThemeChange} />
       </div>
 
       <div className="bvp-nh-body">
