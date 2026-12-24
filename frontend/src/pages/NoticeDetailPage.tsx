@@ -120,31 +120,50 @@ function DetailSidebar({ hasIntro, onOpenBuy }: {
   return (
     <aside className="bvp-nd-aside">
       <nav className="bvp-nd-toc bvp-nd-card" aria-label="公告详情章节目录">
-        <div className="bvp-nd-heading">
-          <strong>章节目录</strong>
+        <div className="bvp-nd-heading bvp-nd-toc-head">
+          <div className="bvp-nd-toc-title">
+            <span className="bvp-nd-toc-icon" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+                <path d="M2.5 4h11M2.5 8h7.5M2.5 12h9.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+            </span>
+            <strong>章节导航</strong>
+          </div>
           {toggleButton}
         </div>
         <div className="bvp-nd-chapters">
           {sections.map(({ id, label }, index) => (
             <button
-              key={id} type="button" data-toc-target={id}
+              key={id}
+              type="button"
+              data-toc-target={id}
               aria-current={active === id ? 'location' : undefined}
               onClick={() => goTo(id)}
             >
-              <span>{String(index + 1).padStart(2, '0')}</span>
-              {label}
+              <span className="bvp-nd-toc-node">{String(index + 1).padStart(2, '0')}</span>
+              <b className="bvp-nd-toc-label">{label}</b>
+              <i className="bvp-nd-toc-arrow" aria-hidden="true">›</i>
             </button>
           ))}
         </div>
       </nav>
       <div className="bvp-nd-promo-card">
-        <span>企业内网智能一体机</span>
-        <StationStage className="bvp-nd-promo-stage" />
-        <div>
-          <h2>在内网智能写标书</h2>
-          <p>标书底价不出内网</p>
+        <div className="bvp-nd-promo-head">
+          <span className="bvp-nd-promo-kicker"><i aria-hidden="true" />企业内网编标中枢</span>
+          <em className="bvp-nd-promo-tag">Mini / Pro</em>
         </div>
-        <button type="button" onClick={() => onOpenBuy('both')}>立即选购</button>
+        <StationStage className="bvp-nd-promo-stage" />
+        <div className="bvp-nd-promo-copy">
+          <h2>原包直传内网写标书</h2>
+          <p>免 U 盘拷贝 · 底价不出内网</p>
+        </div>
+        <ul className="bvp-nd-promo-perks" aria-label="工作站核心保障">
+          <li>★废标与资质红线逐条核验</li>
+          <li>企业资信与报价全程留存内网</li>
+        </ul>
+        <button type="button" className="bvp-nd-promo-buy" onClick={() => onOpenBuy('both')}>
+          立即选购
+        </button>
       </div>
     </aside>
   );

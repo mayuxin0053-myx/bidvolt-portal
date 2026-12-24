@@ -116,12 +116,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               <img className="yiju-lockup" alt="YIJU" src={darkHeader ? lightLockup : lockup} />
               <span className="yiju-brand-name">弈举智能投标</span>
             </a>
-            {showThemeSwitch && onThemeChange && (
-              <>
-                <span className="bvp-nav-brand-sep" aria-hidden="true" />
-                <ThemeSwitch theme={theme} onThemeChange={onThemeChange} variant="navbar" />
-              </>
-            )}
           </div>
 
           <ul className="nav-links">
@@ -152,6 +146,12 @@ export const Navbar: React.FC<NavbarProps> = ({
           </ul>
 
           <div className="nav-right">
+            {showThemeSwitch && onThemeChange && (
+              <>
+                <ThemeSwitch theme={theme} onThemeChange={onThemeChange} variant="navbar" />
+                <span className="bvp-nav-brand-sep" aria-hidden="true" />
+              </>
+            )}
             {showIdentity ? (
               <div className={`user-dropdown ${menuOpen ? 'open' : ''}`} ref={dropdownRef}>
                 <button
@@ -330,7 +330,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="yiju-downloads"
               href="#download_extract"
               data-nav="download_extract"
-              aria-label="下载招标文件并解压"
+              aria-label="获取招标文件"
               aria-current={activeNav === 'download_extract' ? 'page' : undefined}
               onClick={(e) => {
                 e.preventDefault();
@@ -338,7 +338,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               }}
             >
               <ProtoIcon name="folder" size={16} />
-              <span>下载招标文件并解压</span>
+              <span>获取招标文件</span>
             </a>
           </div>
         </div>

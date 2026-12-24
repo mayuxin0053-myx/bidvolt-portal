@@ -33,12 +33,12 @@
   align-items: center;
   width: min(1420px, calc(100% - clamp(24px, 4.5vw, 72px)));
   max-width: 1420px;
-  height: 54px;
-  min-height: 54px;
+  height: 58px;
+  min-height: 58px;
   margin: 0 auto;
   gap: 16px;
-  padding: 0 7px 0 18px !important;
-  border-radius: 14px;
+  padding: 0 8px 0 18px !important;
+  border-radius: 15px;
   border: 1px solid rgba(15, 118, 110, 0.14);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(247, 252, 250, 0.84) 100%);
   backdrop-filter: blur(20px) saturate(160%);
@@ -78,9 +78,9 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  height: 32px;
-  padding: 2.5px;
-  border-radius: 9px;
+  height: 35px;
+  padding: 3px;
+  border-radius: 10px;
   border: 1px solid rgba(15, 118, 110, 0.14);
   background: rgba(15, 118, 110, 0.055);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
@@ -91,15 +91,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 4.5px;
   height: 100%;
-  padding: 0 9px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 7.5px;
   background: transparent;
   color: #526e6a;
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -108,8 +108,8 @@
 }
 
 #copilot-app #copilot-header .bvp-nh-theme-switch--nav button svg {
-  width: 13.5px;
-  height: 13.5px;
+  width: 14px;
+  height: 14px;
   stroke: currentColor;
   stroke-linecap: round;
   stroke-width: 1.75;
@@ -134,11 +134,11 @@
 }
 
 #copilot-app #copilot-header .yiju-brand .yiju-lockup {
-  height: 21px;
+  height: 22px;
 }
 
 #copilot-app #copilot-header .yiju-brand-name {
-  font-size: 17.5px;
+  font-size: 18.5px;
   font-weight: 700;
   letter-spacing: 0.025em;
 }
@@ -154,12 +154,12 @@
 #copilot-app #copilot-header .nav-links > li > a {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 4.5px;
   position: relative;
-  height: 36px;
-  padding: 0 13px;
-  border-radius: 9px;
-  font-size: 14px !important;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 9.5px;
+  font-size: 15px !important;
   font-weight: 500;
   line-height: 1;
   color: #46615d;
@@ -199,16 +199,17 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 36px;
+  height: 38px;
   padding: 0 12px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 9.5px;
   background: transparent;
   color: #2b4d48;
   font: inherit;
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 500;
   line-height: 1;
+  white-space: nowrap;
   text-decoration: none !important;
   cursor: pointer;
   transition: background-color 0.16s ease, color 0.16s ease;
@@ -223,15 +224,15 @@
 #copilot-app #copilot-header .user-dropdown-toggle {
   display: inline-flex;
   align-items: center;
-  height: 36px;
-  padding: 0 10px 0 5px;
+  height: 38px;
+  padding: 0 11px 0 6px;
   gap: 7px;
-  border-radius: 9px;
+  border-radius: 9.5px;
   border: 1px solid rgba(15, 118, 110, 0.14);
   background: rgba(240, 248, 246, 0.78);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
   color: #153c37;
-  font-size: 13px;
+  font-size: 14px;
   transition: background-color 0.16s ease, border-color 0.16s ease;
 }
 
@@ -261,20 +262,21 @@
   box-shadow: 0 18px 44px rgba(10, 42, 38, 0.13);
 }
 
-/* Concentric right-end CTA button (outer 14px radius = inner 9px radius + ~6-7px inset) */
+/* Concentric right-end CTA button (outer 15px radius = inner 9.5px radius + ~6px inset) */
 #copilot-app #copilot-header .nav-right > .yiju-downloads {
   display: inline-flex;
   align-items: center;
   gap: 6.5px;
-  height: 38px;
-  padding: 0 14px;
-  border-radius: 9px;
+  height: 40px;
+  padding: 0 15px;
+  border-radius: 9.5px;
   border: 1px solid rgba(15, 118, 110, 0.26);
   background: linear-gradient(180deg, #effaf7 0%, #ddf2ec 100%);
   color: #0b5a51;
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 600;
   line-height: 1;
+  white-space: nowrap;
   text-decoration: none !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.92),
@@ -482,9 +484,9 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  margin-top: -66px;
+  margin-top: -70px;
   min-height: 100svh;
-  padding: calc(66px + clamp(74px, 8.8svh, 110px)) 0 clamp(20px, 2.6svh, 32px);
+  padding: calc(70px + clamp(74px, 8.8svh, 110px)) 0 clamp(20px, 2.6svh, 32px);
   gap: 0;
   background:
     radial-gradient(ellipse 58% 26% at 50% 0%, rgba(44, 158, 140, 0.16), transparent 74%),
@@ -545,11 +547,11 @@
 }
 .bvp-hv2-headline p.bvp-hv2-subtitle {
   margin: clamp(20px, 2.5svh, 28px) 0 0;
-  font-size: clamp(14px, 1.08vw, 17px);
+  font-size: clamp(15px, 1.18vw, 18.5px);
   font-weight: 450;
   line-height: 1.5;
   letter-spacing: 0.09em;
-  color: rgba(218, 240, 236, 0.82);
+  color: rgba(218, 240, 236, 0.84);
 }
 .bvp-hv2-headline .bvp-hv2-dot {
   display: inline-block;
@@ -664,9 +666,9 @@
   white-space: nowrap;
   user-select: none;
   pointer-events: none;
-  font-size: clamp(11.5px, 0.85vw, 13px);
+  font-size: clamp(12.5px, 0.92vw, 14px);
   letter-spacing: 0.035em;
-  color: rgba(195, 223, 219, 0.76);
+  color: rgba(195, 223, 219, 0.8);
   transform: translateX(-50%);
   transition: opacity .26s ease, transform .26s ease, color .2s ease;
 }
@@ -743,17 +745,17 @@
 .bvp-hv2-pill {
   display: inline-flex;
   align-items: center;
-  max-width: min(224px, 88%);
-  height: 36px;
+  max-width: min(244px, 90%);
+  height: 38px;
   gap: 8px;
-  padding: 0 15px;
+  padding: 0 16px;
   border-radius: 999px;
   border: 1px solid #67e8d147;
   background: #112826b8;
   backdrop-filter: blur(12px);
   box-shadow: 0 8px 24px #0004;
   color: #e7f7f4;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   transition: border-color .2s, background .2s;
 }
@@ -773,7 +775,7 @@
 .bvp-hv2-pill:nth-child(3) { margin-right: 9%; }
 .bvp-hv2-all {
   color: #b0d8d0;
-  font-size: 13px;
+  font-size: 14px;
   padding: 6px;
   margin-right: 9%;
 }
@@ -845,8 +847,8 @@
   position: relative;
   z-index: 1;
   flex: none;
-  width: min(650px, calc(100% - 32px));
-  padding: 7px 8px 7px 18px;
+  width: min(676px, calc(100% - 32px));
+  padding: 7px 8px 7px 20px;
   border-radius: 999px;
   background: #142423c2;
   border: 1px solid #8acec438;
@@ -863,22 +865,22 @@
   flex: 1;
   width: 0;
   min-width: 0;
-  height: 40px;
+  height: 42px;
   border: 0;
   background: transparent;
   color: white;
   font: inherit;
-  font-size: 15px;
+  font-size: 15.5px;
   outline: none;
   box-shadow: none;
   color-scheme: dark;
 }
 .bvp-hv2-search input::placeholder { color: #acc1be; }
-.bvp-hv2-search button { color: var(--mint); font-size: 14px; padding: 6px; }
+.bvp-hv2-search button { color: var(--mint); font-size: 14.5px; padding: 6px; }
 .bvp-hv2-dock-ctas button {
   border-radius: 999px;
-  height: 40px;
-  font-size: 14px;
+  height: 42px;
+  font-size: 15px;
   white-space: nowrap;
   transition: background .18s;
 }
@@ -903,9 +905,9 @@
 }
 .bvp-hv2-footer {
   margin: 0;
-  padding: 16px;
+  padding: 18px 16px;
   color: #8ca8a4;
-  font-size: 12px;
+  font-size: 13.5px;
   background: #020808;
   border-top: 1px solid #67e8d114;
 }
@@ -927,15 +929,15 @@
   .bvp-hv2-viewport { gap: 0; padding: calc(66px + 24px) 0 14px; }
   .bvp-hv2-pipeline { margin: -18px 0 -4px; }
 }
-@media (max-width: 1220px) {
+@media (max-width: 1260px) {
   #copilot-app #copilot-header .bvp-nh-theme-switch--nav button span {
     display: none;
   }
   #copilot-app #copilot-header .bvp-nh-theme-switch--nav button {
-    padding: 0 7px;
+    padding: 0 7.5px;
   }
 }
-@media (max-width: 1160px) {
+@media (max-width: 1180px) {
   #copilot-app #copilot-header #copilot-nav-container {
     grid-template-columns: auto minmax(0, 1fr) auto;
     width: calc(100% - 28px);
@@ -947,8 +949,8 @@
     gap: 2px;
   }
   #copilot-app #copilot-header .nav-links > li > a {
-    padding: 0 10px;
-    font-size: 13.5px !important;
+    padding: 0 11px;
+    font-size: 14px !important;
   }
   #copilot-app #copilot-header .nav-right {
     gap: 6px;
@@ -1031,7 +1033,7 @@
     gap: 8px;
   }
   #copilot-app .copilot-portal-shell #copilot-header .bvp-nav-brand-sep {
-    height: 14px;
+    display: none;
   }
   #copilot-app .copilot-portal-shell #copilot-header .bvp-nh-theme-switch--nav {
     height: 30px;
