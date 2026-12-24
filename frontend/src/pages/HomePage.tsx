@@ -23,6 +23,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [zoomedSlot, setZoomedSlot] = useState<'mini' | 'pro' | null>(null);
+  const [returningSlot, setReturningSlot] = useState<'mini' | 'pro' | null>(null);
   const [guideHidden, setGuideHidden] = useState(false);
   const [notices, setNotices] = useState<NoticeSummary[]>([]);
   const [totalNotices, setTotalNotices] = useState<number>(0);
@@ -30,6 +31,8 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   const miniStageRef = useRef<HTMLDivElement>(null);
   const proStageRef = useRef<HTMLDivElement>(null);
+  const zoomedSlotRef = useRef<'mini' | 'pro' | null>(null);
+  const returnTimerRef = useRef<number | null>(null);
   const isSingleFocus = zoomedSlot !== null;
 
   useEffect(() => {
@@ -111,12 +114,31 @@ export const HomePage: React.FC<HomePageProps> = ({
 
       const finalM = miniStage.dataset.focus || 'both';
       const finalP = proStage.dataset.focus || 'both';
-      if (finalM === 'mini') {
-        setZoomedSlot('mini');
-      } else if (finalP === 'pro') {
-        setZoomedSlot('pro');
+      const nextZoomed: 'mini' | 'pro' | null =
+        finalM === 'mini' ? 'mini' : finalP === 'pro' ? 'pro' : null;
+
+      if (nextZoomed !== null) {
+        if (returnTimerRef.current !== null) {
+          window.clearTimeout(returnTimerRef.current);
+          returnTimerRef.current = null;
+        }
+        setReturningSlot(null);
+        zoomedSlotRef.current = nextZoomed;
+        setZoomedSlot(nextZoomed);
       } else {
+        const prev = zoomedSlotRef.current;
+        zoomedSlotRef.current = null;
         setZoomedSlot(null);
+        if (prev) {
+          setReturningSlot(prev);
+          if (returnTimerRef.current !== null) {
+            window.clearTimeout(returnTimerRef.current);
+          }
+          returnTimerRef.current = window.setTimeout(() => {
+            returnTimerRef.current = null;
+            setReturningSlot(null);
+          }, 580);
+        }
       }
 
       if (miniStage.dataset.guideVisible === 'false' || proStage.dataset.guideVisible === 'false') {
@@ -124,12 +146,70 @@ export const HomePage: React.FC<HomePageProps> = ({
       }
     };
 
+    const bindSlotWheel = (
+      stageEl: HTMLDivElement,
+      slotKey: 'mini' | 'pro',
+      getHandle: () => BoxMountHandle,
+    ) => {
+      let zoomOutAccum = 0;
+      const onWheelCapture = (e: WheelEvent) => {
+        if (!e.deltaY) return;
+        const currentFocus = stageEl.dataset.focus || 'both';
+        if (currentFocus === 'both') {
+          // 页面已向下滚动（如停留在页脚）时，优先放行自然向上滚动回顶，避免滚轮被 3D 画布劫持
+          if (window.scrollY > 4) {
+            e.stopPropagation();
+            return;
+          }
+          // 双机态下对某台机器向上滚轮放大时，直接丝滑切入该机型单机聚焦态，杜绝单侧画布在半边遮罩内局部胀大被切边
+          if (e.deltaY < -5) {
+            const h = getHandle();
+            if (typeof h === 'object' && h?.setModel) {
+              e.preventDefault();
+              e.stopPropagation();
+              zoomOutAccum = 0;
+              h.setModel(slotKey);
+            }
+          }
+          return;
+        }
+        if (currentFocus === slotKey) {
+          const currentZoom = Number(stageEl.dataset.zoom || '1');
+          if (e.deltaY > 0 && currentZoom <= 1.03) {
+            zoomOutAccum += e.deltaY;
+            if (zoomOutAccum >= 44) {
+              const h = getHandle();
+              if (typeof h === 'object' && h?.setModel) {
+                e.preventDefault();
+                e.stopPropagation();
+                zoomOutAccum = 0;
+                h.setModel('both');
+              }
+            }
+          } else {
+            zoomOutAccum = 0;
+          }
+        }
+      };
+      stageEl.addEventListener('wheel', onWheelCapture, { capture: true, passive: false });
+      return () => stageEl.removeEventListener('wheel', onWheelCapture, { capture: true });
+    };
+
+    const unbindMiniWheel = bindSlotWheel(miniStage, 'mini', () => miniHandle);
+    const unbindProWheel = bindSlotWheel(proStage, 'pro', () => proHandle);
+
     const observer = new MutationObserver(syncFocus);
     observer.observe(miniStage, { attributes: true, attributeFilter: ['data-focus', 'data-guide-visible'] });
     observer.observe(proStage, { attributes: true, attributeFilter: ['data-focus', 'data-guide-visible'] });
     syncFocus();
 
     return () => {
+      if (returnTimerRef.current !== null) {
+        window.clearTimeout(returnTimerRef.current);
+        returnTimerRef.current = null;
+      }
+      unbindMiniWheel();
+      unbindProWheel();
       observer.disconnect();
       cleanupHandle(miniHandle);
       cleanupHandle(proHandle);
@@ -164,14 +244,14 @@ export const HomePage: React.FC<HomePageProps> = ({
           />
           <div className="bvp-hv2-center-core">
             <div className="bvp-hv2-floor-glow" aria-hidden="true" />
-            <div className="bvp-hv2-stage" data-zoomed={zoomedSlot || 'none'}>
+            <div className="bvp-hv2-stage" data-zoomed={zoomedSlot || 'none'} data-returning={returningSlot || 'none'}>
               <div
-                className={`bvp-hv2-slot${zoomedSlot === 'mini' ? ' is-zoomed' : zoomedSlot === 'pro' ? ' is-backgrounded' : ''}`}
+                className={`bvp-hv2-slot${zoomedSlot === 'mini' ? ' is-zoomed' : returningSlot === 'mini' ? ' is-returning' : zoomedSlot === 'pro' ? ' is-backgrounded' : ''}`}
                 data-slot="mini"
                 ref={miniStageRef}
               />
               <div
-                className={`bvp-hv2-slot${zoomedSlot === 'pro' ? ' is-zoomed' : zoomedSlot === 'mini' ? ' is-backgrounded' : ''}`}
+                className={`bvp-hv2-slot${zoomedSlot === 'pro' ? ' is-zoomed' : returningSlot === 'pro' ? ' is-returning' : zoomedSlot === 'mini' ? ' is-backgrounded' : ''}`}
                 data-slot="pro"
                 ref={proStageRef}
               />
@@ -192,7 +272,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         <div className="bvp-hv2-dock">
           <form className="bvp-hv2-search" role="search" onSubmit={handleSearch}>
             <ProtoIcon name="search" size={19} />
-            <input name="q" type="search" aria-label="搜索标讯" placeholder="搜索国网项目编号或关键词…"
+            <input name="q" type="search" aria-label="搜索标讯" placeholder="搜索项目编号或关键词"
               value={query} onChange={e => setQuery(e.target.value)} />
             {query.trim() && <button type="submit" aria-label="执行搜索">搜索</button>}
           </form>

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { PortalDarkFooter, StationStage } from '../components/NoticeControls';
+import { smoothScrollToElement } from '../lib/smoothScroll';
 import type { PortalRoute } from '../types/api';
 import type { BVBox3DHandle } from '../types/prototypeGlobals';
 
@@ -443,8 +444,36 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
   const [activeStage, setActiveStage] = useState<StageKey>('step1');
   const [plan, setPlan] = useState<Plan>('api');
   const [lightbox, setLightbox] = useState<{ src: string; alt: string; actualSize: boolean } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const currentStage = STAGES.find((stage) => stage.key === activeStage) ?? STAGES[0];
   const local = plan === 'local';
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const targets = Array.from(root.querySelectorAll<HTMLElement>('.bvp-pv2-act--02, .bvp-pv2-act--03'));
+    if (!targets.length) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-inview');
+            observer.unobserve(entry.target);
+          }
+        }
+      },
+      { threshold: 0.08, rootMargin: '0px 0px -40px 0px' },
+    );
+    for (const el of targets) {
+      if (el.getBoundingClientRect().top < window.innerHeight * 0.92) {
+        el.classList.add('is-inview');
+      } else {
+        el.classList.add('will-reveal');
+        observer.observe(el);
+      }
+    }
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     if (!lightbox) return undefined;
@@ -495,14 +524,14 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
   ];
 
   return (
-    <div className="bvp-pv2-root" data-theme={theme}>
+    <div className="bvp-pv2-root" data-theme={theme} ref={rootRef}>
       <section id="pv2-act-01" className="bvp-pv2-act bvp-pv2-act--01" aria-labelledby="product-hero-title">
         <div className="bvp-pv2-container">
           <ChapterBar number="01" name="核心功能实景">
             <nav className="bvp-pv2-act-nav" aria-label="产品介绍章节导航">
-              <button type="button" onClick={() => document.getElementById('pv2-act-01')?.scrollIntoView({ behavior: 'smooth' })}>01 功能实景</button>
-              <button type="button" onClick={() => document.getElementById('pv2-act-02')?.scrollIntoView({ behavior: 'smooth' })}>02 安全架构</button>
-              <button type="button" onClick={() => document.getElementById('pv2-act-03')?.scrollIntoView({ behavior: 'smooth' })}>03 硬件选型</button>
+              <button type="button" onClick={() => smoothScrollToElement('pv2-act-01')}>01 功能实景</button>
+              <button type="button" onClick={() => smoothScrollToElement('pv2-act-02')}>02 安全架构</button>
+              <button type="button" onClick={() => smoothScrollToElement('pv2-act-03')}>03 硬件选型</button>
             </nav>
           </ChapterBar>
           <header className="bvp-pv2-hero-head">
@@ -533,7 +562,7 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
               </button>
             ))}
           </div>
-          <p className="bvp-pv2-step-desc" role="status">{currentStage.detail}</p>
+          <p key={activeStage} className="bvp-pv2-step-desc" role="status">{currentStage.detail}</p>
 
           <figure className="bvp-pv2-showcase">
             <div className="bvp-pv2-browser" data-zone={currentStage.zone}>

@@ -1,0 +1,399 @@
+/* Apple-inspired Fluid & Spring Motion System
+   Pure compositor-friendly (opacity / transform / scale / translate / clip-path) choreography. */
+
+:root {
+  --bv-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --bv-ease-fluid: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* ── 1. Cross-Module View Transitions (macOS / Apple.com persistent floating navbar + stage morph) ── */
+  #copilot-app #copilot-header {
+    view-transition-name: bvp-floating-navbar;
+  }
+
+  #copilot-app main {
+    view-transition-name: bvp-page-stage;
+  }
+
+  ::view-transition-group(bvp-floating-navbar) {
+    animation-duration: 0.32s;
+    animation-timing-function: var(--bv-ease-fluid);
+  }
+
+  ::view-transition-old(bvp-page-stage) {
+    animation: 0.22s var(--bv-ease-fluid) both bvpViewStageOut;
+  }
+
+  ::view-transition-new(bvp-page-stage) {
+    animation: 0.42s var(--bv-ease-spring) both bvpViewStageIn;
+  }
+
+  @keyframes bvpViewStageOut {
+    from {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: translate3d(0, -6px, 0) scale(0.994);
+    }
+  }
+
+  @keyframes bvpViewStageIn {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 12px, 0) scale(0.994);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+
+  /* Fallback & direct-entry spring stage reveal */
+  #copilot-app :is(.bvp-nh-page, .bvp-nd-page, .bvp-de-page, .bvp-sp-page, .bvp-wb2-page) {
+    animation: bvpDirectPageEnter 0.42s var(--bv-ease-spring);
+  }
+
+  @keyframes bvpDirectPageEnter {
+    from {
+      opacity: 0.01;
+      translate: 0 10px;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+
+  /* ── 2. Floating Glass Navbar, Theme Switch & User Menu Spring Choreography ── */
+  #copilot-app .copilot-portal-shell {
+    transition: background-color 0.36s var(--bv-ease-fluid), color 0.28s var(--bv-ease-fluid);
+  }
+
+  #copilot-app #copilot-header #copilot-nav-container {
+    transition:
+      background 0.32s var(--bv-ease-fluid),
+      border-color 0.32s var(--bv-ease-fluid),
+      box-shadow 0.32s var(--bv-ease-fluid);
+  }
+
+  #copilot-app #copilot-header .nav-links > li > a,
+  #copilot-app #copilot-header .bvp-nh-theme-switch--nav button,
+  #copilot-app #copilot-header .nav-right > .yiju-downloads,
+  #copilot-app #copilot-header .user-dropdown-toggle {
+    transition:
+      color 0.24s var(--bv-ease-fluid),
+      background 0.26s var(--bv-ease-fluid),
+      background-color 0.26s var(--bv-ease-fluid),
+      border-color 0.26s var(--bv-ease-fluid),
+      box-shadow 0.26s var(--bv-ease-fluid),
+      scale 0.22s var(--bv-ease-spring);
+  }
+
+  /* Tactile Apple spring press feedback on interactive pills & CTAs */
+  #copilot-app :is(
+    #copilot-header .nav-links > li > a,
+    #copilot-header .bvp-nh-theme-switch--nav button,
+    #copilot-header .nav-right > .yiju-downloads,
+    .bvp-hv2-dock-ctas button,
+    .bvp-hv2-pill,
+    .bvp-pv2-tabs button,
+    .bvp-pv2-act-nav button,
+    .bvp-pv2-hero-cta > button,
+    .bvp-pv2-switch button,
+    .bvp-pv2-face-switch button,
+    .bvp-pv2-zoom-btn,
+    .bvp-pv2-buy,
+    .bvp-nh-cta .bvp-nh-buy,
+    .bvp-nh-results button,
+    .bvp-nd-page .bvp-nd-btn,
+    .bvp-nd-chapters button,
+    .bvp-nd-promo-card .bvp-nd-promo-buy,
+    .bvp-de-buy,
+    .bvp-de-filter-row button,
+    .bvp-de-detail-btn,
+    .bvp-de-bid-btn,
+    .bvp-sp-primary,
+    .bvp-wb2-page .bvp-wbl-submit
+  ):active:not(:disabled) {
+    scale: 0.972;
+  }
+
+  /* Hover micro-elevation on primary CTAs & notice pills */
+  .bvp-hv2-pill {
+    transition:
+      border-color 0.26s var(--bv-ease-fluid),
+      background 0.26s var(--bv-ease-fluid),
+      box-shadow 0.28s var(--bv-ease-fluid),
+      translate 0.30s var(--bv-ease-spring),
+      scale 0.22s var(--bv-ease-spring);
+  }
+  .bvp-hv2-pill:hover {
+    translate: -3px -1px;
+  }
+
+  /* User dropdown menu fluid popover */
+  #copilot-app #copilot-header .user-dropdown .dropdown-arrow svg {
+    transition: transform 0.26s var(--bv-ease-spring);
+  }
+  #copilot-app #copilot-header .user-dropdown.open .dropdown-arrow svg {
+    transform: rotate(180deg);
+  }
+  #copilot-app #copilot-header .user-dropdown-menu {
+    display: block;
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transform-origin: top right;
+    translate: 0 -8px;
+    scale: 0.965;
+    transition:
+      opacity 0.22s var(--bv-ease-fluid),
+      translate 0.26s var(--bv-ease-spring),
+      scale 0.26s var(--bv-ease-spring),
+      visibility 0s linear 0.26s;
+  }
+  #copilot-app #copilot-header .user-dropdown.open .user-dropdown-menu {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    translate: 0 0;
+    scale: 1;
+    transition:
+      opacity 0.22s var(--bv-ease-fluid),
+      translate 0.28s var(--bv-ease-spring),
+      scale 0.28s var(--bv-ease-spring),
+      visibility 0s linear 0s;
+  }
+
+  /* ── 3. Homepage 3D Stage Floating Controls & Theme Cross-Dissolve ── */
+  .bvp-hv2-viewport,
+  .bvp-hv2-dock,
+  .bvp-hv2-footer {
+    transition:
+      background 0.36s var(--bv-ease-fluid),
+      background-color 0.36s var(--bv-ease-fluid),
+      border-color 0.32s var(--bv-ease-fluid),
+      box-shadow 0.36s var(--bv-ease-fluid),
+      color 0.28s var(--bv-ease-fluid);
+  }
+
+  .bvp-hv2-stage .bvx-tools:not([hidden]) {
+    animation: bvpFloatingToolsIn 0.38s var(--bv-ease-spring) both;
+  }
+
+  @keyframes bvpFloatingToolsIn {
+    from {
+      opacity: 0;
+      translate: 0 -8px;
+      scale: 0.95;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+      scale: 1;
+    }
+  }
+
+  .bvp-hv2-stage .bvx-viewer button.bvx-lens {
+    transition:
+      background-color 0.22s var(--bv-ease-fluid),
+      border-color 0.22s var(--bv-ease-fluid),
+      box-shadow 0.24s var(--bv-ease-fluid),
+      scale 0.26s var(--bv-ease-spring),
+      opacity 0.26s var(--bv-ease-fluid);
+  }
+  .bvp-hv2-stage .bvx-viewer button.bvx-lens:hover {
+    scale: 1.08;
+  }
+
+  /* ── 4. Product Flagship Page: Tab Cross-Zoom, Step Caption & Scroll-Reveal ── */
+  #copilot-app .bvp-pv2-tabs button,
+  #copilot-app .bvp-pv2-switch button,
+  #copilot-app .bvp-pv2-face-switch button,
+  #copilot-app .bvp-pv2-act-nav button {
+    transition:
+      color 0.24s var(--bv-ease-fluid),
+      background 0.28s var(--bv-ease-fluid),
+      background-color 0.28s var(--bv-ease-fluid),
+      border-color 0.28s var(--bv-ease-fluid),
+      box-shadow 0.28s var(--bv-ease-fluid),
+      scale 0.22s var(--bv-ease-spring);
+  }
+
+  #copilot-app .bvp-pv2-step-desc {
+    animation: bvpStepDescReveal 0.32s var(--bv-ease-spring) both;
+  }
+
+  @keyframes bvpStepDescReveal {
+    from {
+      opacity: 0;
+      translate: 0 6px;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+
+  #copilot-app .bvp-pv2-shot img {
+    transform: scale(1.016);
+    transition:
+      opacity 0.42s var(--bv-ease-fluid),
+      transform 0.56s var(--bv-ease-spring);
+  }
+
+  #copilot-app .bvp-pv2-shot img[aria-hidden="false"] {
+    transform: scale(1);
+  }
+
+  #copilot-app .bvp-pv2-pod {
+    transition:
+      transform 0.38s var(--bv-ease-spring),
+      box-shadow 0.38s var(--bv-ease-fluid),
+      border-color 0.32s var(--bv-ease-fluid),
+      background 0.36s var(--bv-ease-fluid);
+  }
+  #copilot-app .bvp-pv2-pod:hover {
+    transform: translate3d(0, -3px, 0);
+  }
+
+  /* Scroll-triggered Apple section reveal on Acts 02 & 03 */
+  #copilot-app .bvp-pv2-act.will-reveal .bvp-pv2-container {
+    opacity: 0;
+    translate: 0 26px;
+    transition:
+      opacity 0.68s var(--bv-ease-spring),
+      translate 0.72s var(--bv-ease-spring);
+  }
+  #copilot-app .bvp-pv2-act.is-inview .bvp-pv2-container {
+    opacity: 1;
+    translate: 0 0;
+  }
+
+  /* Product lightbox entrance */
+  #copilot-app .bvp-pv2-lightbox-backdrop {
+    animation: bvpBackdropFadeIn 0.24s var(--bv-ease-fluid) both;
+  }
+  #copilot-app .bvp-pv2-lightbox {
+    animation: bvpAppleSheetIn 0.36s var(--bv-ease-spring) both;
+  }
+
+  /* ── 5. Sidebar Collapse/Expand, Drawer & Accordion Fluidity ── */
+  .bvp-nh-body,
+  .bvp-nd-body,
+  .bvp-de-layout {
+    transition:
+      grid-template-columns 0.42s var(--bv-ease-fluid),
+      gap 0.42s var(--bv-ease-fluid);
+  }
+
+  .bvp-nh-promo,
+  .bvp-nh-rail,
+  .bvp-nd-aside,
+  .bvp-nd-rail,
+  .bvp-de-promo,
+  .bvp-de-rail {
+    animation: bvpSidebarSwapIn 0.32s var(--bv-ease-spring) both;
+  }
+
+  @keyframes bvpSidebarSwapIn {
+    from {
+      opacity: 0;
+      translate: -8px 0;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+
+  .bvp-de-file-drawer {
+    animation: bvpDrawerExpand 0.30s var(--bv-ease-spring) both;
+    transform-origin: top center;
+  }
+
+  @keyframes bvpDrawerExpand {
+    from {
+      opacity: 0;
+      translate: 0 -6px;
+      scale: 0.992;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+      scale: 1;
+    }
+  }
+
+  .bvp-sp-faq button + div {
+    transition: grid-template-rows 0.36s var(--bv-ease-fluid);
+  }
+  .bvp-sp-faq button + div p {
+    opacity: 0;
+    translate: 0 -4px;
+    transition:
+      opacity 0.26s var(--bv-ease-fluid),
+      translate 0.32s var(--bv-ease-spring);
+  }
+  .bvp-sp-faq button + div[aria-hidden='false'] p {
+    opacity: 1;
+    translate: 0 0;
+  }
+
+  /* ── 6. Global Modals, Precheck Sheets & Floating Toasts ── */
+  dialog.bvx-buy[open],
+  dialog.bvx-dialog[open],
+  dialog.bvp-handoff[open],
+  #bv261-ukey-modal-overlay .download-precheck,
+  #bv261-bidbot-gate-overlay .bv261-modal {
+    animation: bvpAppleSheetIn 0.34s var(--bv-ease-spring) both;
+  }
+
+  dialog.bvx-buy[open]::backdrop,
+  dialog.bvx-dialog[open]::backdrop,
+  dialog.bvp-handoff[open]::backdrop,
+  #bv261-ukey-modal-overlay,
+  #bv261-bidbot-gate-overlay {
+    animation: bvpBackdropFadeIn 0.24s var(--bv-ease-fluid) both;
+  }
+
+  .bvp-portal-toast,
+  .bvp-handoff-toast,
+  #bvp-send-bid-stack .bvp-send-bid-card {
+    animation: bvpToastPopIn 0.34s var(--bv-ease-spring) both;
+  }
+
+  @keyframes bvpBackdropFadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes bvpAppleSheetIn {
+    from {
+      opacity: 0;
+      translate: 0 12px;
+      scale: 0.965;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+      scale: 1;
+    }
+  }
+
+  @keyframes bvpToastPopIn {
+    from {
+      opacity: 0;
+      translate: 0 10px;
+      scale: 0.97;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+      scale: 1;
+    }
+  }
+}

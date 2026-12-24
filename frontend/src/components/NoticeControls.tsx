@@ -7,10 +7,10 @@ type Theme = 'light' | 'dark';
 
 const PORTAL_FOOTER_NAV: Array<[PortalRoute, string]> = [
   ['home', '首页'],
-  ['notices', '国网标讯大厅'],
+  ['notices', '标讯大厅'],
   ['product', '产品介绍'],
   ['support', '产品支持'],
-  ['download_extract', '下载招标文件并解压'],
+  ['download_extract', '获取招标文件'],
   ['workbench', '弈举投标工作台'],
 ];
 
