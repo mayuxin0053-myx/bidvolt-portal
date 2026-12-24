@@ -26,7 +26,7 @@ interface NavbarProps {
 
 const NAV_TABS: Array<{ route: PortalRoute; label: string }> = [
   { route: 'home', label: '首页' },
-  { route: 'notices', label: '国网标讯大厅' },
+  { route: 'notices', label: '标讯大厅' },
   { route: 'product', label: '产品介绍' },
   { route: 'support', label: '产品支持' },
   { route: 'workbench', label: '弈举投标工作台' },

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { fetchPortalConfig } from './api/portal';
+import { smoothScrollToTop } from './lib/smoothScroll';
 import { syncDownloadRecordsToStorage } from './api/storage';
 import {
   checkSigningClient,
@@ -238,19 +240,55 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [handoffToast]);
 
+  const routeRef = useRef<PortalRoute>(route);
+  routeRef.current = route;
+  const noticeIdRef = useRef<number | null>(noticeId);
+  noticeIdRef.current = noticeId;
+
   const navigate = useCallback(
     (nextRoute: PortalRoute, params?: { q?: string; noticeId?: number }) => {
-      if (params?.q !== undefined) {
-        setNoticeKeyword(params.q);
+      const targetHash =
+        nextRoute === 'notice_detail' && params?.noticeId
+          ? `notice_detail/${params.noticeId}`
+          : nextRoute;
+      const isSamePage =
+        nextRoute === routeRef.current
+        && (nextRoute !== 'notice_detail' || !params?.noticeId || params.noticeId === noticeIdRef.current);
+
+      if (isSamePage && params?.q === undefined) {
+        smoothScrollToTop();
+        return;
       }
-      if (nextRoute === 'notice_detail' && params?.noticeId) {
-        setNoticeId(params.noticeId);
-        window.location.hash = `notice_detail/${params.noticeId}`;
+
+      const applyRouteChange = () => {
+        if (params?.q !== undefined) {
+          setNoticeKeyword(params.q);
+        }
+        if (nextRoute === 'notice_detail' && params?.noticeId) {
+          setNoticeId(params.noticeId);
+        }
+        setRoute(nextRoute);
+        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      };
+
+      // 优先使用现代浏览器 View Transitions API 实现类似苹果官网的跨模块丝滑叠化过渡
+      const docWithVT = document as Document & {
+        startViewTransition?: (cb: () => void) => { finished: Promise<void> };
+      };
+      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const hasOpenDialog = Boolean(document.querySelector('dialog[open]'));
+
+      if (!isSamePage && !prefersReduced && !hasOpenDialog && typeof docWithVT.startViewTransition === 'function') {
+        window.history.pushState(null, '', `#${targetHash}`);
+        docWithVT.startViewTransition(() => {
+          flushSync(() => {
+            applyRouteChange();
+          });
+        });
       } else {
-        window.location.hash = nextRoute;
+        window.location.hash = targetHash;
+        applyRouteChange();
       }
-      setRoute(nextRoute);
-      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     },
     [],
   );

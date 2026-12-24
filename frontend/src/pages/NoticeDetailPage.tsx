@@ -10,6 +10,7 @@ import {
   fetchPortalNoticeDetail,
 } from '../api/portal';
 import { noticeDeadline, StationStage, useNoticeRail, type NoticeThemeProps } from '../components/NoticeControls';
+import { smoothScrollToElement } from '../lib/smoothScroll';
 import type { PreviewTarget } from '../components/FilePreviewModal';
 import { ProtoIcon, TAG_CLASS_MAP } from '../components/ProtoIcons';
 import type { UKeyDownloadTarget } from '../components/UKeyDownloadModal';
@@ -102,9 +103,7 @@ function DetailSidebar({ hasIntro, onOpenBuy }: {
   const goTo = (id: string) => {
     target.current = id;
     setActive(id);
-    document.getElementById(id)?.scrollIntoView({
-      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-    });
+    smoothScrollToElement(id, 86);
   };
 
   const toggleButton = (

@@ -591,84 +591,169 @@
   height: clamp(296px, min(41vw, calc(100svh - 274px)), 760px);
   container-type: size;
 }
+@property --hv2-mini-cut-a {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 36.6%;
+}
+@property --hv2-mini-cut-b {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 43.6%;
+}
+@property --hv2-pro-cut-a {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 45.8%;
+}
+@property --hv2-pro-cut-b {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 53.8%;
+}
+
 .bvp-hv2-slot {
   position: absolute;
   inset: 0;
-  transition: opacity .26s ease;
+  overflow: visible;
+  will-change: opacity, transform, clip-path;
+  transition:
+    opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.22s,
+    transform 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.18s,
+    clip-path 0.52s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.bvp-hv2-slot.is-backgrounded {
+.bvp-hv2-slot[data-slot="mini"].is-backgrounded {
   opacity: 0;
+  transform: translate3d(-22px, 0, 0) scale(0.95);
   pointer-events: none;
+  transition:
+    opacity 0.32s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.42s cubic-bezier(0.32, 0.72, 0, 1),
+    clip-path 0.42s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.bvp-hv2-slot[data-slot="pro"].is-backgrounded {
+  opacity: 0;
+  transform: translate3d(22px, 0, 0) scale(0.95);
+  pointer-events: none;
+  transition:
+    opacity 0.32s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.42s cubic-bezier(0.32, 0.72, 0, 1),
+    clip-path 0.42s cubic-bezier(0.32, 0.72, 0, 1);
 }
 .bvp-hv2-slot:not(.is-zoomed) .bvx-guide {
   display: none !important;
 }
-.bvp-hv2-slot[data-slot="mini"]:not(.is-zoomed) [data-device="pro"],
-.bvp-hv2-slot[data-slot="pro"]:not(.is-zoomed) [data-device="mini"] {
+.bvp-hv2-slot[data-slot="mini"] [data-device="pro"],
+.bvp-hv2-slot[data-slot="pro"] [data-device="mini"] {
   display: none !important;
 }
 .bvp-hv2-slot .bvx-scene {
   aspect-ratio: auto;
   height: 100%;
+  -webkit-mask-image: linear-gradient(180deg, transparent 1%, #000 10%, #000 94%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 1%, #000 10%, #000 94%, transparent 100%);
 }
-.bvp-hv2-slot:not(.is-zoomed) .bvx-scene {
-  -webkit-mask-image: linear-gradient(180deg, transparent 3%, #000 15%, #000 92%, transparent 100%);
-  mask-image: linear-gradient(180deg, transparent 3%, #000 15%, #000 92%, transparent 100%);
+/* Dual-slot constant-buffer GPU viewport:
+   Neither .bvp-hv2-slot nor .bvx-viewer ever mutates layout width/height on zoom/return,
+   so ResizeObserver never clears <canvas>. Pure GPU transform + @property mask sweep eliminate
+   all vertical seam slicing and frame stutter on both zoom-in and return-to-both. */
+.bvp-hv2-slot[data-slot="mini"] {
+  z-index: 12;
+  --hv2-mini-cut-a: 36.6%;
+  --hv2-mini-cut-b: 43.6%;
+  clip-path: inset(-26% 52% -26% -20%);
 }
-/* Dual-slot synchronized viewport: Mini keeps 118cqw × 138cqh while Pro scales
-   to 102cqw × 119cqh (~13.5% gentler visual mass), aligned to the exact 67.25% floor baseline.
-   Complementary cross-fade masks across 41.88cqw..45.65cqw sum to 1.0 so the ambient halo has zero seam or valley. */
-.bvp-hv2-slot[data-slot="mini"]:not(.is-zoomed) {
-  inset: -22% auto -22% -15%;
-  width: 66%;
-  overflow: hidden;
+.bvp-hv2-slot[data-slot="pro"] {
+  z-index: 13;
+  --hv2-pro-cut-a: 45.8%;
+  --hv2-pro-cut-b: 53.8%;
+  clip-path: inset(-26% -20% -26% 38.2%);
 }
-.bvp-hv2-slot[data-slot="pro"]:not(.is-zoomed) {
-  inset: -22% -15% -22% 38%;
-  overflow: hidden;
-}
-.bvp-hv2-slot[data-slot="mini"]:not(.is-zoomed) .bvx-viewer {
+.bvp-hv2-slot[data-slot="mini"] .bvx-viewer {
   position: absolute;
   width: 118cqw;
   height: 138cqh;
-  left: 65cqw;
+  left: 50%;
   top: 50%;
-  transform: translate(-46.6%, -51.5%);
+  transform: translate3d(-46.6%, -51.5%, 0) scale(1);
+  will-change: transform;
+  transition: transform 0.56s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.bvp-hv2-slot[data-slot="pro"]:not(.is-zoomed) .bvx-viewer {
+.bvp-hv2-slot[data-slot="pro"] .bvx-viewer {
   position: absolute;
   width: 102cqw;
   height: 119cqh;
-  left: 12cqw;
-  top: 50%;
-  transform: translate(-57.35%, -49.5%);
-}
-.bvp-hv2-slot[data-slot="mini"]:not(.is-zoomed) canvas {
-  -webkit-mask-image: linear-gradient(90deg, #000 36.6%, transparent 43.6%);
-  mask-image: linear-gradient(90deg, #000 36.6%, transparent 43.6%);
-}
-.bvp-hv2-slot[data-slot="pro"]:not(.is-zoomed) canvas {
-  -webkit-mask-image: linear-gradient(90deg, transparent 45.8%, #000 53.8%);
-  mask-image: linear-gradient(90deg, transparent 45.8%, #000 53.8%);
-}
-.bvp-hv2-slot.is-zoomed {
-  z-index: 25;
-}
-.bvp-hv2-slot.is-zoomed .bvx-viewer {
-  position: absolute;
-  width: 100%;
-  height: 100%;
   left: 50%;
   top: 50%;
-  transform: translate(-50%, -50%);
-  clip-path: none;
+  transform: translate3d(-57.35%, -49.5%, 0) scale(1);
+  will-change: transform;
+  transition: transform 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.bvp-hv2-slot[data-slot="mini"] canvas {
+  -webkit-mask-image: linear-gradient(90deg, #000 var(--hv2-mini-cut-a), transparent var(--hv2-mini-cut-b));
+  mask-image: linear-gradient(90deg, #000 var(--hv2-mini-cut-a), transparent var(--hv2-mini-cut-b));
+  transition:
+    --hv2-mini-cut-a 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    --hv2-mini-cut-b 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.bvp-hv2-slot[data-slot="pro"] canvas {
+  -webkit-mask-image: linear-gradient(90deg, transparent var(--hv2-pro-cut-a), #000 var(--hv2-pro-cut-b));
+  mask-image: linear-gradient(90deg, transparent var(--hv2-pro-cut-a), #000 var(--hv2-pro-cut-b));
+  transition:
+    --hv2-pro-cut-a 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    --hv2-pro-cut-b 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.bvp-hv2-slot.is-zoomed,
+.bvp-hv2-slot.is-returning {
+  z-index: 25;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  clip-path: inset(-26% -20% -26% -20%);
+  transition:
+    opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.56s cubic-bezier(0.22, 1, 0.36, 1),
+    clip-path 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.bvp-hv2-slot[data-slot="mini"].is-zoomed {
+  --hv2-mini-cut-a: 104%;
+  --hv2-mini-cut-b: 114%;
+}
+.bvp-hv2-slot[data-slot="pro"].is-zoomed {
+  --hv2-pro-cut-a: -14%;
+  --hv2-pro-cut-b: -4%;
+}
+.bvp-hv2-slot[data-slot="mini"].is-zoomed .bvx-viewer {
+  transform: translate3d(-50%, -50%, 0) scale(0.85);
+}
+.bvp-hv2-slot[data-slot="pro"].is-zoomed .bvx-viewer {
+  transform: translate3d(-50%, -50%, 0) scale(0.96);
+}
+/* On return to dual comparison, keep full unclipped stage while model glides back,
+   and delay closing the center cross-fade mask by 230ms so it never slices the retreating chassis. */
+.bvp-hv2-slot[data-slot="mini"].is-returning canvas {
+  transition:
+    --hv2-mini-cut-a 0.30s cubic-bezier(0.22, 1, 0.36, 1) 0.23s,
+    --hv2-mini-cut-b 0.30s cubic-bezier(0.22, 1, 0.36, 1) 0.23s;
+}
+.bvp-hv2-slot[data-slot="pro"].is-returning canvas {
+  transition:
+    --hv2-pro-cut-a 0.30s cubic-bezier(0.22, 1, 0.36, 1) 0.23s,
+    --hv2-pro-cut-b 0.30s cubic-bezier(0.22, 1, 0.36, 1) 0.23s;
+}
+.bvp-hv2-slot .bvx-captions {
+  transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.24s;
+}
+.bvp-hv2-slot:is(.is-zoomed, .is-returning) .bvx-captions {
+  opacity: 0;
+  transition: opacity 0.18s cubic-bezier(0.32, 0.72, 0, 1);
 }
 .bvp-hv2-stage .bvx-viewer button.bvx-lens { top: 28%; }
 .bvp-hv2-slot[data-slot="mini"] .bvx-viewer button.bvx-lens[data-device="mini"] {
   top: 43%;
   left: calc(39% - 32px);
 }
-.bvp-hv2-stage .bvx-tools { top: 8%; right: 4%; }
+.bvp-hv2-slot[data-slot="mini"] .bvx-tools { top: 18%; right: 3%; }
+.bvp-hv2-slot[data-slot="pro"] .bvx-tools { top: 16.5%; right: 2%; }
 .bvp-hv2-stage .bvx-scene canvas:focus-visible {
   outline: none;
 }
@@ -710,11 +795,22 @@
   position: relative;
   min-width: 0;
   align-self: stretch;
-  transition: opacity .3s ease, filter .3s ease;
+  will-change: opacity, transform, filter;
+  transition:
+    opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.54s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.48s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.bvp-hv2-root.is-single-focus :is(.bvp-hv2-left-wing, .bvp-hv2-right-wing) {
+.bvp-hv2-root.is-single-focus .bvp-hv2-left-wing {
   opacity: .14;
-  filter: blur(3px);
+  transform: translate3d(-16px, 0, 0) scale(0.985);
+  filter: blur(4px);
+  pointer-events: none;
+}
+.bvp-hv2-root.is-single-focus .bvp-hv2-right-wing {
+  opacity: .14;
+  transform: translate3d(16px, 0, 0) scale(0.985);
+  filter: blur(4px);
   pointer-events: none;
 }
 .bvp-hv2-globe, .bvp-hv2-tracks, .bvp-hv2-beam {
