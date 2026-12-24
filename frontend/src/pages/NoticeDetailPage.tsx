@@ -463,25 +463,16 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
     };
   }, [noticeId]);
 
-  const topbar = (
-    <div className="bvp-nd-topbar">
-      <a href="#notices" id="btn-back-notices" onClick={(e) => { e.preventDefault(); onNavigate('notices'); }}>
-        <ProtoIcon name="arrowLeft" size={16} />返回国网标讯大厅
-      </a>
-      <div className="bvp-nd-tools">
-        <button type="button" className="bvp-nd-btn" onClick={() => onNavigate('download_extract')}>
-          已下载文件 <ProtoIcon name="arrowRight" size={14} />
-        </button>
-      </div>
-    </div>
-  );
-
   if (loading || errorMsg || !notice) {
     return (
-      <div className="bvp-nd-page" data-theme={theme}>
-        {topbar}
+      <div className="bvp-nd-page" data-theme={theme} aria-label="招标公告详情">
         <div className="bvp-nd-card bvp-nd-empty" role={loading ? 'status' : 'alert'}>
-          {loading ? '正在加载公告详情…' : errorMsg || '未找到该招标公告'}
+          <div>{loading ? '正在加载公告详情…' : errorMsg || '未找到该招标公告'}</div>
+          {!loading && (
+            <button type="button" className="bvp-nd-btn bvp-nd-empty-back" onClick={() => onNavigate('notices')}>
+              <ProtoIcon name="arrowLeft" size={14} />返回国网标讯大厅
+            </button>
+          )}
         </div>
       </div>
     );
@@ -548,8 +539,7 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
   };
 
   return (
-    <div className="bvp-nd-page" data-theme={theme}>
-      {topbar}
+    <div className="bvp-nd-page" data-theme={theme} aria-label="招标公告详情">
       <div className="bvp-nd-body">
         <DetailSidebar hasIntro={!!intro} onOpenBuy={onOpenBuy} />
         <div className="bvp-nd-content">
