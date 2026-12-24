@@ -324,6 +324,28 @@ def test_admin_upload_rename_publish_and_revoke_installer(hardened_app):
     assert client.get(latest['download_url']).status_code == 404
 
 
+def test_portal_config_reflects_notice_download_all(hardened_app):
+    """运行时切换打包开关，配置接口只改变对应的布尔字段。"""
+    flask_app, _, _, _ = hardened_app
+    client = flask_app.test_client()
+
+    def read_config(allowed):
+        flask_app.config['ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL'] = allowed
+        response = client.get('/api/portal/config')
+        assert response.status_code == 200
+        assert response.headers['Cache-Control'] == 'no-store'
+        config = response.get_json()
+        assert config.pop('allow_public_notice_download_all') is allowed
+        return config
+
+    original_fields = read_config(False)
+    assert {
+        'workbench_default_url', 'ops_auth_mode', 'ops_auth_url',
+        'ukey_daemon_url', 'onlyoffice_configured', 'latest_client',
+    } <= original_fields.keys()
+    assert read_config(True) == original_fields
+
+
 def test_notice_download_all_public_guard(hardened_app):
     """验证 /api/notices/<id>/files/download_all 的公网开关保护。"""
     flask_app, _, _, _ = hardened_app
@@ -332,6 +354,7 @@ def test_notice_download_all_public_guard(hardened_app):
     flask_app.config['ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL'] = False
     r_blocked = client.get('/api/notices/9001/files/download_all')
     assert r_blocked.status_code == 410
+    assert r_blocked.headers['Cache-Control'] == 'no-store'
     assert r_blocked.get_json()['code'] == 'PUBLIC_DOWNLOAD_ALL_DISABLED'
 
     flask_app.config['ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL'] = True

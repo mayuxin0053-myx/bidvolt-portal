@@ -13,12 +13,12 @@ import logging
 from datetime import datetime
 from urllib.parse import urlencode, urlparse
 
-from flask import Blueprint, jsonify, make_response, request, url_for
+from flask import Blueprint, current_app, jsonify, make_response, request, url_for
 from flask_login import current_user, login_required, login_user, logout_user
 from sqlalchemy import func
 
 from app import db
-from app.config import PORTAL_CONFIG, PREVIEW_CONFIG
+from app.config import ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL, PORTAL_CONFIG, PREVIEW_CONFIG
 from app.models import (
     BidDownloadTask,
     ClientVersion,
@@ -159,6 +159,10 @@ def api_portal_config():
         'ops_auth_url': PORTAL_CONFIG['ops_auth_url'],
         'ukey_daemon_url': PORTAL_CONFIG['ukey_daemon_url'],
         'onlyoffice_configured': bool(PREVIEW_CONFIG.get('onlyoffice_url')),
+        'allow_public_notice_download_all': bool(current_app.config.get(
+            'ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL',
+            ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL,
+        )),
         'latest_client': _latest_published_client(),
     }), 200)
     resp.headers['Cache-Control'] = 'no-store'
