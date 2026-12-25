@@ -3,6 +3,7 @@ import React, { useEffect, useRef } from 'react';
 interface HomePointerDotFieldProps {
   theme: 'light' | 'dark';
   dimmed?: boolean;
+  active?: boolean;
 }
 
 /**
@@ -11,10 +12,16 @@ interface HomePointerDotFieldProps {
  * and cursor radial glow decay smoothly to 0 well inside the viewport, zero box edges
  * or vertical/horizontal seams can ever appear at any monitor resolution.
  */
-export const HomePointerDotField: React.FC<HomePointerDotFieldProps> = ({ theme, dimmed = false }) => {
+export const HomePointerDotField: React.FC<HomePointerDotFieldProps> = ({
+  theme,
+  dimmed = false,
+  active = true,
+}) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const themeRef = useRef(theme);
   themeRef.current = theme;
+  const activeRef = useRef(active);
+  activeRef.current = active;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -236,16 +243,32 @@ export const HomePointerDotField: React.FC<HomePointerDotFieldProps> = ({ theme,
     const onThemeRepaint = () => {
       drawFrame();
     };
+    const onPauseRaf = () => {
+      if (raf) {
+        window.cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      lastTs = 0;
+      targetInfluence = 0;
+      curInfluence = 0;
+      targetParX = 0;
+      targetParY = 0;
+      curParX = 0;
+      curParY = 0;
+    };
     canvas.addEventListener('bvp-theme-repaint', onThemeRepaint);
+    canvas.addEventListener('bvp-pause-raf', onPauseRaf);
 
     if (reducedMotion) {
       return () => {
         canvas.removeEventListener('bvp-theme-repaint', onThemeRepaint);
+        canvas.removeEventListener('bvp-pause-raf', onPauseRaf);
         ro.disconnect();
       };
     }
 
     const onPointerMove = (e: PointerEvent) => {
+      if (!activeRef.current) return;
       if (e.pointerType === 'touch') return;
       const vw = Math.max(1, window.innerWidth);
       const vh = Math.max(1, window.innerHeight);
@@ -278,6 +301,7 @@ export const HomePointerDotField: React.FC<HomePointerDotFieldProps> = ({ theme,
     return () => {
       if (raf) window.cancelAnimationFrame(raf);
       canvas.removeEventListener('bvp-theme-repaint', onThemeRepaint);
+      canvas.removeEventListener('bvp-pause-raf', onPauseRaf);
       ro.disconnect();
       window.removeEventListener('pointermove', onPointerMove);
       document.removeEventListener('mouseout', onPointerOut);
@@ -287,8 +311,12 @@ export const HomePointerDotField: React.FC<HomePointerDotFieldProps> = ({ theme,
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    canvas.dispatchEvent(new Event('bvp-theme-repaint'));
-  }, [theme]);
+    if (!active) {
+      canvas.dispatchEvent(new Event('bvp-pause-raf'));
+    } else {
+      canvas.dispatchEvent(new Event('bvp-theme-repaint'));
+    }
+  }, [theme, active]);
 
   return (
     <canvas

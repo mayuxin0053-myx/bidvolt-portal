@@ -1,4 +1,4 @@
-import React, { startTransition, useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { fetchPortalConfig } from './api/portal';
 import {
@@ -7,6 +7,7 @@ import {
   initLiquidGlassPointer,
   initLiquidGlassScrollEdge,
 } from './lib/fluidPhysics';
+import { resolveRouteDirection, scheduleIdlePortalWarmup } from './lib/routePrefetch';
 import { smoothScrollToTop } from './lib/smoothScroll';
 import { syncDownloadRecordsToStorage } from './api/storage';
 import {
@@ -251,21 +252,210 @@ export const App: React.FC = () => {
   routeRef.current = route;
   const noticeIdRef = useRef<number | null>(noticeId);
   noticeIdRef.current = noticeId;
+  const shellRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const mainContainerRef = useRef<HTMLDivElement>(null);
   const activeStageAnimRef = useRef<Animation | null>(null);
+  const activeGhostViewportRef = useRef<HTMLDivElement | null>(null);
+  const activeGhostAnimRef = useRef<Animation | null>(null);
+  const activeGhostTimerRef = useRef<number | null>(null);
+  const pendingStageGlideRef = useRef<{ dir: 1 | -1; sectionId?: string } | null>(null);
+  const [homeKeepAlive, setHomeKeepAlive] = useState<boolean>(() => initial.route === 'home');
   const [productTargetSection, setProductTargetSection] = useState<{ id: string; seq: number } | null>(null);
+
+  useEffect(() => {
+    if (route === 'home' && !homeKeepAlive) {
+      setHomeKeepAlive(true);
+    }
+  }, [route, homeKeepAlive]);
 
   useEffect(() => {
     const cleanGlass = initLiquidGlassPointer();
     const cleanRubber = initFluidRubberBand();
     const cleanScrollEdge = initLiquidGlassScrollEdge();
     const cleanTactilePress = initFluidTactilePress();
+    const cleanWarmup = scheduleIdlePortalWarmup();
     return () => {
       cleanGlass();
       cleanRubber();
       cleanScrollEdge();
       cleanTactilePress();
+      cleanWarmup();
+      if (activeGhostTimerRef.current !== null) {
+        window.clearTimeout(activeGhostTimerRef.current);
+      }
+      if (activeGhostAnimRef.current) {
+        activeGhostAnimRef.current.cancel();
+      }
+      if (activeGhostViewportRef.current) {
+        activeGhostViewportRef.current.remove();
+      }
     };
   }, []);
+
+  const clearOutgoingGhost = useCallback(() => {
+    if (activeGhostTimerRef.current !== null) {
+      window.clearTimeout(activeGhostTimerRef.current);
+      activeGhostTimerRef.current = null;
+    }
+    if (activeGhostAnimRef.current) {
+      const anim = activeGhostAnimRef.current;
+      activeGhostAnimRef.current = null;
+      anim.cancel();
+    }
+    if (activeGhostViewportRef.current) {
+      activeGhostViewportRef.current.remove();
+      activeGhostViewportRef.current = null;
+    }
+  }, []);
+
+  const spawnOutgoingGhost = useCallback(
+    (fromRoute: PortalRoute, dir: 1 | -1) => {
+      const shellEl = shellRef.current;
+      const containerEl = mainContainerRef.current;
+      const mainEl = mainRef.current;
+      if (!shellEl || !containerEl) return;
+
+      // Capture C0-continuous photon opacity if interrupting an already-running page glide mid-flight
+      let startOpacity = 1;
+      if (activeStageAnimRef.current && mainEl) {
+        const computedOp = Number.parseFloat(window.getComputedStyle(mainEl).opacity);
+        if (Number.isFinite(computedOp)) {
+          startOpacity = Math.min(1, Math.max(0.16, computedOp));
+        }
+        activeStageAnimRef.current.cancel();
+        activeStageAnimRef.current = null;
+      }
+
+      clearOutgoingGhost();
+
+      const sourceEl =
+        fromRoute === 'home'
+          ? containerEl.querySelector<HTMLElement>('.bvp-hv2-root:not(.is-keepalive-hidden)')
+          : (Array.from(containerEl.children).find(
+              (el): el is HTMLElement =>
+                el instanceof HTMLElement && !el.classList.contains('bvp-hv2-root'),
+            ) ?? null);
+
+      if (!sourceEl) return;
+      const rect = sourceEl.getBoundingClientRect();
+      const vh = window.innerHeight;
+      if (rect.width < 12 || rect.bottom <= 0 || rect.top >= vh) return;
+
+      const clone = sourceEl.cloneNode(true) as HTMLElement;
+      clone.removeAttribute('id');
+      clone.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
+      clone
+        .querySelectorAll('a, button, input, select, textarea, [tabindex]')
+        .forEach((node) => node.setAttribute('tabindex', '-1'));
+
+      // Copy visible 2D canvas bitmaps (3D hardware viewers & pointer dot field) in < 0.4ms
+      const srcCanvases = sourceEl.querySelectorAll('canvas');
+      const dstCanvases = clone.querySelectorAll('canvas');
+      for (let i = 0; i < srcCanvases.length && i < dstCanvases.length; i++) {
+        const sc = srcCanvases[i];
+        const dc = dstCanvases[i];
+        if (sc.width <= 0 || sc.height <= 0) continue;
+        const cr = sc.getBoundingClientRect();
+        if (cr.bottom <= -40 || cr.top >= vh + 40) continue;
+        try {
+          dc.width = sc.width;
+          dc.height = sc.height;
+          dc.getContext('2d')?.drawImage(sc, 0, 0);
+        } catch {
+          // Ignore non-2D or cross-origin canvases safely
+        }
+      }
+
+      const ghostViewport = document.createElement('div');
+      ghostViewport.className = 'bvp-route-ghost-viewport';
+      ghostViewport.setAttribute('aria-hidden', 'true');
+
+      const ghostLayer = document.createElement('div');
+      ghostLayer.className = 'bvp-route-ghost-layer';
+      ghostLayer.style.left = `${rect.left}px`;
+      ghostLayer.style.top = `${rect.top}px`;
+      ghostLayer.style.width = `${rect.width}px`;
+      ghostLayer.appendChild(clone);
+      ghostViewport.appendChild(ghostLayer);
+      shellEl.appendChild(ghostViewport);
+      activeGhostViewportRef.current = ghostViewport;
+
+      if (typeof ghostLayer.animate === 'function') {
+        const anim = ghostLayer.animate(
+          [
+            { opacity: startOpacity, transform: 'translate3d(0, 0, 0)' },
+            { opacity: 0, transform: `translate3d(${-dir * 14}px, 0, 0)` },
+          ],
+          {
+            duration: 245,
+            easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
+            fill: 'forwards',
+          },
+        );
+        activeGhostAnimRef.current = anim;
+        const cleanup = () => {
+          if (activeGhostViewportRef.current === ghostViewport) {
+            clearOutgoingGhost();
+          } else {
+            ghostViewport.remove();
+          }
+        };
+        anim.onfinish = cleanup;
+        anim.oncancel = cleanup;
+        activeGhostTimerRef.current = window.setTimeout(cleanup, 300);
+      } else {
+        ghostViewport.remove();
+        activeGhostViewportRef.current = null;
+      }
+    },
+    [clearOutgoingGhost],
+  );
+
+  // Synchronously trigger incoming directional glide BEFORE browser paints Frame 1 (zero 1-frame flash & zero bounce)
+  useLayoutEffect(() => {
+    const pending = pendingStageGlideRef.current;
+    if (!pending) return;
+    pendingStageGlideRef.current = null;
+
+    if (!pending.sectionId) {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    } else {
+      const targetEl = document.getElementById(pending.sectionId);
+      if (targetEl) {
+        const top = targetEl.getBoundingClientRect().top + window.scrollY - 82;
+        window.scrollTo({ top: Math.max(0, top), behavior: 'instant' as ScrollBehavior });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      }
+    }
+
+    const stageEl = mainRef.current;
+    if (stageEl && typeof stageEl.animate === 'function') {
+      if (activeStageAnimRef.current) {
+        activeStageAnimRef.current.cancel();
+        activeStageAnimRef.current = null;
+      }
+      const anim = stageEl.animate(
+        [
+          { opacity: 0, transform: `translate3d(${pending.dir * 15}px, 0, 0)` },
+          { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+        ],
+        {
+          duration: 285,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        },
+      );
+      activeStageAnimRef.current = anim;
+      const clear = () => {
+        if (activeStageAnimRef.current === anim) {
+          activeStageAnimRef.current = null;
+        }
+      };
+      anim.onfinish = clear;
+      anim.oncancel = clear;
+    }
+  }, [route, noticeId]);
 
   const navigate = useCallback(
     (
@@ -277,12 +467,13 @@ export const App: React.FC = () => {
         sharedFromEl?: HTMLElement | null;
       },
     ) => {
+      const prevRoute = routeRef.current;
       const targetHash =
         nextRoute === 'notice_detail' && params?.noticeId
           ? `notice_detail/${params.noticeId}`
           : nextRoute;
       const isSamePage =
-        nextRoute === routeRef.current
+        nextRoute === prevRoute
         && (nextRoute !== 'notice_detail' || !params?.noticeId || params.noticeId === noticeIdRef.current);
 
       if (isSamePage && params?.q === undefined && !params?.section) {
@@ -309,7 +500,10 @@ export const App: React.FC = () => {
         }
       };
 
-      const applyRouteChange = () => {
+      const applyRouteChange = (skipInstantScroll = false) => {
+        if (nextRoute === 'home') {
+          setHomeKeepAlive(true);
+        }
         if (params?.q !== undefined) {
           setNoticeKeyword(params.q);
         }
@@ -318,13 +512,10 @@ export const App: React.FC = () => {
         }
         setProductTargetSection(targetSectionPayload);
         setRoute(nextRoute);
-        scrollToTargetSectionInstant(targetSectionPayload?.id);
+        if (!skipInstantScroll) {
+          scrollToTargetSectionInstant(targetSectionPayload?.id);
+        }
       };
-
-      if (activeStageAnimRef.current) {
-        activeStageAnimRef.current.cancel();
-        activeStageAnimRef.current = null;
-      }
 
       const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const hasOpenDialog = Boolean(document.querySelector('dialog[open]'));
@@ -342,6 +533,11 @@ export const App: React.FC = () => {
         && !hasOpenDialog
         && typeof docWithVT.startViewTransition === 'function'
       ) {
+        clearOutgoingGhost();
+        if (activeStageAnimRef.current) {
+          activeStageAnimRef.current.cancel();
+          activeStageAnimRef.current = null;
+        }
         const sourceCard = params.sharedFromEl;
         document.documentElement.dataset.vtSharedCard = 'true';
         const innerEl = sourceCard.querySelector<HTMLElement>('.bvp-nh-promo-inner, .bvp-de-promo-inner');
@@ -369,53 +565,51 @@ export const App: React.FC = () => {
         }
       }
 
-      // 常规模块切换：零阻塞并发渲染 + 纯透明度柔和淡入
+      // 常规核心页面切换：与顶部液态玻璃胶囊同向同频的「冻结离场幻影 + 零回弹微视差交叉溶解」（100% 可打断、零主线程冻结）
       if (!isSamePage && !prefersReduced && !hasOpenDialog) {
+        const dir = resolveRouteDirection(prevRoute, nextRoute) || 1;
+        spawnOutgoingGhost(prevRoute, dir);
+        pendingStageGlideRef.current = {
+          dir,
+          sectionId: targetSectionPayload?.id,
+        };
         window.history.pushState(null, '', `#${targetHash}`);
-        startTransition(() => {
-          applyRouteChange();
-        });
-        window.requestAnimationFrame(() => {
-          const stageEl = document.querySelector<HTMLElement>('#copilot-app main');
-          if (stageEl && typeof stageEl.animate === 'function') {
-            const anim = stageEl.animate(
-              [
-                { opacity: 0.42 },
-                { opacity: 1 },
-              ],
-              {
-                duration: 170,
-                easing: 'cubic-bezier(0.25, 0.1, 0.25, 1)',
-              },
-            );
-            activeStageAnimRef.current = anim;
-            const clear = () => {
-              if (activeStageAnimRef.current === anim) {
-                activeStageAnimRef.current = null;
-              }
-            };
-            anim.onfinish = clear;
-            anim.oncancel = clear;
-          }
-        });
+        applyRouteChange(true);
       } else {
+        clearOutgoingGhost();
         window.location.hash = targetHash;
-        applyRouteChange();
+        applyRouteChange(false);
       }
     },
-    [],
+    [clearOutgoingGhost, spawnOutgoingGhost],
   );
 
   useEffect(() => {
     const onHashChange = () => {
       releasePendingBlankWorkbenchTab();
       const parsed = parseHashRoute();
+      const prevRoute = routeRef.current;
+      const changed =
+        parsed.route !== prevRoute
+        || (parsed.route === 'notice_detail' && parsed.noticeId !== noticeIdRef.current);
+      if (
+        changed
+        && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        && !document.querySelector('dialog[open]')
+      ) {
+        const dir = resolveRouteDirection(prevRoute, parsed.route) || -1;
+        spawnOutgoingGhost(prevRoute, dir);
+        pendingStageGlideRef.current = { dir };
+      }
+      if (parsed.route === 'home') {
+        setHomeKeepAlive(true);
+      }
       setRoute(parsed.route);
       if (parsed.noticeId) setNoticeId(parsed.noticeId);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+  }, [spawnOutgoingGhost]);
 
   const refreshWorkbenchSession = useCallback(
     async (expectedWorkbenchOrigin?: string): Promise<WorkbenchSession | null> => {
@@ -1143,6 +1337,7 @@ export const App: React.FC = () => {
 
   return (
     <div
+      ref={shellRef}
       className="copilot-portal-shell"
       data-active-route={route}
       data-dark-header={darkHeader || undefined}
@@ -1166,11 +1361,12 @@ export const App: React.FC = () => {
         onOpenLocalRootFolder={() => void handleOpenLocalRootFolder()}
       />
 
-      <main>
-        <div className="container" id="copilot-main-container">
-          {route === 'home' && (
+      <main ref={mainRef}>
+        <div className="container" id="copilot-main-container" ref={mainContainerRef}>
+          {(homeKeepAlive || route === 'home') && (
             <HomePage
               theme={noticesTheme}
+              active={route === 'home'}
               onNavigate={navigate}
               onOpenBuy={handleOpenBuy}
               onOpenVideo={handleOpenVideo}
