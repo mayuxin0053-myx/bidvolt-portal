@@ -338,15 +338,13 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="yiju-downloads"
               href="#download_extract"
               data-nav="download_extract"
-              aria-label="获取招标文件"
               aria-current={activeNav === 'download_extract' ? 'page' : undefined}
               onClick={(e) => {
                 e.preventDefault();
                 onNavigate('download_extract');
               }}
             >
-              <ProtoIcon name="folder" size={16} />
-              <span>获取招标文件</span>
+              获取招标文件
             </a>
           </div>
         </div>

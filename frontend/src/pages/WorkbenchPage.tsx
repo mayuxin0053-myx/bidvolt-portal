@@ -99,11 +99,32 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
     password?: string;
     company?: string;
   }>({});
+  const [shakeSeq, setShakeSeq] = useState<{
+    account: number;
+    password: number;
+    company: number;
+  }>({ account: 0, password: 0, company: 0 });
   const [formNotice, setFormNotice] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const accountInputRef = useRef<HTMLInputElement>(null);
   const companyInputRef = useRef<HTMLInputElement>(null);
   const passwordInputRef = useRef<HTMLInputElement>(null);
+
+  const triggerShake = (fields: Array<'account' | 'password' | 'company'>) => {
+    setShakeSeq((prev) => {
+      const next = { ...prev };
+      for (const f of fields) {
+        next[f] = (next[f] || 0) + 1;
+      }
+      return next;
+    });
+  };
+
+  const getShakeClass = (count: number) => {
+    if (!count) return '';
+    return count % 2 === 1 ? ' is-shake-a' : ' is-shake-b';
+  };
 
   // 组件卸载时立即清空内存中的密码
   useEffect(() => {
@@ -251,7 +272,14 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
     }
 
     setFieldErrors(errs);
-    if (Object.keys(errs).length > 0) return;
+    const errKeys = Object.keys(errs) as Array<'account' | 'password' | 'company'>;
+    if (errKeys.length > 0) {
+      triggerShake(errKeys);
+      if (errs.account) accountInputRef.current?.focus();
+      else if (errs.company) companyInputRef.current?.focus();
+      else if (errs.password) passwordInputRef.current?.focus();
+      return;
+    }
 
     setFormNotice(null);
     setFallbackStation(null);
@@ -279,9 +307,15 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
         const list = resolved.workstations || [];
         applyResolvedList(list, cacheKey);
         if (list.length === 0) {
+          setFieldErrors(
+            showCompanyField
+              ? { account: ' ', company: '请核对所在企业全称或确认工作站在线', password: ' ' }
+              : { account: '账号或密码填写有误，或企业工作站未在线', password: ' ' },
+          );
+          triggerShake(showCompanyField ? ['account', 'company', 'password'] : ['account', 'password']);
           setFormNotice({
             type: 'error',
-            text: '请检查账号或企业名称是否填写正确，或确认公司工作站是否在线',
+            text: '请检查账号密码或企业名称是否填写正确，并确认公司工作站在线',
           });
           return;
         }
@@ -340,9 +374,20 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
               text: '未能连接到本机弈举投标助手（可能未启动或本地网络访问权限被拒绝），您可直接前往工作台登录。',
             });
           } else {
-            setFormNotice({ type: 'error', text: err.message });
+            setFieldErrors({
+              account: ' ',
+              password: err.message || '账号或密码错误，请重新输入',
+            });
+            triggerShake(['account', 'password']);
+            setFormNotice({ type: 'error', text: err.message || '账号或密码错误，请重新输入' });
+            window.setTimeout(() => passwordInputRef.current?.focus(), 20);
           }
         } else {
+          setFieldErrors({
+            account: ' ',
+            password: '连接工作站认证失败，请核对账号密码并确认已接入企业局域网',
+          });
+          triggerShake(['account', 'password']);
           setFormNotice({ type: 'error', text: '连接工作站认证失败，请确认已接入企业局域网' });
         }
       }
@@ -361,9 +406,15 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
           return;
         }
         if (err.status === 404 || err.code === 'WORKSTATION_UNAVAILABLE') {
+          setFieldErrors(
+            showCompanyField
+              ? { account: ' ', company: '请核对所在企业全称或确认工作站在线', password: ' ' }
+              : { account: '账号或密码填写有误，或企业工作站未在线', password: ' ' },
+          );
+          triggerShake(showCompanyField ? ['account', 'company', 'password'] : ['account', 'password']);
           setFormNotice({
             type: 'error',
-            text: '请检查账号或企业名称是否填写正确，或确认公司工作站是否在线',
+            text: '请检查账号密码或企业名称是否填写正确，并确认公司工作站在线',
           });
           return;
         }
@@ -375,9 +426,13 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
           });
           return;
         }
-        setFormNotice({ type: 'error', text: err.message || '查址服务暂不可用，请稍后重试' });
+        setFieldErrors({ account: ' ', password: ' ' });
+        triggerShake(['account', 'password']);
+        setFormNotice({ type: 'error', text: err.message || '账号校验暂不可用，请核对账密后重试' });
       } else {
-        setFormNotice({ type: 'error', text: '查询企业工作站地址失败，请检查网络连接' });
+        setFieldErrors({ account: ' ', password: ' ' });
+        triggerShake(['account', 'password']);
+        setFormNotice({ type: 'error', text: '无法校验账号密码，请检查网络连接或工作站状态' });
       }
     } finally {
       setSubmitting(false);
@@ -425,11 +480,12 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
 
   return (
     <form noValidate onSubmit={(e) => void handleSubmit(e)}>
-      <div className="bvp-wbl-login-field">
+      <div className={`bvp-wbl-login-field${fieldErrors.account ? ' has-error' : ''}`}>
         <label className="bvp-wbl-login-label" htmlFor="bvp-login-account">账号</label>
-        <div className="bvp-wbl-login-input-wrap">
+        <div className={`bvp-wbl-login-input-wrap${fieldErrors.account ? ' is-invalid' : ''}${getShakeClass(shakeSeq.account)}`}>
           <span className="bvp-wbl-fi">{icon('M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0')}</span>
           <input
+            ref={accountInputRef}
             id="bvp-login-account"
             name="account"
             type="text"
@@ -442,18 +498,26 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
               resetResolveContext();
               setShowCompanyField(false);
               setCompanyName('');
-              if (fieldErrors.account) setFieldErrors((prev) => ({ ...prev, account: undefined }));
+              if (fieldErrors.account || fieldErrors.password === ' ') {
+                setFieldErrors((prev) => ({
+                  ...prev,
+                  account: undefined,
+                  password: prev.password === ' ' ? undefined : prev.password,
+                }));
+              }
               if (formNotice) setFormNotice(null);
             }}
           />
         </div>
-        {fieldErrors.account && <div className="bvp-wbl-error" role="alert">{fieldErrors.account}</div>}
+        {fieldErrors.account && fieldErrors.account.trim() && (
+          <div className="bvp-wbl-error" role="alert">{fieldErrors.account}</div>
+        )}
       </div>
 
       {showCompanyField && (
-        <div className="bvp-wbl-login-field" data-ambiguous-company-field="true">
+        <div className={`bvp-wbl-login-field${fieldErrors.company ? ' has-error' : ''}`} data-ambiguous-company-field="true">
           <label className="bvp-wbl-login-label" htmlFor="bvp-login-company">企业名称</label>
-          <div className="bvp-wbl-login-input-wrap">
+          <div className={`bvp-wbl-login-input-wrap${fieldErrors.company ? ' is-invalid' : ''}${getShakeClass(shakeSeq.company)}`}>
             <span className="bvp-wbl-fi">{icon('M3 21h18M5 21V7l7-4 7 4v14M9 9h2M13 9h2M9 13h2M13 13h2')}</span>
             <input
               ref={companyInputRef}
@@ -469,16 +533,19 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
                 setCompanyName(e.target.value);
                 resetResolveContext();
                 if (fieldErrors.company) setFieldErrors((prev) => ({ ...prev, company: undefined }));
+                if (formNotice) setFormNotice(null);
               }}
             />
           </div>
-          {fieldErrors.company && <div className="bvp-wbl-error" role="alert">{fieldErrors.company}</div>}
+          {fieldErrors.company && fieldErrors.company.trim() && (
+            <div className="bvp-wbl-error" role="alert">{fieldErrors.company}</div>
+          )}
         </div>
       )}
 
-      <div className="bvp-wbl-login-field">
+      <div className={`bvp-wbl-login-field${fieldErrors.password ? ' has-error' : ''}`}>
         <label className="bvp-wbl-login-label" htmlFor="bvp-login-password">密码</label>
-        <div className="bvp-wbl-login-input-wrap">
+        <div className={`bvp-wbl-login-input-wrap${fieldErrors.password ? ' is-invalid' : ''}${getShakeClass(shakeSeq.password)}`}>
           <span className="bvp-wbl-fi">{icon('M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3')}</span>
           <input
             ref={passwordInputRef}
@@ -491,7 +558,14 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
             aria-invalid={Boolean(fieldErrors.password)}
             onChange={(e) => {
               setPassword(e.target.value);
-              if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: undefined }));
+              if (fieldErrors.password || fieldErrors.account === ' ') {
+                setFieldErrors((prev) => ({
+                  ...prev,
+                  password: undefined,
+                  account: prev.account === ' ' ? undefined : prev.account,
+                }));
+              }
+              if (formNotice) setFormNotice(null);
             }}
           />
           <button
@@ -503,7 +577,9 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
             {icon('M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0' + (visible ? 'M3 3l18 18' : ''))}
           </button>
         </div>
-        {fieldErrors.password && <div className="bvp-wbl-error" role="alert">{fieldErrors.password}</div>}
+        {fieldErrors.password && fieldErrors.password.trim() && (
+          <div className="bvp-wbl-error" role="alert">{fieldErrors.password}</div>
+        )}
       </div>
 
       <div className="bvp-wbl-login-field bvp-wbl-auto-address-field">

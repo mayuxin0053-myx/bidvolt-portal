@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchPortalNotices } from '../api/portal';
 import { noticeDeadline, StationStage, useNoticeRail, type NoticeThemeProps } from '../components/NoticeControls';
 import { ProtoIcon, TAG_CLASS_MAP } from '../components/ProtoIcons';
@@ -8,13 +8,21 @@ interface NoticesPageProps extends NoticeThemeProps {
   initialKeyword?: string;
   onOpenBuy: (model: 'both') => void;
   onOpenVideo: () => void;
-  onNavigate: (route: PortalRoute, params?: { q?: string; noticeId?: number }) => void;
+  onNavigate: (
+    route: PortalRoute,
+    params?: { q?: string; noticeId?: number; section?: string; sharedFromEl?: HTMLElement | null },
+  ) => void;
   onTriggerDownload: (notice: NoticeSummary) => void;
   onTriggerBid: (notice: NoticeSummary) => void;
 }
 
-function StationPromo({ onOpenBuy, onOpenVideo }: Pick<NoticesPageProps, 'onOpenBuy' | 'onOpenVideo'>) {
+function StationPromo({
+  onOpenBuy,
+  onOpenVideo,
+  onNavigate,
+}: Pick<NoticesPageProps, 'onOpenBuy' | 'onOpenVideo' | 'onNavigate'>) {
   const [collapsed, toggle] = useNoticeRail('bv.notices.promoCollapsed');
+  const downPosRef = useRef<{ x: number; y: number } | null>(null);
 
   const toggleButton = (
     <button
@@ -29,7 +37,20 @@ function StationPromo({ onOpenBuy, onOpenVideo }: Pick<NoticesPageProps, 'onOpen
   );
 
   return (
-    <aside className={collapsed ? 'bvp-nh-rail' : 'bvp-nh-promo'} aria-label="弈举工作站">
+    <aside
+      className={collapsed ? 'bvp-nh-rail' : 'bvp-nh-promo'}
+      aria-label="弈举工作站"
+      onPointerDown={(e) => {
+        downPosRef.current = { x: e.clientX, y: e.clientY };
+      }}
+      onClick={(e) => {
+        if (collapsed) return;
+        if ((e.target as HTMLElement | null)?.closest?.('button, a')) return;
+        const down = downPosRef.current;
+        if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
+        onNavigate('product', { section: 'pv2-act-03', sharedFromEl: e.currentTarget });
+      }}
+    >
       {collapsed ? toggleButton : (
         <div className="bvp-nh-promo-inner">
           <div className="bvp-nh-promo-head">
@@ -213,7 +234,7 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
   return (
     <div className="bvp-nh-page" data-theme={theme} aria-label="国网标讯大厅">
       <div className="bvp-nh-body">
-        <StationPromo onOpenBuy={onOpenBuy} onOpenVideo={onOpenVideo} />
+        <StationPromo onOpenBuy={onOpenBuy} onOpenVideo={onOpenVideo} onNavigate={onNavigate} />
         <div className="bvp-nh-results">
           <form className="bvp-nh-filters" role="search" onSubmit={handleSubmit}>
             <div className="bvp-nh-search">

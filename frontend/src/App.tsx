@@ -1,6 +1,12 @@
 import React, { startTransition, useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { fetchPortalConfig } from './api/portal';
-import { initFluidRubberBand, initLiquidGlassPointer, initLiquidGlassScrollEdge } from './lib/fluidPhysics';
+import {
+  initFluidRubberBand,
+  initFluidTactilePress,
+  initLiquidGlassPointer,
+  initLiquidGlassScrollEdge,
+} from './lib/fluidPhysics';
 import { smoothScrollToTop } from './lib/smoothScroll';
 import { syncDownloadRecordsToStorage } from './api/storage';
 import {
@@ -246,20 +252,31 @@ export const App: React.FC = () => {
   const noticeIdRef = useRef<number | null>(noticeId);
   noticeIdRef.current = noticeId;
   const activeStageAnimRef = useRef<Animation | null>(null);
+  const [productTargetSection, setProductTargetSection] = useState<{ id: string; seq: number } | null>(null);
 
   useEffect(() => {
     const cleanGlass = initLiquidGlassPointer();
     const cleanRubber = initFluidRubberBand();
     const cleanScrollEdge = initLiquidGlassScrollEdge();
+    const cleanTactilePress = initFluidTactilePress();
     return () => {
       cleanGlass();
       cleanRubber();
       cleanScrollEdge();
+      cleanTactilePress();
     };
   }, []);
 
   const navigate = useCallback(
-    (nextRoute: PortalRoute, params?: { q?: string; noticeId?: number }) => {
+    (
+      nextRoute: PortalRoute,
+      params?: {
+        q?: string;
+        noticeId?: number;
+        section?: string;
+        sharedFromEl?: HTMLElement | null;
+      },
+    ) => {
       const targetHash =
         nextRoute === 'notice_detail' && params?.noticeId
           ? `notice_detail/${params.noticeId}`
@@ -268,10 +285,29 @@ export const App: React.FC = () => {
         nextRoute === routeRef.current
         && (nextRoute !== 'notice_detail' || !params?.noticeId || params.noticeId === noticeIdRef.current);
 
-      if (isSamePage && params?.q === undefined) {
+      if (isSamePage && params?.q === undefined && !params?.section) {
         smoothScrollToTop();
         return;
       }
+
+      const targetSectionPayload =
+        nextRoute === 'product' && params?.section
+          ? { id: params.section, seq: Date.now() }
+          : null;
+
+      const scrollToTargetSectionInstant = (sectionId?: string) => {
+        if (!sectionId) {
+          window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+          return;
+        }
+        const el = document.getElementById(sectionId);
+        if (el) {
+          const top = el.getBoundingClientRect().top + window.scrollY - 82;
+          window.scrollTo({ top: Math.max(0, top), behavior: 'instant' as ScrollBehavior });
+        } else {
+          window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+        }
+      };
 
       const applyRouteChange = () => {
         if (params?.q !== undefined) {
@@ -280,12 +316,11 @@ export const App: React.FC = () => {
         if (nextRoute === 'notice_detail' && params?.noticeId) {
           setNoticeId(params.noticeId);
         }
+        setProductTargetSection(targetSectionPayload);
         setRoute(nextRoute);
-        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+        scrollToTargetSectionInstant(targetSectionPayload?.id);
       };
 
-      // 中心页面切换采用零阻塞并发渲染 + 纯透明度柔和淡入（无回弹、无大图层 transform 重分配、无 flushSync 主线程卡顿），
-      // 仅保留顶部导航栏水滴胶囊的 120fps 欠阻尼弹性回弹动效。
       if (activeStageAnimRef.current) {
         activeStageAnimRef.current.cancel();
         activeStageAnimRef.current = null;
@@ -293,7 +328,48 @@ export const App: React.FC = () => {
 
       const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const hasOpenDialog = Boolean(document.querySelector('dialog[open]'));
+      const docWithVT = document as Document & {
+        startViewTransition?: (cb: () => void) => { finished: Promise<void> };
+      };
 
+      // 点击各页硬件广告卡片跳转「产品介绍 · 03 选择弈举投标工作站」：启用原生 View Transitions 共享元素丝滑变形转场
+      if (
+        !isSamePage
+        && nextRoute === 'product'
+        && targetSectionPayload
+        && params?.sharedFromEl
+        && !prefersReduced
+        && !hasOpenDialog
+        && typeof docWithVT.startViewTransition === 'function'
+      ) {
+        const sourceCard = params.sharedFromEl;
+        document.documentElement.dataset.vtSharedCard = 'true';
+        const innerEl = sourceCard.querySelector<HTMLElement>('.bvp-nh-promo-inner, .bvp-de-promo-inner');
+        const morphSource =
+          innerEl && sourceCard.offsetHeight > window.innerHeight * 1.18 ? innerEl : sourceCard;
+        morphSource.style.viewTransitionName = 'bvp-shared-station-card';
+        try {
+          const vt = docWithVT.startViewTransition(() => {
+            morphSource.style.viewTransitionName = '';
+            window.history.pushState(null, '', `#${targetHash}`);
+            flushSync(() => {
+              setProductTargetSection(targetSectionPayload);
+              setRoute(nextRoute);
+            });
+            scrollToTargetSectionInstant(targetSectionPayload.id);
+          });
+          void vt.finished.finally(() => {
+            morphSource.style.viewTransitionName = '';
+            delete document.documentElement.dataset.vtSharedCard;
+          });
+          return;
+        } catch {
+          morphSource.style.viewTransitionName = '';
+          delete document.documentElement.dataset.vtSharedCard;
+        }
+      }
+
+      // 常规模块切换：零阻塞并发渲染 + 纯透明度柔和淡入
       if (!isSamePage && !prefersReduced && !hasOpenDialog) {
         window.history.pushState(null, '', `#${targetHash}`);
         startTransition(() => {
@@ -570,7 +646,7 @@ export const App: React.FC = () => {
       if (window.BVBuyModal?.open) {
         window.BVBuyModal.open(model, plan);
       } else {
-        showToast('服务热线：15312065105（工作日 09:00–18:30）', 'info');
+        showToast('请前往「产品支持」微信扫码联系专属技术顾问（工作日 09:00–18:30）', 'info');
       }
     },
     [showToast],
@@ -1106,6 +1182,7 @@ export const App: React.FC = () => {
           {route === 'product' && (
             <ProductPage
               theme={noticesTheme}
+              initialSection={productTargetSection}
               onNavigate={navigate}
               onOpenBuy={handleOpenBuy}
               onOpenVideo={handleOpenVideo}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { createLocalDownloadTask, isNewerVersion, localFailure, openLocalFolder } from '../api/ukey';
 import { syncDownloadRecordsToStorage } from '../api/storage';
 import { ProtoIcon } from '../components/ProtoIcons';
@@ -17,7 +17,10 @@ interface DownloadExtractPageProps extends NoticeThemeProps {
   onInstallOrConfigureBidbot: () => void;
   onEnsureBidbotConfigured: (onReady: () => void) => void;
   onOpenBidFromLocalTask: (task: LocalDownloadTask) => void;
-  onNavigate: (route: PortalRoute, params?: { noticeId?: number }) => void;
+  onNavigate: (
+    route: PortalRoute,
+    params?: { noticeId?: number; section?: string; sharedFromEl?: HTMLElement | null },
+  ) => void;
   onOpenBuy: (model: 'both') => void;
   onOpenVideo: () => void;
   onNotify: (msg: string, type?: 'success' | 'info' | 'error') => void;
@@ -150,11 +153,25 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
     'button.is-active',
     `${statusFilter}-${filterTabs.length}`,
   );
+  const promoDownPosRef = useRef<{ x: number; y: number } | null>(null);
 
   return (
     <div className="bvp-de-page" id="bv260-dl-extract-page" data-theme={theme} aria-label="下载招标文件并解压">
       <div className="bvp-de-layout">
-        <aside className={promoCollapsed ? 'bvp-de-rail' : 'bvp-de-promo'} aria-label="弈举工作站">
+        <aside
+          className={promoCollapsed ? 'bvp-de-rail' : 'bvp-de-promo'}
+          aria-label="弈举工作站"
+          onPointerDown={(e) => {
+            promoDownPosRef.current = { x: e.clientX, y: e.clientY };
+          }}
+          onClick={(e) => {
+            if (promoCollapsed) return;
+            if ((e.target as HTMLElement | null)?.closest?.('button, a')) return;
+            const down = promoDownPosRef.current;
+            if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
+            onNavigate('product', { section: 'pv2-act-03', sharedFromEl: e.currentTarget });
+          }}
+        >
           {promoCollapsed ? (
             <button
               type="button"

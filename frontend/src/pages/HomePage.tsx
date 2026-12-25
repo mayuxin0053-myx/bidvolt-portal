@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { HomeGlobeStream } from '../components/home/HomeGlobeStream';
 import { HomeDocStream } from '../components/home/HomeDocStream';
+import { HomeHeroHeadline } from '../components/home/HomeHeroHeadline';
+import { HomePointerDotField } from '../components/home/HomePointerDotField';
 import { PortalDarkFooter } from '../components/NoticeControls';
 import { ProtoIcon } from '../components/ProtoIcons';
 import { fetchPortalNotices, fetchPortalStats } from '../api/portal';
+import { useFluidMagneticButton } from '../lib/fluidPhysics';
 import type { NoticeSummary, PortalRoute } from '../types/api';
 
 interface HomePageProps {
@@ -33,6 +36,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   const stageRef = useRef<HTMLDivElement>(null);
   const miniStageRef = useRef<HTMLDivElement>(null);
   const proStageRef = useRef<HTMLDivElement>(null);
+  const buyMagRef = useFluidMagneticButton<HTMLButtonElement>(8.5, 5.5);
+  const videoMagRef = useFluidMagneticButton<HTMLButtonElement>(8.5, 5.5);
   const enterZoomRef = useRef<(slot: 'mini' | 'pro') => void>(() => {});
   const zoomedSlotRef = useRef<'mini' | 'pro' | null>(null);
   const returnTimerRef = useRef<number | null>(null);
@@ -68,6 +73,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           destroy?: () => void;
           dispose?: () => void;
           cleanup?: () => void;
+          reset?: () => void;
           setModel?: (model: 'both' | 'mini' | 'pro') => void;
         }
       | undefined;
@@ -109,6 +115,17 @@ export const HomePage: React.FC<HomePageProps> = ({
       }
     };
 
+    const resetHandleToInitialPose = (slot: 'mini' | 'pro') => {
+      const h = slot === 'mini' ? miniHandle : proHandle;
+      if (typeof h === 'object' && h) {
+        syncing = true;
+        h.setModel?.('both');
+        h.setModel?.(slot);
+        h.reset?.();
+        syncing = false;
+      }
+    };
+
     const enterZoom = (slot: 'mini' | 'pro') => {
       if (zoomedSlotRef.current === slot) return;
       if (returnTimerRef.current !== null) {
@@ -127,7 +144,8 @@ export const HomePage: React.FC<HomePageProps> = ({
     const exitZoom = () => {
       const prev = zoomedSlotRef.current;
       if (!prev) return;
-      resetHandleZoomKeepPose(prev);
+      resetHandleToInitialPose('mini');
+      resetHandleToInitialPose('pro');
       zoomedSlotRef.current = null;
       setZoomedSlot(null);
       setReturningSlot(prev);
@@ -146,13 +164,13 @@ export const HomePage: React.FC<HomePageProps> = ({
       const pFocus = proStage.dataset.focus || 'pro';
 
       // 在单机聚焦态下点击「← 返回双机对比」、双击或按 Esc 时，BVBox3D 会将 data-focus 置为 both；
-      // 立即拦截回退双机布局并同步锁回单机，不让画布绘制任何一帧副机重影或阴影团块
+      // 立即拦截回退双机布局、同步锁回单机并重置至初始视角，不保留放大旋转后的结束视角
       if (mFocus !== 'mini') {
-        resetHandleZoomKeepPose('mini');
+        resetHandleToInitialPose('mini');
         if (zoomedSlotRef.current === 'mini') exitZoom();
       }
       if (pFocus !== 'pro') {
-        resetHandleZoomKeepPose('pro');
+        resetHandleToInitialPose('pro');
         if (zoomedSlotRef.current === 'pro') exitZoom();
       }
 
@@ -319,14 +337,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   return (
     <div className={`bvp-hv2-root${isSingleFocus ? ' is-single-focus' : ''}`} data-theme={theme}>
       <section className="bvp-hv2-viewport" aria-label="弈举智能投标核心舞台">
-        <div className="bvp-hv2-headline">
-          <h1 className="bvp-hv2-aurora-title">
-            智能写标书<span className="bvp-hv2-comma">，</span>智能审标书
-          </h1>
-          <p className="bvp-hv2-subtitle">
-            公网标讯自动拆包<span className="bvp-hv2-dot" aria-hidden="true">·</span>企业内网软硬一体智能编审
-          </p>
-        </div>
+        <HomePointerDotField theme={theme} dimmed={isSingleFocus} />
+        <HomeHeroHeadline paused={isSingleFocus} />
         <div className="bvp-hv2-pipeline">
           <HomeGlobeStream
             notices={notices}
@@ -379,14 +391,48 @@ export const HomePage: React.FC<HomePageProps> = ({
                     <path d="M15 15l6 6M7 10h6m-3-3v6" />
                   </svg>
                 </button>
-                <button type="button" className="bvp-hv2-ext-caption is-mini" onClick={() => enterZoomRef.current('mini')}>
-                  <span>弈举投标工作站 Mini</span>
-                  <small>12 × 12 × 4 cm</small>
-                </button>
-                <button type="button" className="bvp-hv2-ext-caption is-pro" onClick={() => enterZoomRef.current('pro')}>
-                  <span>弈举投标工作站 Pro</span>
-                  <small>18 × 18 × 10 cm</small>
-                </button>
+                <div className="bvp-hv2-ext-caption is-mini">
+                  <button
+                    type="button"
+                    className="bvp-hv2-caption-name"
+                    onClick={() => enterZoomRef.current('mini')}
+                  >
+                    弈举投标工作站 Mini
+                  </button>
+                  <div className="bvp-hv2-spec-tag" tabIndex={0} aria-describedby="bvp-hv2-tip-mini">
+                    <span>桌面级边缘算力终端</span>
+                    <i aria-hidden="true">ⓘ</i>
+                    <div className="bvp-hv2-spec-popover" id="bvp-hv2-tip-mini" role="tooltip">
+                      <div className="bvp-hv2-spec-popover-head">零风扇静音架构 · 即插即用</div>
+                      <dl className="bvp-hv2-spec-popover-list">
+                        <div><dt>机身尺寸</dt><dd>12 × 12 × 4 cm</dd></div>
+                        <div><dt>内存存储</dt><dd>32GB / 6TB 内网存储</dd></div>
+                        <div><dt>并发能力</dt><dd>10~15 份标书并发编审</dd></div>
+                      </dl>
+                    </div>
+                  </div>
+                </div>
+                <div className="bvp-hv2-ext-caption is-pro">
+                  <button
+                    type="button"
+                    className="bvp-hv2-caption-name"
+                    onClick={() => enterZoomRef.current('pro')}
+                  >
+                    弈举投标工作站 Pro
+                  </button>
+                  <div className="bvp-hv2-spec-tag" tabIndex={0} aria-describedby="bvp-hv2-tip-pro">
+                    <span>企业级高并发工作站</span>
+                    <i aria-hidden="true">ⓘ</i>
+                    <div className="bvp-hv2-spec-popover" id="bvp-hv2-tip-pro" role="tooltip">
+                      <div className="bvp-hv2-spec-popover-head">塔式静音风道 · 旗舰主力机型</div>
+                      <dl className="bvp-hv2-spec-popover-list">
+                        <div><dt>机身尺寸</dt><dd>18 × 18 × 10 cm</dd></div>
+                        <div><dt>内存存储</dt><dd>64GB / 30TB 海量存储</dd></div>
+                        <div><dt>并发能力</dt><dd>30~40 份标书高并发协同</dd></div>
+                      </dl>
+                    </div>
+                  </div>
+                </div>
               </div>
               <div
                 className={`bvp-hv2-stage-guide${guideHidden || isSingleFocus ? ' is-hidden' : ''}`}
@@ -410,13 +456,29 @@ export const HomePage: React.FC<HomePageProps> = ({
             {query.trim() && <button type="submit" aria-label="执行搜索">搜索</button>}
           </form>
           <div className="bvp-hv2-dock-ctas">
-            <button type="button" className="bvp-hv2-btn-buy" data-bvh="buy" data-value="both"
-              onClick={() => onOpenBuy('both')}>立即选购</button>
-            <button type="button" className="bvp-hv2-btn-video" data-bvh="video" onClick={onOpenVideo}>
-              <svg aria-hidden="true" width="11" height="13" viewBox="0 0 14 16" fill="currentColor">
-                <path d="M2 2a1 1 0 0 1 1.52-.85l9.5 6a1 1 0 0 1 0 1.7l-9.5 6A1 1 0 0 1 2 14Z" />
-              </svg>
-              观看视频
+            <button
+              ref={buyMagRef}
+              type="button"
+              className="bvp-hv2-btn-buy bvp-mag-btn"
+              data-bvh="buy"
+              data-value="both"
+              onClick={() => onOpenBuy('both')}
+            >
+              <span className="bvp-mag-inner">立即选购</span>
+            </button>
+            <button
+              ref={videoMagRef}
+              type="button"
+              className="bvp-hv2-btn-video bvp-mag-btn"
+              data-bvh="video"
+              onClick={onOpenVideo}
+            >
+              <span className="bvp-mag-inner">
+                <svg aria-hidden="true" width="11" height="13" viewBox="0 0 14 16" fill="currentColor">
+                  <path d="M2 2a1 1 0 0 1 1.52-.85l9.5 6a1 1 0 0 1 0 1.7l-9.5 6A1 1 0 0 1 2 14Z" />
+                </svg>
+                观看视频
+              </span>
             </button>
           </div>
         </div>

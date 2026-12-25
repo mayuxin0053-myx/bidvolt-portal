@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { isNewerVersion } from '../api/ukey';
 import type { NoticeThemeProps } from '../components/NoticeControls';
 import type { BidbotBridgeStatus, PortalConfig, PortalRoute } from '../types/api';
@@ -35,27 +35,28 @@ const CARD_ICONS = [
   'M3 15v-4a9 9 0 0 1 18 0v6q0 4-6 4h-3M3 11h4v6H3zM21 11h-4v6h4',
 ];
 
-const HOTLINE = '15312065105';
-
 function CardIcon({ index }: { index: number }) {
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={CARD_ICONS[index]} /></svg>;
 }
 
 export const SupportPage: React.FC<SupportPageProps> = ({
-  config, bidbotStatus, onInstallOrConfigureBidbot, onOpenBuy, onNavigate, onNotify, theme,
+  config, bidbotStatus, onInstallOrConfigureBidbot, onOpenBuy, onNavigate, theme,
 }) => {
   const [openFaq, setOpenFaq] = useState<number | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
+  const qrDialogRef = useRef<HTMLDialogElement>(null);
   const latestPublishedVersion = config?.latest_client?.file_available ? config.latest_client.version : '';
   const hasUpgrade = Boolean(bidbotStatus.reachable && bidbotStatus.version && latestPublishedVersion && isNewerVersion(bidbotStatus.version, latestPublishedVersion));
 
-  const handleCopyHotline = async () => {
-    try {
-      await navigator.clipboard.writeText(HOTLINE);
-      onNotify('服务热线已复制', 'success');
-    } catch {
-      onNotify(`请手动复制服务热线：${HOTLINE}`, 'info');
+  useEffect(() => {
+    const dlg = qrDialogRef.current;
+    if (!dlg) return;
+    if (qrOpen) {
+      if (!dlg.open) dlg.showModal();
+    } else if (dlg.open) {
+      dlg.close();
     }
-  };
+  }, [qrOpen]);
 
   const renderCardTitle = (idx: number, label: string, step?: string) => (
     <div className={step ? 'bvp-sp-heading is-step-card' : 'bvp-sp-heading'}>
@@ -77,14 +78,64 @@ export const SupportPage: React.FC<SupportPageProps> = ({
 
         <div className="bvp-sp-grid">
           <article>{renderCardTitle(0, '安装弈举投标助手', '桌面端')}<ul><li>支持 Win10 / 11（64 位）一键安装</li><li>常驻系统托盘，自动响应网页下载</li><li>升级自动保留本地配置与下载记录</li></ul><div className="bvp-sp-actions"><button type="button" className="bvp-sp-primary" data-action="install" onClick={onInstallOrConfigureBidbot}>{hasUpgrade ? '下载新版弈举投标助手' : '下载弈举投标助手'}</button><small>{latestPublishedVersion ? `当前推荐 v${latestPublishedVersion} · Windows` : 'Windows 64 位客户端'}</small></div></article>
-          <article>{renderCardTitle(1, '下载与查找招标文件', '自动解压')}<ul><li>标讯大厅免费检索公告与标包门槛</li><li>嵌套压缩包与附件自动逐层解压</li><li>支持打开目录、改路径与断网重试</li></ul><div className="bvp-sp-actions"><button type="button" className="bvp-sp-primary is-tonal" data-action="downloads" onClick={() => onNavigate('download_extract')}>查看已下载招标文件</button><button type="button" className="bvp-sp-link" onClick={() => onNavigate('notices')}>前往标讯大厅 →</button></div></article>
-          <article>{renderCardTitle(2, '登录弈举投标工作台', '企业内网')}<ul><li>企业资料私有存储在内网工作站</li><li>输入账号密码自动匹配工作站地址</li><li>点「去投标」自动将项目带入工作台</li></ul><div className="bvp-sp-actions"><button type="button" className="bvp-sp-primary is-tonal" data-action="work" onClick={() => onNavigate('workbench')}>登录弈举投标工作台</button><small>企业局域网安全直连</small></div></article>
+          <article>{renderCardTitle(1, '下载与查找招标文件', '自动解压')}<ul><li>标讯大厅免费检索公告与标包门槛</li><li>嵌套压缩包与附件自动逐层解压</li><li>支持打开目录、改路径与断网重试</li></ul><div className="bvp-sp-actions"><button type="button" className="bvp-sp-primary" data-action="downloads" onClick={() => onNavigate('download_extract')}>查看已下载招标文件</button><button type="button" className="bvp-sp-link" onClick={() => onNavigate('notices')}>前往标讯大厅 →</button></div></article>
+          <article>{renderCardTitle(2, '登录弈举投标工作台', '企业内网')}<ul><li>企业资料私有存储在内网工作站</li><li>输入账号密码自动匹配工作站地址</li><li>点「去投标」自动将项目带入工作台</li></ul><div className="bvp-sp-actions"><button type="button" className="bvp-sp-primary" data-action="work" onClick={() => onNavigate('workbench')}>登录弈举投标工作台</button><small>企业局域网安全直连</small></div></article>
         </div>
 
         <section className="bvp-sp-contact">
-          <div className="bvp-sp-contact-copy">{renderCardTitle(3, '联系专属技术支持')}<p>一对一协助工作站上架配网、局域网连接排查与上手培训</p><ul className="bvp-sp-services"><li>工作站部署与配网</li><li>内网连接排查</li><li>助手安装协助</li><li>产品演示与采购</li></ul><div className="bvp-sp-hotline"><div className="bvp-sp-hotline-main"><div className="bvp-sp-number"><a href={`tel:${HOTLINE}`}>{HOTLINE}</a><button type="button" className="bvp-sp-link" data-action="copy" onClick={() => void handleCopyHotline()}>一键复制</button><small>工作日 09:00–18:30</small></div></div><button type="button" className="bvp-sp-primary" data-action="buy" onClick={() => onOpenBuy('both')}>预约部署咨询</button></div></div>
-          <figure><img src="/assets/supportQr.png" alt="官方微信客服二维码" /><figcaption>微信扫码添加专属技术顾问 · 备注企业名称</figcaption></figure>
+          <div className="bvp-sp-contact-copy">{renderCardTitle(3, '联系专属技术支持')}<p>一对一协助工作站上架配网、局域网连接排查与上手培训</p><ul className="bvp-sp-services"><li>工作站部署与配网</li><li>内网连接排查</li><li>助手安装协助</li><li>产品演示与采购</li></ul><div className="bvp-sp-hotline"><div className="bvp-sp-hotline-main"><span className="bvp-sp-service-note">工作日 09:00–18:30 · 提交预约或右侧微信扫码由专属顾问一对一对接</span></div><button type="button" className="bvp-sp-primary" data-action="buy" onClick={() => onOpenBuy('both')}>预约部署咨询</button></div></div>
+          <figure>
+            <button
+              type="button"
+              className="bvp-sp-qr-btn"
+              onClick={() => setQrOpen(true)}
+              aria-haspopup="dialog"
+              aria-label="点击放大查看企业微信客服二维码"
+            >
+              <img src="/assets/supportQr.png" alt="企业微信客服二维码" />
+              <span className="bvp-sp-qr-zoom-hint">点击放大扫码</span>
+            </button>
+            <figcaption>微信扫码添加专属技术顾问 · 备注企业名称</figcaption>
+          </figure>
         </section>
+
+        <dialog
+          ref={qrDialogRef}
+          className="bvp-sp-qr-dialog"
+          data-theme={theme}
+          aria-label="企业微信客服二维码大图"
+          onClose={() => setQrOpen(false)}
+          onCancel={(e) => {
+            e.preventDefault();
+            setQrOpen(false);
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setQrOpen(false);
+          }}
+        >
+          <div className="bvp-sp-qr-dialog-card">
+            <div className="bvp-sp-qr-dialog-head">
+              <div>
+                <strong>微信扫码咨询客服</strong>
+                <span>企业微信 · 官方专属技术顾问</span>
+              </div>
+              <button
+                type="button"
+                className="bvp-sp-qr-dialog-close"
+                aria-label="关闭二维码预览"
+                onClick={() => setQrOpen(false)}
+              >
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" aria-hidden="true">
+                  <path d="M5 5l10 10M15 5 5 15" />
+                </svg>
+              </button>
+            </div>
+            <div className="bvp-sp-qr-dialog-stage">
+              <img src="/assets/supportQr.png" alt="企业微信客服二维码大图" />
+            </div>
+            <p className="bvp-sp-qr-dialog-foot">使用微信或企业微信扫一扫 · 添加时请备注企业名称</p>
+          </div>
+        </dialog>
 
         <section className="bvp-sp-faq"><h2>常见问题</h2>{FAQ_ITEMS.map(([q, a], idx) => { const expanded = openFaq === idx; return <div key={q}><button type="button" aria-expanded={expanded} aria-controls={`support-answer-${idx}`} onClick={() => setOpenFaq(expanded ? null : idx)}><span aria-hidden="true">0{idx + 1}</span><strong>{q}</strong></button><div id={`support-answer-${idx}`} aria-hidden={!expanded}><p>{a}</p></div></div>; })}</section>
       </div>

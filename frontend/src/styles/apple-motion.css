@@ -363,44 +363,41 @@ html[data-lg-refract="true"] #copilot-app .copilot-portal-shell[data-dark-header
 }
 
 #copilot-app #copilot-header .nav-right > .yiju-downloads {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0.42) 52%, rgba(255, 255, 255, 0.58) 100%);
-  border: 0.5px solid rgba(15, 23, 42, 0.095);
-  color: #15171c;
-  box-shadow:
-    inset 0 1.8px 1.8px #ffffff,
-    inset 0 -1.5px 2.5px rgba(255, 255, 255, 0.86),
-    0 3px 10px -2px rgba(15, 23, 42, 0.08);
+  background: transparent;
+  border: 1px solid transparent;
+  color: rgba(22, 24, 29, 0.78);
+  box-shadow: none;
 }
 #copilot-app #copilot-header .nav-right > .yiju-downloads:hover {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.64) 100%);
-  border-color: rgba(15, 23, 42, 0.14);
-  color: #0d0f12;
-  box-shadow:
-    inset 0 2px 2px #ffffff,
-    0 5px 14px -2px rgba(15, 23, 42, 0.11);
+  background: rgba(0, 0, 0, 0.048);
+  border-color: transparent;
+  color: #111317;
+  box-shadow: none;
 }
 #copilot-app #copilot-header .nav-right > .yiju-downloads[aria-current="page"] {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(255, 255, 255, 0.68) 100%);
-  border-color: rgba(15, 23, 42, 0.13);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.72) 100%);
+  border-color: rgba(15, 23, 42, 0.11);
   color: #0d0f12;
   box-shadow:
     inset 0 2px 2px #ffffff,
-    0 4px 12px -2px rgba(15, 23, 42, 0.11);
+    0 4px 12px -2px rgba(15, 23, 42, 0.10);
 }
 
 #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > .yiju-downloads {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.10) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  color: #ffffff;
-  box-shadow:
-    inset 0 1.4px 1.5px rgba(255, 255, 255, 0.34),
-    inset 0 -1.5px 3px rgba(0, 0, 0, 0.18),
-    0 4px 12px rgba(0, 0, 0, 0.24);
+  background: transparent;
+  border: 1px solid transparent;
+  color: rgba(245, 245, 247, 0.80);
+  box-shadow: none;
 }
-#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > .yiju-downloads:hover,
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > .yiju-downloads:hover {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: none;
+}
 #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > .yiju-downloads[aria-current="page"] {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.16) 100%);
-  border-color: rgba(255, 255, 255, 0.42);
+  border-color: rgba(255, 255, 255, 0.40);
   color: #ffffff;
   box-shadow:
     inset 0 1.4px 1.5px rgba(255, 255, 255, 0.48),
@@ -965,6 +962,60 @@ html[data-lg-refract="true"] #copilot-app .bvp-lg-pill-thumb[data-traveling="tru
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* ── Shared-Element Transition: Hardware Promo Card -> Product Module 03 ── */
+  html[data-vt-shared-card="true"] #copilot-app #copilot-header #copilot-nav-container {
+    view-transition-name: bvp-floating-navbar;
+  }
+
+  html[data-vt-shared-card="true"] #copilot-app .bvp-pv2-pod--pro {
+    view-transition-name: bvp-shared-station-card;
+  }
+
+  ::view-transition-group(bvp-shared-station-card) {
+    animation-duration: 0.56s;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    z-index: 40;
+  }
+
+  ::view-transition-old(bvp-shared-station-card),
+  ::view-transition-new(bvp-shared-station-card) {
+    height: 100%;
+    overflow: clip;
+    border-radius: 22px;
+  }
+
+  html[data-vt-shared-card="true"]::view-transition-old(root) {
+    animation: 0.24s cubic-bezier(0.32, 0.72, 0, 1) both bvpSharedBgFadeOut;
+  }
+
+  html[data-vt-shared-card="true"]::view-transition-new(root) {
+    animation: 0.48s cubic-bezier(0.22, 1, 0.36, 1) both bvpSharedBgFadeIn;
+  }
+
+  @keyframes bvpSharedBgFadeOut {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+
+  @keyframes bvpSharedBgFadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  :is(.bvp-nh-promo, .bvp-nd-promo-card, .bvp-de-promo) {
+    cursor: pointer;
+    transition:
+      border-color 0.24s var(--bv-ease-fluid),
+      box-shadow 0.28s var(--bv-ease-fluid),
+      translate 0.28s var(--bv-ease-fluid);
+  }
+  :is(.bvp-nh-promo, .bvp-nd-promo-card, .bvp-de-promo):hover {
+    border-color: rgba(154, 252, 234, 0.62);
+    box-shadow:
+      inset 0 1px 0 rgba(235, 255, 250, 0.32),
+      0 20px 44px rgba(6, 34, 30, 0.26);
+  }
+
   /* ── Cross-Module Interruptible View Transitions ──
      Scoped strictly to active transitions (html[data-vt-active="true"]) so no permanent Backdrop Root
      ever blocks Liquid Glass backdrop-filter during normal scrolling or dropdown open. */
@@ -1071,7 +1122,7 @@ html[data-lg-refract="true"] #copilot-app .bvp-lg-pill-thumb[data-traveling="tru
   }
 
   #copilot-app #copilot-header .nav-right > .yiju-downloads:hover {
-    scale: 1.032;
+    scale: 1;
   }
 
   #copilot-app :is(
@@ -1207,13 +1258,19 @@ html[data-lg-refract="true"] #copilot-app .bvp-lg-pill-thumb[data-traveling="tru
     transform: scale(1);
   }
 
-  #copilot-app .bvp-pv2-pod,
-  .bvp-sp-grid article {
+  #copilot-app .bvp-pv2-pod {
     transition:
       translate 0.30s var(--bv-ease-fluid),
       box-shadow 0.30s var(--bv-ease-fluid),
       border-color 0.24s var(--bv-ease-fluid),
       background 0.28s var(--bv-ease-fluid);
+  }
+  .bvp-sp-grid article {
+    transition:
+      translate 0.32s cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 0.32s cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+      background 0.28s cubic-bezier(0.16, 1, 0.3, 1);
   }
   #copilot-app .bvp-pv2-pod:hover,
   .bvp-sp-grid article:hover {
@@ -1277,7 +1334,9 @@ html[data-lg-refract="true"] #copilot-app .bvp-lg-pill-thumb[data-traveling="tru
   /* ── Top-Layer Dialogs & Sheets via Modern Baseline @starting-style + allow-discrete ── */
   dialog.bvx-buy,
   dialog.bvx-dialog,
-  dialog.bvp-handoff {
+  dialog.bvp-handoff,
+  dialog.bvp-pv2-lightbox-dialog,
+  dialog.bvp-sp-qr-dialog {
     opacity: 0;
     translate: 0 14px;
     scale: 0.955;
@@ -1291,7 +1350,9 @@ html[data-lg-refract="true"] #copilot-app .bvp-lg-pill-thumb[data-traveling="tru
 
   dialog.bvx-buy[open],
   dialog.bvx-dialog[open],
-  dialog.bvp-handoff[open] {
+  dialog.bvp-handoff[open],
+  dialog.bvp-pv2-lightbox-dialog[open],
+  dialog.bvp-sp-qr-dialog[open] {
     opacity: 1;
     translate: 0 0;
     scale: 1;
@@ -1300,7 +1361,9 @@ html[data-lg-refract="true"] #copilot-app .bvp-lg-pill-thumb[data-traveling="tru
   @starting-style {
     dialog.bvx-buy[open],
     dialog.bvx-dialog[open],
-    dialog.bvp-handoff[open] {
+    dialog.bvp-handoff[open],
+    dialog.bvp-pv2-lightbox-dialog[open],
+    dialog.bvp-sp-qr-dialog[open] {
       opacity: 0;
       translate: 0 14px;
       scale: 0.955;
@@ -1309,7 +1372,9 @@ html[data-lg-refract="true"] #copilot-app .bvp-lg-pill-thumb[data-traveling="tru
 
   dialog.bvx-buy::backdrop,
   dialog.bvx-dialog::backdrop,
-  dialog.bvp-handoff::backdrop {
+  dialog.bvp-handoff::backdrop,
+  dialog.bvp-pv2-lightbox-dialog::backdrop,
+  dialog.bvp-sp-qr-dialog::backdrop {
     opacity: 0;
     transition:
       opacity 0.24s var(--bv-ease-fluid),
@@ -1319,14 +1384,18 @@ html[data-lg-refract="true"] #copilot-app .bvp-lg-pill-thumb[data-traveling="tru
 
   dialog.bvx-buy[open]::backdrop,
   dialog.bvx-dialog[open]::backdrop,
-  dialog.bvp-handoff[open]::backdrop {
+  dialog.bvp-handoff[open]::backdrop,
+  dialog.bvp-pv2-lightbox-dialog[open]::backdrop,
+  dialog.bvp-sp-qr-dialog[open]::backdrop {
     opacity: 1;
   }
 
   @starting-style {
     dialog.bvx-buy[open]::backdrop,
     dialog.bvx-dialog[open]::backdrop,
-    dialog.bvp-handoff[open]::backdrop {
+    dialog.bvp-handoff[open]::backdrop,
+    dialog.bvp-pv2-lightbox-dialog[open]::backdrop,
+    dialog.bvp-sp-qr-dialog[open]::backdrop {
       opacity: 0;
     }
   }

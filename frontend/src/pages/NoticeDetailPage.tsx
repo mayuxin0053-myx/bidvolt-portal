@@ -41,7 +41,10 @@ interface NoticeDetailPageProps extends NoticeThemeProps {
   onOpenBuy: (model: 'both') => void;
   noticeId: number;
   config: PortalConfig | null;
-  onNavigate: (route: PortalRoute) => void;
+  onNavigate: (
+    route: PortalRoute,
+    params?: { q?: string; noticeId?: number; section?: string; sharedFromEl?: HTMLElement | null },
+  ) => void;
   onOpenDownloadModal: (target: UKeyDownloadTarget) => void;
   onOpenHandoffModal: (payload: NoticeBidPayload) => void;
   onOpenPreview: (target: PreviewTarget) => void;
@@ -54,12 +57,14 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function DetailSidebar({ hasIntro, onOpenBuy }: {
+function DetailSidebar({ hasIntro, onOpenBuy, onNavigate }: {
   hasIntro: boolean;
   onOpenBuy: NoticeDetailPageProps['onOpenBuy'];
+  onNavigate: NoticeDetailPageProps['onNavigate'];
 }) {
   const [collapsed, toggle] = useNoticeRail('bv.noticeDetail.railCollapsed');
   const [active, setActive] = useState('nd-sec-basic');
+  const promoDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const { containerRef: chaptersRef, thumbRef: chaptersThumbRef } = useFluidSlidingPill<HTMLDivElement>(
     'button[aria-current]',
     `${active}-${collapsed}`,
@@ -152,7 +157,18 @@ function DetailSidebar({ hasIntro, onOpenBuy }: {
           <span className="bvp-lg-pill-thumb" ref={chaptersThumbRef} aria-hidden="true" />
         </div>
       </nav>
-      <div className="bvp-nd-promo-card">
+      <div
+        className="bvp-nd-promo-card"
+        onPointerDown={(e) => {
+          promoDownPosRef.current = { x: e.clientX, y: e.clientY };
+        }}
+        onClick={(e) => {
+          if ((e.target as HTMLElement | null)?.closest?.('button, a')) return;
+          const down = promoDownPosRef.current;
+          if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
+          onNavigate('product', { section: 'pv2-act-03', sharedFromEl: e.currentTarget });
+        }}
+      >
         <div className="bvp-nd-promo-head">
           <span className="bvp-nd-promo-kicker"><i aria-hidden="true" />企业内网编标中枢</span>
           <em className="bvp-nd-promo-tag">Mini / Pro</em>
@@ -565,7 +581,7 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
   return (
     <div className="bvp-nd-page" data-theme={theme} aria-label="招标公告详情">
       <div className="bvp-nd-body">
-        <DetailSidebar hasIntro={!!intro} onOpenBuy={onOpenBuy} />
+        <DetailSidebar hasIntro={!!intro} onOpenBuy={onOpenBuy} onNavigate={onNavigate} />
         <div className="bvp-nd-content">
           <Overview notice={notice} actions={renderActions()} />
           {intro && <ProjectIntro text={intro} />}

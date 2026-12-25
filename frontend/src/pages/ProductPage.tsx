@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { PortalDarkFooter, StationStage } from '../components/NoticeControls';
-import { useFluidSlidingPill } from '../lib/fluidPhysics';
+import { useFluidCardTilt, useFluidMagneticButton, useFluidSlidingPill } from '../lib/fluidPhysics';
 import { smoothScrollToElement } from '../lib/smoothScroll';
 import type { PortalRoute } from '../types/api';
 import type { BVBox3DHandle } from '../types/prototypeGlobals';
 
 interface ProductPageProps {
   theme: 'light' | 'dark';
+  initialSection?: { id: string; seq: number } | null;
   onNavigate: (route: PortalRoute) => void;
   onOpenBuy: (model: 'both' | 'mini' | 'pro', plan?: 'api' | 'local') => void;
   onOpenVideo: () => void;
@@ -477,15 +478,26 @@ function PlanSegmentedSwitch({
   );
 }
 
-export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onOpenBuy, onOpenVideo }) => {
+export const ProductPage: React.FC<ProductPageProps> = ({
+  theme,
+  initialSection,
+  onNavigate,
+  onOpenBuy,
+  onOpenVideo,
+}) => {
   const [activeStage, setActiveStage] = useState<StageKey>('step1');
   const [plan, setPlan] = useState<Plan>('api');
   const [lightbox, setLightbox] = useState<{ src: string; alt: string; actualSize: boolean } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const lightboxDialogRef = useRef<HTMLDialogElement>(null);
   const { containerRef: stageTabsRef, thumbRef: stageThumbRef } = useFluidSlidingPill<HTMLDivElement>(
     'button[aria-selected="true"]',
     activeStage,
   );
+  const heroBuyMagRef = useFluidMagneticButton<HTMLButtonElement>(8.5, 5.5);
+  const heroVideoMagRef = useFluidMagneticButton<HTMLButtonElement>(8.5, 5.5);
+  const miniCardTiltRef = useFluidCardTilt<HTMLElement>(6.5);
+  const proCardTiltRef = useFluidCardTilt<HTMLElement>(6.0);
   const currentStage = STAGES.find((stage) => stage.key === activeStage) ?? STAGES[0];
   const local = plan === 'local';
 
@@ -494,6 +506,14 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
     if (!root || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
     const targets = Array.from(root.querySelectorAll<HTMLElement>('.bvp-pv2-act--02, .bvp-pv2-act--03'));
     if (!targets.length) return undefined;
+    // When jumping directly to a target section (e.g. shared-element transition into pv2-act-03), reveal immediately
+    if (initialSection?.id) {
+      for (const el of targets) {
+        el.classList.remove('will-reveal');
+        el.classList.add('is-inview');
+      }
+      return undefined;
+    }
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -514,20 +534,27 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
       }
     }
     return () => observer.disconnect();
-  }, []);
+  }, [initialSection?.id, initialSection?.seq]);
 
   useEffect(() => {
-    if (!lightbox) return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setLightbox(null);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
-    };
+    if (!initialSection?.id) return;
+    // Ensure target section stays aligned in view (for non-VT fallback or same-page jump)
+    if (document.documentElement.dataset.vtSharedCard === 'true') return;
+    const target = document.getElementById(initialSection.id);
+    if (target) {
+      const top = target.getBoundingClientRect().top + window.scrollY - 82;
+      window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    }
+  }, [initialSection?.id, initialSection?.seq]);
+
+  useEffect(() => {
+    const dlg = lightboxDialogRef.current;
+    if (!dlg) return;
+    if (lightbox) {
+      if (!dlg.open) dlg.showModal();
+    } else if (dlg.open) {
+      dlg.close();
+    }
   }, [lightbox]);
 
   const renderPlanSwitch = (architecture = false) => (
@@ -574,10 +601,26 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
               <p className="bvp-pv2-subtitle">公网助手自动拉包解压 · 企业内网工作站智能匹配编审</p>
             </div>
             <div className="bvp-pv2-hero-cta">
-              <button type="button" className="bvp-pv2-cta-primary" data-buy="both" onClick={() => onOpenBuy('both')}>立即选购</button>
-              <button type="button" className="bvp-pv2-cta-secondary" data-video="" onClick={onOpenVideo}>
-                <svg aria-hidden="true" width="11" height="13" viewBox="0 0 14 16" fill="currentColor"><path d="M2 2a1 1 0 0 1 1.52-.85l9.5 6a1 1 0 0 1 0 1.7l-9.5 6A1 1 0 0 1 2 14Z" /></svg>
-                产品介绍视频
+              <button
+                ref={heroBuyMagRef}
+                type="button"
+                className="bvp-pv2-cta-primary bvp-mag-btn"
+                data-buy="both"
+                onClick={() => onOpenBuy('both')}
+              >
+                <span className="bvp-mag-inner">立即选购</span>
+              </button>
+              <button
+                ref={heroVideoMagRef}
+                type="button"
+                className="bvp-pv2-cta-secondary bvp-mag-btn"
+                data-video=""
+                onClick={onOpenVideo}
+              >
+                <span className="bvp-mag-inner">
+                  <svg aria-hidden="true" width="11" height="13" viewBox="0 0 14 16" fill="currentColor"><path d="M2 2a1 1 0 0 1 1.52-.85l9.5 6a1 1 0 0 1 0 1.7l-9.5 6A1 1 0 0 1 2 14Z" /></svg>
+                  产品介绍视频
+                </span>
               </button>
             </div>
           </header>
@@ -764,7 +807,7 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
           </header>
           <div className="bvp-pv2-act03-stage">
             <div className="bvp-pv2-device-grid">
-              <article className="bvp-pv2-pod bvp-pv2-pod--mini" data-device="mini">
+              <article ref={miniCardTiltRef} className="bvp-pv2-pod bvp-pv2-pod--mini bvp-pv2-tilt-pod" data-device="mini">
                 <div className="bvp-pv2-mini-upper">
                   <DevicePreview id="mini" />
                   <div className="bvp-pv2-capacity-hero">
@@ -782,7 +825,7 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
                 </div>
               </article>
 
-              <article className="bvp-pv2-pod bvp-pv2-pod--pro is-featured" data-device="pro">
+              <article ref={proCardTiltRef} className="bvp-pv2-pod bvp-pv2-pod--pro is-featured bvp-pv2-tilt-pod" data-device="pro">
                 <div className="bvp-pv2-pro-canopy">
                   <DevicePreview id="pro" flagshipBadge="主推旗舰" />
                   <div className="bvp-pv2-capacity-hero bvp-pv2-pro-capacity-hero">
@@ -807,15 +850,69 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
 
       <PortalDarkFooter onNavigate={onNavigate} theme={theme} />
 
-      {lightbox && (
-        <div className="bvp-pv2-lightbox-backdrop" role="presentation" onClick={() => setLightbox(null)}>
-          <dialog open className="bvp-pv2-lightbox" aria-label={lightbox.alt} onClick={(event) => event.stopPropagation()}>
-            <button type="button" aria-label="关闭" onClick={() => setLightbox(null)}>×</button>
-            <img src={lightbox.src} alt={lightbox.alt} className={lightbox.actualSize ? 'actual-size' : undefined} onClick={() => setLightbox((current) => current ? { ...current, actualSize: !current.actualSize } : null)} />
-            <span>点击图片切换原始尺寸</span>
-          </dialog>
-        </div>
-      )}
+      <dialog
+        ref={lightboxDialogRef}
+        className="bvp-pv2-lightbox-dialog"
+        data-theme={theme}
+        aria-label={lightbox?.alt || '产品实景界面放大预览'}
+        onClose={() => setLightbox(null)}
+        onCancel={(event) => {
+          event.preventDefault();
+          setLightbox(null);
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setLightbox(null);
+        }}
+      >
+        {lightbox && (
+          <div className="bvp-pv2-lightbox-shell">
+            <div className="bvp-pv2-lightbox-head">
+              <div className="bvp-pv2-lightbox-title">
+                <span className="bvp-pv2-lightbox-badge">实景放大预览</span>
+                <strong>{lightbox.alt}</strong>
+              </div>
+              <div className="bvp-pv2-lightbox-controls">
+                <button
+                  type="button"
+                  className="bvp-pv2-lightbox-scale-btn"
+                  onClick={() =>
+                    setLightbox((current) =>
+                      current ? { ...current, actualSize: !current.actualSize } : null,
+                    )
+                  }
+                >
+                  {lightbox.actualSize ? '适应窗口大小' : '1:1 原始尺寸'}
+                </button>
+                <button
+                  type="button"
+                  className="bvp-pv2-lightbox-close"
+                  aria-label="关闭放大预览"
+                  onClick={() => setLightbox(null)}
+                >
+                  <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" aria-hidden="true">
+                    <path d="M5 5l10 10M15 5 5 15" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div className={`bvp-pv2-lightbox-stage${lightbox.actualSize ? ' is-actual' : ''}`}>
+              <img
+                src={lightbox.src}
+                alt={lightbox.alt}
+                className={lightbox.actualSize ? 'actual-size' : undefined}
+                onClick={() =>
+                  setLightbox((current) =>
+                    current ? { ...current, actualSize: !current.actualSize } : null,
+                  )
+                }
+              />
+            </div>
+            <div className="bvp-pv2-lightbox-foot">
+              点击画面可切换原始尺寸与适应窗口 · 按 Esc 或点击外侧空白处关闭
+            </div>
+          </div>
+        )}
+      </dialog>
     </div>
   );
 };

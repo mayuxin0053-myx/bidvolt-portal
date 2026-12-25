@@ -133,7 +133,6 @@ export function PortalDarkFooter({
           </button>
         ))}
       </div>
-      <a href="tel:15312065105">服务热线　15312065105</a>
       <span>© 2026 YIJU 弈举智能投标 · 南京东弈未来科技有限公司</span>
     </footer>
   );
