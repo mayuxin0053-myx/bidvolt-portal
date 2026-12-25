@@ -106,12 +106,12 @@ class MultiLotTests(unittest.TestCase):
         self.start_bridge()
         for path in ("version.cfg", "app_config.py", "build.cmd", "setup.iss", "../frontend/src/lib/clientInstaller.ts"):
             text = (ROOT / path).read_text(encoding="utf-8")
-            self.assertIn("1.1.2", text)
-            self.assertNotIn("1.1.1", text)
+            self.assertIn("1.1.3", text)
+            self.assertNotIn("1.1.2", text)
         for route in ("/status", "/api/status"):
             status = self.request(route)
-            self.assertEqual(status["version"], "1.1.2")
-            for feature in ("multi_lot_download", "multi_lot_send_bid", "send_bid_dedupe_hint"):
+            self.assertEqual(status["version"], "1.1.3")
+            for feature in ("multi_lot_download", "multi_lot_send_bid", "send_bid_dedupe_hint", "portal_credit_code"):
                 self.assertIs(status["capabilities"][feature], True)
 
     def test_http_single_multi_validation_and_dedup(self):

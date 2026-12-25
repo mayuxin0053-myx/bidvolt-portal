@@ -3,7 +3,7 @@
 ; 特性：中文安装向导、默认免 UAC 当前用户安装、覆盖升级自动关闭旧实例且保留 %APPDATA%\BidCopilot 配置、注册 bidbot:// 协议
 
 #ifndef AppVersion
-  #define AppVersion "1.1.2"
+  #define AppVersion "1.1.3"
 #endif
 #ifndef AppName
   #define AppName "BidCopilot"

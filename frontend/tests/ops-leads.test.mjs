@@ -315,3 +315,217 @@ test('同一标签页刷新后按企业和操作人恢复待登记任务，不�
   assert.equal(requests[0].event_id, 'dl-test-001');
   assert.equal(storage.length, 0);
 });
+
+test('v1.1.3 匿名访客下载终态无感自动带出完整信用代码上报 1 次，防重放且不落浏览器存储', async t => {
+  let records, changeTasks;
+  const helperV113 = {
+    ...helper,
+    running: true,
+    version: '1.1.3',
+    credit_code_masked: '913201********T01B',
+    capabilities: { multi_lot_download: true, multi_lot_send_bid: true, send_bid_dedupe_hint: true, portal_credit_code: true },
+  };
+  const bridgeCalls = [];
+  const reportCalls = [];
+  let sessionCalls = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    const target = String(url);
+    if (target.endsWith('/portal/credit-code')) {
+      const headers = new Headers(init.headers);
+      bridgeCalls.push({ url: target, bridge: headers.get('X-BidVolt-Bridge'), cache: init.cache, credentials: init.credentials });
+      return Response.json({
+        ok: true,
+        configured: true,
+        enterprise_name: helperV113.enterprise_name,
+        user_name: helperV113.user_name,
+        credit_code_masked: helperV113.credit_code_masked,
+        credit_code: code,
+      });
+    }
+    if (target === '/api/portal/session') {
+      sessionCalls += 1;
+      return Response.json({ authenticated: false, user: null, enterprise: null });
+    }
+    if (target === '/api/portal/download-records') {
+      reportCalls.push({ key: init.headers['Idempotency-Key'], body: JSON.parse(init.body) });
+      return Response.json({ ok: true }, { status: 201 });
+    }
+    throw new Error('unexpected fetch: ' + target);
+  });
+
+  const runningTask = { ...task, status: 'running' };
+  function Probe() {
+    const [tasks, setTasks] = React.useState([runningTask]);
+    changeTasks = setTasks;
+    records = useDownloadRecords(true, helperV113, tasks);
+    return null;
+  }
+  const window = await dom(t, React.createElement(Probe));
+  await act(async () => records.track(runningTask, helperV113));
+  assert.equal(bridgeCalls.length, 0);
+  assert.equal(reportCalls.length, 0);
+
+  // 下载到达终态 → 自动调用 /portal/credit-code 并自动上报 1 次，无需登录官网、不弹手填
+  await act(async () => changeTasks([task]));
+  assert.equal(bridgeCalls.length, 1);
+  assert.deepEqual(bridgeCalls[0], {
+    url: 'http://127.0.0.1:58910/portal/credit-code',
+    bridge: '1',
+    cache: 'no-store',
+    credentials: 'omit',
+  });
+  assert.equal(sessionCalls, 0);
+  assert.equal(reportCalls.length, 1);
+  assert.equal(reportCalls[0].key, 'dl-test-001');
+  assert.equal(reportCalls[0].body.credit_code, code);
+  assert.equal(reportCalls[0].body.enterprise_name, helperV113.enterprise_name);
+  assert.equal(records.needsCode, false);
+  assert.equal(records.hasError, false);
+
+  // 后续任务刷新不会重放上报
+  await act(async () => changeTasks([{ ...task, message: '轮询刷新' }]));
+  assert.equal(reportCalls.length, 1);
+
+  // 严禁写入 localStorage / sessionStorage
+  assert.equal(window.localStorage.length, 0);
+  assert.equal(window.sessionStorage.length, 0);
+});
+
+for (const [label, badPayload] of [
+  ['校验位错误', { ok: true, configured: true, enterprise_name: helper.enterprise_name, user_name: helper.user_name, credit_code_masked: '913201********T01B', credit_code: '91320100MA1TECT01C' }],
+  ['掩码不匹配', { ok: true, configured: true, enterprise_name: helper.enterprise_name, user_name: helper.user_name, credit_code_masked: '913301********T01B', credit_code: code }],
+  ['跨企业身份', { ok: true, configured: true, enterprise_name: '另一家企业', user_name: helper.user_name, credit_code_masked: '913201********T01B', credit_code: code }],
+  ['助手返回空值', { ok: true, configured: true, enterprise_name: helper.enterprise_name, user_name: helper.user_name, credit_code_masked: '913201********T01B', credit_code: null }],
+]) {
+  test('v1.1.3 助手返回异常信用代码时拒绝自动上报：' + label, async t => {
+    const helperV113 = {
+      ...helper,
+      running: true,
+      version: '1.1.3',
+      credit_code_masked: '913201********T01B',
+      capabilities: { portal_credit_code: true },
+    };
+    let records;
+    const reports = [];
+    t.mock.method(globalThis, 'fetch', async (url) => {
+      if (String(url).endsWith('/portal/credit-code')) return Response.json(badPayload);
+      if (url === '/api/portal/session') return Response.json({ authenticated: false });
+      reports.push(url);
+      return Response.json({ ok: true }, { status: 201 });
+    });
+    function Probe() {
+      records = useDownloadRecords(true, helperV113, [task]);
+      return null;
+    }
+    const window = await dom(t, React.createElement(Probe));
+    await act(async () => records.track(task, helperV113));
+    assert.equal(reports.length, 0);
+    assert.equal(records.needsCode, true);
+    assert.equal(window.localStorage.length, 0);
+    assert.doesNotMatch(JSON.stringify(Object.values(window.sessionStorage)), new RegExp(code));
+  });
+}
+
+test('旧版 v1.1.2 助手优雅降级走原手动补填，不请求信用代码桥接且不阻塞业务', async t => {
+  let records;
+  const helperV112 = {
+    ...helper,
+    running: true,
+    version: '1.1.2',
+    credit_code_masked: '913201********T01B',
+    capabilities: { multi_lot_download: true, multi_lot_send_bid: true, send_bid_dedupe_hint: true },
+  };
+  const urls = [];
+  const reports = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    urls.push(String(url));
+    if (url === '/api/portal/session') return Response.json({ authenticated: false });
+    if (url === '/api/portal/download-records') {
+      reports.push(JSON.parse(init.body));
+      return Response.json({ ok: true }, { status: 201 });
+    }
+    throw new Error('unexpected fetch: ' + url);
+  });
+  function Probe() {
+    records = useDownloadRecords(true, helperV112, [task]);
+    return null;
+  }
+  const window = await dom(t, React.createElement(Probe));
+  await act(async () => records.track(task, helperV112));
+  assert.ok(!urls.some(u => u.includes('/portal/credit-code')));
+  assert.ok(urls.includes('/api/portal/session'));
+  assert.equal(records.needsCode, true);
+  assert.equal(reports.length, 0);
+
+  await act(async () => records.confirm(code));
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].credit_code, code);
+  assert.equal(records.needsCode, false);
+  assert.equal(window.localStorage.length, 0);
+  assert.equal(window.sessionStorage.length, 0);
+});
+
+test('v1.1.3 跨企业切换严格隔离，绝不将 A 企业下载记录误归属给 B 企业', async t => {
+  let records, changeHelper, changeTasks;
+  const enterpriseA = {
+    ...helper,
+    running: true,
+    version: '1.1.3',
+    enterprise_name: '甲企业有限公司',
+    credit_code_masked: '913201********T01B',
+    capabilities: { portal_credit_code: true },
+  };
+  const enterpriseB = {
+    ...helper,
+    running: true,
+    version: '1.1.3',
+    enterprise_name: '乙企业有限公司',
+    credit_code_masked: '911100********529M',
+    capabilities: { portal_credit_code: true },
+  };
+  const reports = [];
+  let bridgeHits = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (String(url).endsWith('/portal/credit-code')) {
+      bridgeHits += 1;
+      return Response.json({
+        ok: true,
+        configured: true,
+        enterprise_name: enterpriseA.enterprise_name,
+        user_name: enterpriseA.user_name,
+        credit_code_masked: enterpriseA.credit_code_masked,
+        credit_code: code,
+      });
+    }
+    if (url === '/api/portal/download-records') {
+      reports.push(JSON.parse(init.body));
+      return Response.json({ ok: true }, { status: 201 });
+    }
+    return Response.json({ authenticated: false });
+  });
+  const runningTask = { ...task, status: 'running' };
+  function Probe() {
+    const [current, setCurrent] = React.useState(enterpriseA);
+    const [tasks, setTasks] = React.useState([runningTask]);
+    changeHelper = setCurrent;
+    changeTasks = setTasks;
+    records = useDownloadRecords(true, current, tasks);
+    return null;
+  }
+  const window = await dom(t, React.createElement(Probe));
+  await act(async () => records.track(runningTask, enterpriseA));
+  // 切换至乙企业后任务才完成：严禁借乙企业身份上报甲企业任务
+  await act(async () => changeHelper(enterpriseB));
+  await act(async () => changeTasks([task]));
+  assert.equal(bridgeHits, 0);
+  assert.equal(reports.length, 0);
+
+  // 切回甲企业后才自动上报甲企业记录
+  await act(async () => changeHelper(enterpriseA));
+  assert.equal(bridgeHits, 1);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].enterprise_name, '甲企业有限公司');
+  assert.equal(reports[0].credit_code, code);
+  assert.equal(window.localStorage.length, 0);
+  assert.equal(window.sessionStorage.length, 0);
+});

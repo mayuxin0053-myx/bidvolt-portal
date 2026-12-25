@@ -49,19 +49,21 @@ DEFAULT_CHUNK_SIZE = 1024 * 1024  # 1 MiB
 # 单片 PUT /chunks/{index} 仍保持 30.0 秒，建项/初始化/解析保持 15.0 秒不变。
 UPLOAD_COMPLETE_TIMEOUT_SEC = 300.0
 
-# 正式官网 + 本机开发官网 origin 白名单
+# 正式官网 + 本机开发/预览官网 origin 白名单
 DEFAULT_TRUSTED_PORTAL_ORIGINS = {
     "http://127.0.0.1:5173",
     "http://localhost:5173",
+    "http://127.0.0.1:5174",
+    "http://localhost:5174",
     "http://127.0.0.1:8080",
     "http://localhost:8080",
     "https://www.yijutoubiao.com",
     "https://yijutoubiao.com",
 }
 
-# 本机模拟/开发允许的工作站回环端口（严禁放行 58910 助手自身、58902 优泰、5173 前端、8080 官网、8090 本地存储、8091 模拟运营）
+# 本机模拟/开发允许的工作站回环端口（严禁放行 58910 助手自身、58902 优泰、5173/5174 前端、8080 官网、8090 本地存储、8091 模拟运营）
 DEFAULT_LOCAL_WORKBENCH_PORTS = {8000, 8092, 8093, 18080, 18092}
-FORBIDDEN_LOCAL_PORTS = {58910, 58902, 5173, 8080, 8090, 8091}
+FORBIDDEN_LOCAL_PORTS = {58910, 58902, 5173, 5174, 8080, 8090, 8091}
 
 # 纯序号分包名匹配（如：包1、包01、第1包、第02分包、A01包、包A01、01、分包2、标包01）
 _PURE_SEQ_PKG_RE = re.compile(

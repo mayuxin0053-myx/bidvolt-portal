@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchPortalSession } from '../api/portal';
 import { downloadSummary, matchesCreditCode, sendDownload, terminal } from '../api/storage';
+import { fetchPortalCreditCode, supportsPortalCreditCode } from '../api/ukey';
 import type { BidbotBridgeStatus, LocalDownloadTask } from '../types/api';
 
 function ownerOf(helper: BidbotBridgeStatus) {
-  return JSON.stringify([helper.enterprise_name, helper.user_name, helper.credit_code_masked]);
+  return JSON.stringify([
+    (helper.enterprise_name || '').trim(),
+    (helper.user_name || '').trim(),
+    (helper.credit_code_masked || '').trim().toUpperCase(),
+  ]);
 }
 
 // 刷新同一标签页时仅恢复本企业待登记的任务编号，绝不持久化完整信用代码或下载详情。
@@ -25,11 +30,15 @@ function readPending(key: string): string[] {
 /** 只跟踪本标签页新建/重下的任务。助手历史列表可能属于其他企业，不能按当前身份批量补报。 */
 export function useDownloadRecords(enabled: boolean, helper: BidbotBridgeStatus, tasks: LocalDownloadTask[]) {
   const [owners, setOwners] = useState(new Map<string, string>());
-  const [identity, setIdentity] = useState<{ owner: string; code: string }>();
+  const [identity, setIdentity] = useState<{ owner: string; key: string; code: string }>();
   const [errors, setErrors] = useState(new Set<string>());
   const sending = useRef(new Set<string>());
+  const helperRef = useRef(helper);
+  helperRef.current = helper;
   const owner = ownerOf(helper);
   const available = enabled && helper.reachable && helper.configured;
+  const canReadHelperCode = available && supportsPortalCreditCode(helper);
+  const identityKey = `${owner}|${canReadHelperCode ? '1' : '0'}`;
   const [storage, setStorage] = useState<{ owner: string; key: string }>();
   useEffect(() => {
     if (!available) return;
@@ -58,25 +67,40 @@ export function useDownloadRecords(enabled: boolean, helper: BidbotBridgeStatus,
     if (!available || storage?.owner !== owner) return [];
     return tasks.filter(t => owners.get(t.task_id) === owner && terminal(t));
   }, [available, storage, owner, tasks, owners]);
-  const needsIdentity = pending.length > 0 && identity?.owner !== owner;
   const code = identity?.owner === owner ? identity.code : '';
+  const needsIdentity = pending.length > 0 && !code && identity?.key !== identityKey;
 
   useEffect(() => {
     if (!needsIdentity) return;
     let active = true;
-    // 仅在已登录官网、企业全称一致且代码与助手掩码匹配时自动使用。工作台登录态单独管理。
-    void fetchPortalSession().then(session => {
+    const controller = new AbortController();
+    const snapshot = helperRef.current;
+    // 优先向 v1.1.3+ 本机助手受控读取完整信用代码（仅驻留内存），未命中时降级到旧版官网登录态匹配。
+    const resolveSession = () => fetchPortalSession().then(session => {
       const enterprise = session.authenticated && session.enterprise;
       if (!enterprise || enterprise.status !== 'active') return '';
       const name = enterprise.name.trim();
-      if (!name || name !== helper.enterprise_name.trim()) return '';
+      if (!name || name !== snapshot.enterprise_name.trim()) return '';
       const normalized = enterprise.credit_code.trim().toUpperCase();
-      return matchesCreditCode(normalized, helper.credit_code_masked) ? normalized : '';
-    }).catch(() => '').then(value => {
-      if (active) setIdentity({ owner, code: value });
+      return matchesCreditCode(normalized, snapshot.credit_code_masked) ? normalized : '';
+    }).catch(() => '');
+
+    const lookup = canReadHelperCode
+      ? fetchPortalCreditCode(snapshot, 2000, controller.signal).then(fromHelper =>
+        fromHelper && matchesCreditCode(fromHelper, snapshot.credit_code_masked)
+          ? fromHelper
+          : resolveSession(),
+      )
+      : resolveSession();
+
+    void lookup.then(value => {
+      if (active) setIdentity({ owner, key: identityKey, code: value });
     });
-    return () => { active = false; };
-  }, [needsIdentity, owner, helper.enterprise_name, helper.credit_code_masked]);
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [needsIdentity, owner, identityKey, canReadHelperCode]);
 
   useEffect(() => {
     if (!code) return;
@@ -113,7 +137,7 @@ export function useDownloadRecords(enabled: boolean, helper: BidbotBridgeStatus,
     confirm(value: string) {
       const normalized = value.trim().toUpperCase();
       if (!matchesCreditCode(normalized, helper.credit_code_masked)) return false;
-      setIdentity({ owner, code: normalized });
+      setIdentity({ owner, key: identityKey, code: normalized });
       return true;
     },
     retry() {
