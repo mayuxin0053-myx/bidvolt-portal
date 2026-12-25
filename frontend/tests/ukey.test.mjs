@@ -204,21 +204,35 @@ test('v1.1.3 信用代码桥接按能力判定、校验头与企业匹配，旧�
   assert.equal(requests.length, 1);
   checkRequest(requests.shift(), 'GET', '/portal/credit-code');
 
-  // 404 / 校验位错误 / 掩码不匹配 / 跨企业均安全返回 null 不抛错
+  // 404 / 403 / 校验位错误 / 掩码不匹配 / 跨企业均返回确定性 empty
   for (const responder of [
     () => Response.json({ ok: false }, { status: 404 }),
+    () => Response.json({ ok: false, code: 'ORIGIN_DENIED' }, { status: 403 }),
     () => Response.json({ ok: true, configured: true, enterprise_name: v113.enterprise_name, user_name: v113.user_name, credit_code_masked: v113.credit_code_masked, credit_code: null }),
     () => Response.json({ ok: true, configured: true, enterprise_name: v113.enterprise_name, user_name: v113.user_name, credit_code_masked: v113.credit_code_masked, credit_code: '91320100MA1TECT01C' }),
     () => Response.json({ ok: true, configured: true, enterprise_name: '其他企业', user_name: v113.user_name, credit_code_masked: v113.credit_code_masked, credit_code: validCode }),
     () => Response.json({ ok: true, configured: true, enterprise_name: v113.enterprise_name, user_name: v113.user_name, credit_code_masked: '913301********T01B', credit_code: validCode }),
   ]) {
     nextResponse = responder;
+    assert.deepEqual(await api.fetchPortalCreditCodeResult(v113), { status: 'empty' });
     assert.equal(await api.fetchPortalCreditCode(v113), null);
+  }
+
+  // HTTP 5xx / 网络断开 / 超时返回可恢复的 transient_error
+  for (const responder of [
+    () => Response.json({ ok: false, error: 'credit_code_error' }, { status: 500 }),
+    () => Response.json({ ok: false }, { status: 503 }),
+    () => { throw new TypeError('Failed to fetch'); },
+    () => { throw new DOMException('The operation was aborted.', 'AbortError'); },
+  ]) {
+    nextResponse = responder;
+    assert.deepEqual(await api.fetchPortalCreditCodeResult(v113), { status: 'transient_error' });
   }
 
   // 非受信来源拒绝发起请求
   requests.length = 0;
   page('https://evil.example');
+  assert.deepEqual(await api.fetchPortalCreditCodeResult(v113), { status: 'empty' });
   assert.equal(await api.fetchPortalCreditCode(v113), null);
   assert.equal(requests.length, 0);
 });

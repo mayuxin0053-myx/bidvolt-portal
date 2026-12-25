@@ -115,7 +115,7 @@ def is_trusted_portal_origin(origin: str | None) -> bool:
     if not origin or origin in ("*", "null"):
         return False
     norm = app_config.normalize_workbench_origin(origin)
-    return bool(norm and norm == origin.strip().rstrip("/") and norm in get_trusted_portal_origins())
+    return bool(norm and norm == origin.strip() and norm in get_trusted_portal_origins())
 
 
 def _get_allowed_local_workbench_ports() -> set[int]:

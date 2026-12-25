@@ -116,7 +116,7 @@ def normalize_valid_credit_code(raw: Any) -> str | None:
 
 def mask_credit_code(code: str) -> str:
     """对统一社会信用代码做脱敏展示，避免明文外泄。"""
-    clean = str(code or "").strip()
+    clean = "".join(str(code or "").split()).upper()
     if not clean:
         return ""
     if len(clean) <= 6:
@@ -515,7 +515,11 @@ class PortalBridgeServer:
                         self._reject_denied(403, "ORIGIN_DENIED", "签章预检不被允许")
                         return
                 elif path == "/portal/credit-code":
-                    if role != "portal" or req_method != "GET":
+                    if (
+                        role != "portal"
+                        or req_method != "GET"
+                        or self.path not in ("/portal/credit-code", "/api/portal/credit-code")
+                    ):
                         self._reject_denied(403, "ORIGIN_DENIED", "仅允许受信官网读取企业信用代码")
                         return
                 elif path == "/workbench/session/sync":

@@ -216,32 +216,37 @@ export function supportsPortalCreditCode(helper: BidbotBridgeStatus): boolean {
   return /^v?\d+\.\d+\.\d+$/i.test(version) && !isNewerVersion(version, '1.1.3');
 }
 
+export type PortalCreditCodeResult =
+  | { status: 'ok'; credit_code: string }
+  | { status: 'empty' }
+  | { status: 'transient_error' };
+
 /**
- * 仅向支持 v1.1.3+ 的本机助手受控读取完整 18 位统一社会信用代码。
+ * 仅向支持 v1.1.3+ 的本机助手受控读取完整 18 位统一社会信用代码，并区分确定性空值与可恢复瞬时故障。
  * 返回值仅驻留内存用于终态下载登记，严禁写入 localStorage / sessionStorage 或输出日志。
  */
-export async function fetchPortalCreditCode(
+export async function fetchPortalCreditCodeResult(
   identity: BidbotBridgeStatus,
   timeoutMs = 2000,
   signal?: AbortSignal,
-): Promise<string | null> {
+): Promise<PortalCreditCodeResult> {
   const base = localPortalBridge();
-  if (!base || !supportsPortalCreditCode(identity)) return null;
+  if (!base || !supportsPortalCreditCode(identity)) return { status: 'empty' };
   const expectedEnterprise = String(identity.enterprise_name || '').trim();
   const expectedUser = String(identity.user_name || '').trim();
   const expectedMask = String(identity.credit_code_masked || '').trim().toUpperCase();
-  if (!expectedEnterprise || !expectedMask) return null;
+  if (!expectedEnterprise || !expectedMask) return { status: 'empty' };
+  if (signal?.aborted) return { status: 'transient_error' };
 
   const controller = new AbortController();
   const onAbort = () => controller.abort();
-  if (signal) {
-    if (signal.aborted) return null;
-    signal.addEventListener('abort', onAbort, { once: true });
-  }
+  signal?.addEventListener('abort', onAbort, { once: true });
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
     const resp = await fetchBridge('/portal/credit-code', { signal: controller.signal }, base);
-    if (!resp.ok || base !== localPortalBridge()) return null;
+    if (base !== localPortalBridge()) return { status: 'empty' };
+    if (resp.status >= 500) return { status: 'transient_error' };
+    if (!resp.ok) return { status: 'empty' };
     const data = (await resp.json()) as {
       ok?: boolean;
       configured?: boolean;
@@ -258,16 +263,32 @@ export async function fetchPortalCreditCode(
       || String(data.user_name || '').trim() !== expectedUser
       || String(data.credit_code_masked || '').trim().toUpperCase() !== expectedMask
     ) {
-      return null;
+      return { status: 'empty' };
     }
     const normalized = data.credit_code.trim().toUpperCase();
-    return isValidMatchedCreditCode(normalized, expectedMask) ? normalized : null;
-  } catch {
-    return null;
+    return isValidMatchedCreditCode(normalized, expectedMask)
+      ? { status: 'ok', credit_code: normalized }
+      : { status: 'empty' };
+  } catch (err) {
+    if (err instanceof LocalBridgeError) return { status: 'empty' };
+    return { status: 'transient_error' };
   } finally {
     window.clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
   }
+}
+
+/**
+ * 仅向支持 v1.1.3+ 的本机助手受控读取完整 18 位统一社会信用代码。
+ * 返回值仅驻留内存用于终态下载登记，严禁写入 localStorage / sessionStorage 或输出日志。
+ */
+export async function fetchPortalCreditCode(
+  identity: BidbotBridgeStatus,
+  timeoutMs = 2000,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const res = await fetchPortalCreditCodeResult(identity, timeoutMs, signal);
+  return res.status === 'ok' ? res.credit_code : null;
 }
 
 const signingStates = ['ready', 'missingKey', 'certificateError', 'unknown', 'starting', 'notFound', 'restricted', 'failed', 'timeout', 'offline'] as const;

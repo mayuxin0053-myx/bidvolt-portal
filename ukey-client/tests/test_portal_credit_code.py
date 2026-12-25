@@ -91,8 +91,7 @@ class TestPortalCreditCodeBridge(unittest.TestCase):
             self.assertNotIn(VALID_CODE.lower(), body)
             payload = json.loads(body)
             self.assertEqual(payload["version"], "1.1.3")
-            self.assertEqual(payload["credit_code_masked"], portal.mask_credit_code(self.cfg["ecp_username"]))
-            self.assertEqual(payload["credit_code_masked"].upper(), MASKED_CODE)
+            self.assertEqual(payload["credit_code_masked"], MASKED_CODE)
             self.assertNotIn("credit_code", payload)
             self.assertIs(payload["capabilities"]["portal_credit_code"], True)
 
@@ -124,8 +123,7 @@ class TestPortalCreditCodeBridge(unittest.TestCase):
                     self.assertIs(payload["ok"], True)
                     self.assertIs(payload["configured"], True)
                     self.assertEqual(payload["credit_code"], VALID_CODE)
-                    self.assertEqual(payload["credit_code_masked"], portal.mask_credit_code(self.cfg["ecp_username"]))
-                    self.assertEqual(payload["credit_code_masked"].upper(), MASKED_CODE)
+                    self.assertEqual(payload["credit_code_masked"], MASKED_CODE)
                     self.assertEqual(payload["enterprise_name"], "测试电力设备有限公司")
                     self.assertEqual(payload["user_name"], "张三")
 
@@ -174,6 +172,12 @@ class TestPortalCreditCodeBridge(unittest.TestCase):
                 "query_string_rejected",
                 "/portal/credit-code?extra=1",
                 {"Origin": "https://www.yijutoubiao.com", "X-BidVolt-Bridge": "1"},
+                None,
+            ),
+            (
+                "trailing_slash_origin_rejected",
+                "/portal/credit-code",
+                {"Origin": "https://www.yijutoubiao.com/", "X-BidVolt-Bridge": "1"},
                 None,
             ),
         ]
@@ -242,16 +246,19 @@ class TestPortalCreditCodeBridge(unittest.TestCase):
         allowed_headers = [h.strip().lower() for h in (headers.get("Access-Control-Allow-Headers") or "").split(",")]
         self.assertIn("x-bidvolt-bridge", allowed_headers)
 
-        # 预检拒绝恶意 Origin、工作台 Origin 和非 GET 方法
-        for bad_origin, bad_method in (
-            ("https://evil.example", "GET"),
-            ("http://192.168.10.88:8000", "GET"),
-            (origin, "POST"),
+        # 预检拒绝恶意 Origin、带尾部斜杠 Origin、工作台 Origin、非 GET 方法以及带查询串/尾部斜杠路径
+        for bad_path, bad_origin, bad_method in (
+            ("/portal/credit-code", "https://evil.example", "GET"),
+            ("/portal/credit-code", "https://www.yijutoubiao.com/", "GET"),
+            ("/portal/credit-code", "http://192.168.10.88:8000", "GET"),
+            ("/portal/credit-code", origin, "POST"),
+            ("/portal/credit-code?extra=1", origin, "GET"),
+            ("/portal/credit-code/", origin, "GET"),
         ):
-            with self.subTest(bad_origin=bad_origin, bad_method=bad_method):
+            with self.subTest(bad_path=bad_path, bad_origin=bad_origin, bad_method=bad_method):
                 st, hdrs, _ = self._raw_request(
                     "OPTIONS",
-                    "/portal/credit-code",
+                    bad_path,
                     {
                         "Origin": bad_origin,
                         "Access-Control-Request-Method": bad_method,
@@ -284,8 +291,32 @@ class TestPortalCreditCodeBridge(unittest.TestCase):
     def test_5174_is_trusted_portal_and_forbidden_as_workbench(self) -> None:
         self.assertTrue(wb.is_trusted_portal_origin("http://127.0.0.1:5174"))
         self.assertTrue(wb.is_trusted_portal_origin("http://localhost:5174"))
+        self.assertFalse(wb.is_trusted_portal_origin("https://www.yijutoubiao.com/"))
+        self.assertFalse(wb.is_trusted_portal_origin("http://127.0.0.1:5174/"))
         self.assertFalse(wb.is_trusted_workbench_origin("http://127.0.0.1:5174"))
         self.assertFalse(wb.is_trusted_workbench_origin("http://localhost:5174"))
+
+    def test_internal_whitespace_credit_code_masks_and_normalizes_consistently(self) -> None:
+        self.cfg["ecp_username"] = "  9132 0100\tma1t ect0 1b  "
+        self.cfg["enterprise_credit_code"] = self.cfg["ecp_username"]
+        st_status, _, status_body = self._raw_request(
+            "GET",
+            "/status",
+            {"Origin": "https://www.yijutoubiao.com", "X-BidVolt-Bridge": "1"},
+        )
+        self.assertEqual(st_status, 200)
+        status_payload = json.loads(status_body)
+        self.assertEqual(status_payload["credit_code_masked"], MASKED_CODE)
+
+        st_code, _, code_body = self._raw_request(
+            "GET",
+            "/portal/credit-code",
+            {"Origin": "https://www.yijutoubiao.com", "X-BidVolt-Bridge": "1"},
+        )
+        self.assertEqual(st_code, 200)
+        code_payload = json.loads(code_body)
+        self.assertEqual(code_payload["credit_code_masked"], MASKED_CODE)
+        self.assertEqual(code_payload["credit_code"], VALID_CODE)
 
 
 if __name__ == "__main__":

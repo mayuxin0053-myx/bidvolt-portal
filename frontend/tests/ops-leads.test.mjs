@@ -193,6 +193,33 @@ test('项目、分标与联合下载的原始包名拦截本机路径', () => {
   }
 });
 
+async function flush(rounds = 3) {
+  for (let i = 0; i < rounds; i += 1) {
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    });
+  }
+}
+
+async function waitFor(check, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      await act(async () => {
+        await new Promise(resolve => setTimeout(resolve, 10));
+      });
+      check();
+      return;
+    } catch {
+      // 等待 crypto.subtle.digest 宏任务与 React 副作用稳定
+    }
+  }
+  await act(async () => {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  });
+  check();
+}
+
 for (const loggedIn of [false, true]) {
   test('下载登记不追补历史任务，身份变化、并发刷新与失败重试不重复写入，匹配官网登录态 ' + loggedIn, async t => {
     let records, changeTasks, changeHelper;
@@ -223,29 +250,34 @@ for (const loggedIn of [false, true]) {
     await act(async () => records.track(waiting, creator));
     await act(async () => changeHelper({ ...creator, user_name: '另一操作人' }));
     await act(async () => changeTasks([task, prior]));
+    await flush();
     assert.equal(calls.length, 0);
     await act(async () => changeHelper(creator));
     if (!loggedIn) {
-      assert.ok(records.needsCode);
+      await waitFor(() => assert.ok(records.needsCode));
       assert.equal(records.confirm('9132*****T01B'), false);
       assert.equal(calls.length, 0);
       await act(async () => records.confirm(code));
     }
-    assert.equal(calls.length, 1);
+    await waitFor(() => assert.equal(calls.length, 1));
     await act(async () => changeTasks([{ ...task, message: '刷新' }]));
+    await flush();
     assert.equal(calls.length, 1);
     await act(async () => finish());
-    assert.ok(records.hasError);
+    await waitFor(() => assert.ok(records.hasError));
     await act(async () => changeTasks([task]));
+    await flush();
     assert.equal(calls.length, 1);
     await act(async () => records.retry());
     await act(async () => changeTasks([task, prior]));
-    assert.equal(calls.length, 2);
+    await waitFor(() => {
+      assert.equal(calls.length, 2);
+      assert.equal(records.hasError, false);
+    });
     assert.deepEqual(calls[0], calls[1]);
     assert.equal(calls[0][1], 'dl-test-001');
     assert.equal(calls[0][2].enterprise_name, '示例企业');
     assert.equal(calls[0][2].credit_code, code);
-    assert.equal(records.hasError, false);
     assert.equal(window.localStorage.length, 0);
     assert.equal(window.sessionStorage.length, 0);
   });
@@ -302,18 +334,23 @@ test('同一标签页刷新后按企业和操作人恢复待登记任务，不�
   const window = await dom(t, React.createElement(Page));
   const storage = window.sessionStorage;
   await act(async () => records.track(task, helper));
-  assert.ok(records.needsCode);
-  assert.equal(storage.length, 1);
+  await waitFor(() => {
+    assert.ok(records.needsCode);
+    assert.equal(storage.length, 1);
+  });
   assert.match(storage.key(0), /^bv\.pendingDownloads\.[0-9a-f]{64}$/);
   assert.equal(storage.getItem(storage.key(0)), '["test-001"]');
   await act(async () => remount({ ...helper, user_name: '另一位操作员' }));
+  await flush();
   assert.ok(!records.needsCode);
   await act(async () => remount(helper));
-  assert.ok(records.needsCode);
+  await waitFor(() => assert.ok(records.needsCode));
   await act(async () => records.confirm(code));
-  assert.equal(requests.length, 1);
+  await waitFor(() => {
+    assert.equal(requests.length, 1);
+    assert.equal(storage.length, 0);
+  });
   assert.equal(requests[0].event_id, 'dl-test-001');
-  assert.equal(storage.length, 0);
 });
 
 test('v1.1.3 匿名访客下载终态无感自动带出完整信用代码上报 1 次，防重放且不落浏览器存储', async t => {
@@ -362,12 +399,17 @@ test('v1.1.3 匿名访客下载终态无感自动带出完整信用代码上报 
   }
   const window = await dom(t, React.createElement(Probe));
   await act(async () => records.track(runningTask, helperV113));
+  await flush();
   assert.equal(bridgeCalls.length, 0);
   assert.equal(reportCalls.length, 0);
 
   // 下载到达终态 → 自动调用 /portal/credit-code 并自动上报 1 次，无需登录官网、不弹手填
   await act(async () => changeTasks([task]));
-  assert.equal(bridgeCalls.length, 1);
+  await waitFor(() => {
+    assert.equal(bridgeCalls.length, 1);
+    assert.equal(reportCalls.length, 1);
+    assert.equal(window.sessionStorage.length, 0);
+  });
   assert.deepEqual(bridgeCalls[0], {
     url: 'http://127.0.0.1:58910/portal/credit-code',
     bridge: '1',
@@ -375,7 +417,6 @@ test('v1.1.3 匿名访客下载终态无感自动带出完整信用代码上报 
     credentials: 'omit',
   });
   assert.equal(sessionCalls, 0);
-  assert.equal(reportCalls.length, 1);
   assert.equal(reportCalls[0].key, 'dl-test-001');
   assert.equal(reportCalls[0].body.credit_code, code);
   assert.equal(reportCalls[0].body.enterprise_name, helperV113.enterprise_name);
@@ -384,6 +425,7 @@ test('v1.1.3 匿名访客下载终态无感自动带出完整信用代码上报 
 
   // 后续任务刷新不会重放上报
   await act(async () => changeTasks([{ ...task, message: '轮询刷新' }]));
+  await flush();
   assert.equal(reportCalls.length, 1);
 
   // 严禁写入 localStorage / sessionStorage
@@ -419,8 +461,8 @@ for (const [label, badPayload] of [
     }
     const window = await dom(t, React.createElement(Probe));
     await act(async () => records.track(task, helperV113));
+    await waitFor(() => assert.equal(records.needsCode, true));
     assert.equal(reports.length, 0);
-    assert.equal(records.needsCode, true);
     assert.equal(window.localStorage.length, 0);
     assert.doesNotMatch(JSON.stringify(Object.values(window.sessionStorage)), new RegExp(code));
   });
@@ -452,15 +494,17 @@ test('旧版 v1.1.2 助手优雅降级走原手动补填，不请求信用代码
   }
   const window = await dom(t, React.createElement(Probe));
   await act(async () => records.track(task, helperV112));
+  await waitFor(() => assert.equal(records.needsCode, true));
   assert.ok(!urls.some(u => u.includes('/portal/credit-code')));
   assert.ok(urls.includes('/api/portal/session'));
-  assert.equal(records.needsCode, true);
   assert.equal(reports.length, 0);
 
   await act(async () => records.confirm(code));
-  assert.equal(reports.length, 1);
+  await waitFor(() => {
+    assert.equal(reports.length, 1);
+    assert.equal(records.needsCode, false);
+  });
   assert.equal(reports[0].credit_code, code);
-  assert.equal(records.needsCode, false);
   assert.equal(window.localStorage.length, 0);
   assert.equal(window.sessionStorage.length, 0);
 });
@@ -517,15 +561,196 @@ test('v1.1.3 跨企业切换严格隔离，绝不将 A 企业下载记录误归�
   // 切换至乙企业后任务才完成：严禁借乙企业身份上报甲企业任务
   await act(async () => changeHelper(enterpriseB));
   await act(async () => changeTasks([task]));
+  await flush();
   assert.equal(bridgeHits, 0);
   assert.equal(reports.length, 0);
 
   // 切回甲企业后才自动上报甲企业记录
   await act(async () => changeHelper(enterpriseA));
-  assert.equal(bridgeHits, 1);
-  assert.equal(reports.length, 1);
+  await waitFor(() => {
+    assert.equal(bridgeHits, 1);
+    assert.equal(reports.length, 1);
+    assert.equal(window.sessionStorage.length, 0);
+  });
   assert.equal(reports[0].enterprise_name, '甲企业有限公司');
   assert.equal(reports[0].credit_code, code);
   assert.equal(window.localStorage.length, 0);
   assert.equal(window.sessionStorage.length, 0);
+});
+
+test('v1.1.3 首次拉取信用代码瞬时超时或网络异常后，自动退避重试成功并完成无感上报', async t => {
+  let records, changeTasks;
+  const helperV113 = {
+    ...helper,
+    running: true,
+    version: '1.1.3',
+    credit_code_masked: '913201********T01B',
+    capabilities: { portal_credit_code: true },
+  };
+  let bridgeAttempts = 0;
+  const reports = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (String(url).endsWith('/portal/credit-code')) {
+      bridgeAttempts += 1;
+      if (bridgeAttempts === 1) throw new DOMException('timeout', 'AbortError');
+      if (bridgeAttempts === 2) throw new TypeError('Failed to fetch');
+      return Response.json({
+        ok: true,
+        configured: true,
+        enterprise_name: helperV113.enterprise_name,
+        user_name: helperV113.user_name,
+        credit_code_masked: helperV113.credit_code_masked,
+        credit_code: code,
+      });
+    }
+    if (url === '/api/portal/session') return Response.json({ authenticated: false });
+    if (url === '/api/portal/download-records') {
+      reports.push(JSON.parse(init.body));
+      return Response.json({ ok: true }, { status: 201 });
+    }
+    throw new Error('unexpected fetch: ' + url);
+  });
+  const runningTask = { ...task, status: 'running' };
+  function Probe() {
+    const [tasks, setTasks] = React.useState([runningTask]);
+    changeTasks = setTasks;
+    records = useDownloadRecords(true, helperV113, tasks, { helperRetryDelaysMs: [20, 40] });
+    return null;
+  }
+  const window = await dom(t, React.createElement(Probe));
+  await act(async () => records.track(runningTask, helperV113));
+  await act(async () => changeTasks([task]));
+  await waitFor(() => {
+    assert.equal(bridgeAttempts, 3);
+    assert.equal(reports.length, 1);
+    assert.equal(records.needsCode, false);
+  });
+  assert.equal(reports[0].credit_code, code);
+  assert.equal(window.localStorage.length, 0);
+  assert.equal(window.sessionStorage.length, 0);
+});
+
+test('v1.1.3 助手短暂断开后重连可自动恢复探测并上报，且不永久锁死后续新任务', async t => {
+  let records, changeHelper, changeTasks;
+  const online = {
+    ...helper,
+    running: true,
+    version: '1.1.3',
+    credit_code_masked: '913201********T01B',
+    capabilities: { portal_credit_code: true },
+  };
+  const offline = { ...online, reachable: false, running: false };
+  let helperHealthy = false;
+  let bridgeAttempts = 0;
+  const reports = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (String(url).endsWith('/portal/credit-code')) {
+      bridgeAttempts += 1;
+      if (!helperHealthy) return Response.json({ ok: false }, { status: 503 });
+      return Response.json({
+        ok: true,
+        configured: true,
+        enterprise_name: online.enterprise_name,
+        user_name: online.user_name,
+        credit_code_masked: online.credit_code_masked,
+        credit_code: code,
+      });
+    }
+    if (url === '/api/portal/session') return Response.json({ authenticated: false });
+    if (url === '/api/portal/download-records') {
+      reports.push(JSON.parse(init.body));
+      return Response.json({ ok: true }, { status: 201 });
+    }
+    throw new Error('unexpected fetch: ' + url);
+  });
+  function Probe() {
+    const [current, setCurrent] = React.useState(online);
+    const [tasks, setTasks] = React.useState([task]);
+    changeHelper = setCurrent;
+    changeTasks = setTasks;
+    records = useDownloadRecords(true, current, tasks, { helperRetryDelaysMs: [15, 25] });
+    return null;
+  }
+  const window = await dom(t, React.createElement(Probe));
+  await act(async () => records.track(task, online));
+  // 初始 + 2 次退避重试共 3 次均 503 后停止无限重试，退回手动兜底
+  await waitFor(() => {
+    assert.equal(bridgeAttempts, 3);
+    assert.equal(records.needsCode, true);
+  });
+  await flush(4);
+  assert.equal(bridgeAttempts, 3);
+  assert.equal(reports.length, 0);
+
+  // 助手短暂离线后恢复重连 → 自动重新探测并完成上报
+  await act(async () => changeHelper(offline));
+  await flush();
+  helperHealthy = true;
+  await act(async () => changeHelper({ ...online }));
+  await waitFor(() => {
+    assert.equal(bridgeAttempts, 4);
+    assert.equal(reports.length, 1);
+    assert.equal(records.needsCode, false);
+  });
+  assert.equal(reports[0].event_id, 'dl-test-001');
+
+  // 后续新任务复用已就绪内存信用代码直接上报
+  const nextTask = { ...task, task_id: 'test-002' };
+  await act(async () => records.track(nextTask, online));
+  await act(async () => changeTasks([task, nextTask]));
+  await waitFor(() => assert.equal(reports.length, 2));
+  assert.equal(reports[1].event_id, 'dl-test-002');
+  assert.equal(window.localStorage.length, 0);
+  assert.equal(window.sessionStorage.length, 0);
+});
+
+test('v1.1.3 确定性返回 credit_code: null 时不会在同状态下无限轮询轰炸助手', async t => {
+  let records, changeHelper, changeTasks;
+  const helperV113 = {
+    ...helper,
+    running: true,
+    version: '1.1.3',
+    credit_code_masked: '913201********T01B',
+    capabilities: { portal_credit_code: true },
+  };
+  let bridgeHits = 0;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (String(url).endsWith('/portal/credit-code')) {
+      bridgeHits += 1;
+      return Response.json({
+        ok: true,
+        configured: true,
+        enterprise_name: helperV113.enterprise_name,
+        user_name: helperV113.user_name,
+        credit_code_masked: helperV113.credit_code_masked,
+        credit_code: null,
+      });
+    }
+    if (url === '/api/portal/session') return Response.json({ authenticated: false });
+    throw new Error('unexpected fetch: ' + url);
+  });
+  function Probe() {
+    const [current, setCurrent] = React.useState(helperV113);
+    const [tasks, setTasks] = React.useState([task]);
+    changeHelper = setCurrent;
+    changeTasks = setTasks;
+    records = useDownloadRecords(true, current, tasks, { helperRetryDelaysMs: [15, 25] });
+    return null;
+  }
+  await dom(t, React.createElement(Probe));
+  await act(async () => records.track(task, helperV113));
+  await waitFor(() => {
+    assert.equal(bridgeHits, 1);
+    assert.equal(records.needsCode, true);
+  });
+  // 模拟多次轮询刷新 tasks 与 helper 对象引用：不重复请求助手
+  for (let i = 0; i < 4; i += 1) {
+    await act(async () => {
+      changeTasks([{ ...task, message: '刷新-' + i }]);
+      changeHelper({ ...helperV113 });
+    });
+    await flush(2);
+  }
+  assert.equal(bridgeHits, 1);
+  assert.equal(records.needsCode, true);
 });
