@@ -163,8 +163,14 @@ export const App: React.FC = () => {
       // Storage may be disabled. Keep the selection for this session.
     }
   };
-  const isNoticesModule = route === 'home' || route === 'product' || route === 'notices' || route === 'notice_detail' || route === 'download_extract' || route === 'support' || route === 'workbench';
-  const darkHeader = isNoticesModule && noticesTheme === 'dark';
+  const isThemeSwitchableRoute =
+    route === 'product'
+    || route === 'notices'
+    || route === 'notice_detail'
+    || route === 'download_extract'
+    || route === 'support'
+    || route === 'workbench';
+  const darkHeader = route === 'home' || (isThemeSwitchableRoute && noticesTheme === 'dark');
 
   const [config, setConfig] = useState<PortalConfig | null>(null);
 
@@ -1177,7 +1183,7 @@ export const App: React.FC = () => {
             batch_all_lots: !params.lot_code && !params.lot_name,
           });
         } else {
-          showToast('未找到可发送的原始招标压缩包，请先前往国网标讯大厅重新下载原包', 'info');
+          showToast('未找到可发送的原始招标压缩包，请先前往标讯智能展厅重新下载原包', 'info');
         }
         return;
       }
@@ -1341,13 +1347,13 @@ export const App: React.FC = () => {
       className="copilot-portal-shell"
       data-active-route={route}
       data-dark-header={darkHeader || undefined}
-      data-notices-theme={isNoticesModule ? noticesTheme : undefined}
+      data-notices-theme={route === 'home' ? 'dark' : isThemeSwitchableRoute ? noticesTheme : undefined}
     >
       <LiquidGlassFilterDefs activeRoute={route} />
       <Navbar
         currentRoute={route}
         darkHeader={darkHeader}
-        showThemeSwitch={isNoticesModule}
+        showThemeSwitch={isThemeSwitchableRoute}
         theme={noticesTheme}
         onThemeChange={handleChangeNoticesTheme}
         bidbotStatus={bidbotStatus}
@@ -1365,7 +1371,7 @@ export const App: React.FC = () => {
         <div className="container" id="copilot-main-container" ref={mainContainerRef}>
           {(homeKeepAlive || route === 'home') && (
             <HomePage
-              theme={noticesTheme}
+              theme="dark"
               active={route === 'home'}
               onNavigate={navigate}
               onOpenBuy={handleOpenBuy}

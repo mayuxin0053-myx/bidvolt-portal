@@ -434,7 +434,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     className="bvp-hv2-caption-name"
                     onClick={() => enterZoomRef.current('mini')}
                   >
-                    弈举投标工作站 Mini
+                    投标工作站 Mini
                   </button>
                   <div className="bvp-hv2-spec-tag" tabIndex={0} aria-describedby="bvp-hv2-tip-mini">
                     <span>桌面级边缘算力终端</span>
@@ -455,7 +455,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     className="bvp-hv2-caption-name"
                     onClick={() => enterZoomRef.current('pro')}
                   >
-                    弈举投标工作站 Pro
+                    投标工作站 Pro
                   </button>
                   <div className="bvp-hv2-spec-tag" tabIndex={0} aria-describedby="bvp-hv2-tip-pro">
                     <span>企业级高并发工作站</span>

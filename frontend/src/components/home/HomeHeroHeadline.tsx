@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 
-const MORPH_WORDS = ['智能写标书', '智能审标书', '严核废标项', '秒配企业库'] as const;
+const MORPH_WORDS = ['智能撰写标书', '智能审核标书'] as const;
 
 const INITIAL_DWELL_MS = 1800;
 const CYCLE_INTERVAL_MS = 2300;
@@ -212,10 +212,10 @@ export const HomeHeroHeadline: React.FC<HomeHeroHeadlineProps> = ({ paused = fal
       <div className={`bvp-hv2-line-mask is-main-mask${entered ? ' is-entered' : ''}`}>
         <h1
           className="bvp-hv2-aurora-title bvp-hv2-rise-line is-line-1"
-          aria-label={`标书不出内网，${currentWord}`}
+          aria-label={`智能投标一体机，${currentWord}`}
         >
           <span className="bvp-hv2-main-ink" aria-hidden="true">
-            标书不出内网，
+            智能投标一体机，
           </span>
           <span className="bvp-hv2-morph-slot" ref={slotRef} aria-hidden="true">
             <span className="bvp-hv2-morph-word is-out" ref={outSpanRef}>
@@ -232,7 +232,7 @@ export const HomeHeroHeadline: React.FC<HomeHeroHeadlineProps> = ({ paused = fal
 
       <div className="bvp-hv2-line-mask is-sub-mask">
         <p className="bvp-hv2-subtitle bvp-hv2-rise-line is-line-2">
-          公网标讯自动拆包<span className="bvp-hv2-dot" aria-hidden="true">·</span>企业内网软硬一体投标工作站
+          国产信创，安全智能，提升标书撰写效率，提高投标中标概率
         </p>
       </div>
     </div>

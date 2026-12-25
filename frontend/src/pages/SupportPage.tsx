@@ -14,7 +14,7 @@ interface SupportPageProps extends NoticeThemeProps {
 
 const STEPS = [
   ['安装弈举投标助手', 'Win 桌面端'],
-  ['标讯大厅下载解压', '自动多层拆包'],
+  ['标讯智能展厅下载解压', '自动多层拆包'],
   ['登录内网工作台', '局域网安全编标'],
 ];
 
@@ -78,7 +78,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({
 
         <div className="bvp-sp-grid">
           <article>{renderCardTitle(0, '安装弈举投标助手', '桌面端')}<ul><li>支持 Win10 / 11（64 位）一键安装</li><li>常驻系统托盘，自动响应网页下载</li><li>升级自动保留本地配置与下载记录</li></ul><div className="bvp-sp-actions"><button type="button" className="bvp-sp-primary" data-action="install" onClick={onInstallOrConfigureBidbot}>{hasUpgrade ? '下载新版弈举投标助手' : '下载弈举投标助手'}</button><small>{latestPublishedVersion ? `当前推荐 v${latestPublishedVersion} · Windows` : 'Windows 64 位客户端'}</small></div></article>
-          <article>{renderCardTitle(1, '下载与查找招标文件', '自动解压')}<ul><li>标讯大厅免费检索公告与标包门槛</li><li>嵌套压缩包与附件自动逐层解压</li><li>支持打开目录、改路径与断网重试</li></ul><div className="bvp-sp-actions"><button type="button" className="bvp-sp-primary" data-action="downloads" onClick={() => onNavigate('download_extract')}>查看已下载招标文件</button><button type="button" className="bvp-sp-link" onClick={() => onNavigate('notices')}>前往标讯大厅 →</button></div></article>
+          <article>{renderCardTitle(1, '下载与查找招标文件', '自动解压')}<ul><li>标讯智能展厅免费检索公告与标包门槛</li><li>嵌套压缩包与附件自动逐层解压</li><li>支持打开目录、改路径与断网重试</li></ul><div className="bvp-sp-actions"><button type="button" className="bvp-sp-primary" data-action="downloads" onClick={() => onNavigate('download_extract')}>查看已下载招标文件</button><button type="button" className="bvp-sp-link" onClick={() => onNavigate('notices')}>前往标讯智能展厅 →</button></div></article>
           <article>{renderCardTitle(2, '登录弈举投标工作台', '企业内网')}<ul><li>企业资料私有存储在内网工作站</li><li>输入账号密码自动匹配工作站地址</li><li>点「去投标」自动将项目带入工作台</li></ul><div className="bvp-sp-actions"><button type="button" className="bvp-sp-primary" data-action="work" onClick={() => onNavigate('workbench')}>登录弈举投标工作台</button><small>企业局域网安全直连</small></div></article>
         </div>
 

@@ -10,9 +10,10 @@ interface Props {
 }
 
 const SHOWCASE_NOTICES = [
-  '电力变电站继电保护项目',
-  '通信数据中心建设项目',
-  '能源行业框架采购项目',
+  '电力行业批次招标采购项目',
+  '通信行业算力中心建设项目',
+  '新能源行业风光EPC服务项目',
+  '离散制造行业框架采购项目',
 ];
 
 // Stable points on the visible hemisphere, generated just once, even while typing.

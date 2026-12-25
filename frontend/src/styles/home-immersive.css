@@ -627,7 +627,7 @@
 }
 .bvp-hv2-headline h1.bvp-hv2-aurora-title {
   margin: 0;
-  font-size: clamp(36px, min(4.45vw, 7.3svh), 68px);
+  font-size: clamp(32px, min(4.08vw, 6.95svh), 62px);
   font-weight: 800;
   line-height: 1.2;
   letter-spacing: -0.015em;
@@ -649,7 +649,7 @@
   display: inline-grid;
   place-items: center;
   vertical-align: baseline;
-  min-width: 4.94em;
+  min-width: 5.95em;
   text-shadow: none;
 }
 .bvp-hv2-morph-word {
@@ -678,10 +678,10 @@
 }
 .bvp-hv2-headline p.bvp-hv2-subtitle {
   margin: 0;
-  font-size: clamp(15.5px, min(1.38vw, 2.45svh), 21.5px);
+  font-size: clamp(15px, min(1.34vw, 2.38svh), 21px);
   font-weight: 450;
   line-height: 1.5;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.065em;
   color: rgba(226, 235, 245, 0.84);
 }
 .bvp-hv2-headline .bvp-hv2-dot {
@@ -1161,26 +1161,26 @@
 @keyframes hv2Signal { to { stroke-dashoffset: -286 } }
 .bvp-hv2-notices {
   position: absolute;
-  inset: 17% 4% 4% 0;
+  inset: 10% 4% 2% 0;
   display: grid;
   justify-items: end;
   align-items: center;
-  grid-template-rows: repeat(3, 1fr) .8fr;
+  grid-template-rows: repeat(4, 1fr) .72fr;
 }
 .bvp-hv2-pill {
   display: inline-flex;
   align-items: center;
-  max-width: min(268px, 94%);
-  height: 38px;
+  max-width: min(286px, 95%);
+  height: 36px;
   gap: 8px;
-  padding: 0 16px;
+  padding: 0 15px;
   border-radius: 999px;
   border: 1px solid #67e8d147;
   background: #112826b8;
   backdrop-filter: blur(12px);
   box-shadow: 0 8px 24px #0004;
   color: #e7f7f4;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 500;
   transition: border-color .2s, background .2s;
 }
@@ -1199,14 +1199,15 @@
 }
 .bvp-hv2-pill span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .bvp-hv2-pill:hover { background: #163c37; border-color: var(--mint); }
-.bvp-hv2-pill:nth-child(1) { margin-right: 4%; }
-.bvp-hv2-pill:nth-child(2) { margin-right: clamp(6%, 2.2vw, 23%); }
-.bvp-hv2-pill:nth-child(3) { margin-right: 8%; }
+.bvp-hv2-pill:nth-child(1) { margin-right: 6%; }
+.bvp-hv2-pill:nth-child(2) { margin-right: clamp(6%, 2.1vw, 18%); }
+.bvp-hv2-pill:nth-child(3) { margin-right: 4%; }
+.bvp-hv2-pill:nth-child(4) { margin-right: clamp(7%, 2.2vw, 19%); }
 .bvp-hv2-all {
   color: #b0d8d0;
   font-size: 14px;
   padding: 6px;
-  margin-right: 9%;
+  margin-right: 10%;
 }
 .bvp-hv2-all:hover { color: var(--mint); }
 
@@ -1399,7 +1400,7 @@
   }
 }
 @media (max-width: 1150px) {
-  .bvp-hv2-pill:nth-child(2) { margin-right: 14%; }
+  .bvp-hv2-pill:is(:nth-child(2), :nth-child(4)) { margin-right: 11%; }
   .bvp-hv2-pill { padding: 0 11px; }
 }
 @media (max-width: 1023px) {

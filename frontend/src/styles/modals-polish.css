@@ -667,6 +667,14 @@ body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-video :is(.b
   background: rgba(6, 18, 16, .68);
 }
 
+dialog.bvx-video .bvx-market > strong:first-child {
+  font-size: 0 !important;
+}
+dialog.bvx-video .bvx-market > strong:first-child::after {
+  content: '标讯智能展厅';
+  font-size: 2.08cqw;
+}
+
 body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-video .bvx-market [data-at],
 body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-video .bvx-library .bvx-row {
   border-color: rgba(103, 232, 209, .13);
