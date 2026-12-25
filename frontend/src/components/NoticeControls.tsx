@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import lockup from '../assets/yiju-lockup.svg';
 import lightLockup from '../assets/yiju-lockup-light.svg';
+import { useFluidSlidingPill } from '../lib/fluidPhysics';
 import type { PortalRoute } from '../types/api';
 
 type Theme = 'light' | 'dark';
@@ -25,9 +26,14 @@ export function ThemeSwitch({
   variant = 'default',
 }: NoticeThemeProps & { variant?: 'default' | 'navbar' }) {
   const isNav = variant === 'navbar';
+  const { containerRef, thumbRef } = useFluidSlidingPill<HTMLDivElement>(
+    'button[aria-pressed="true"]',
+    theme,
+  );
   return (
     <div
-      className={`bvp-nh-theme-switch${isNav ? ' bvp-nh-theme-switch--nav' : ''}`}
+      ref={containerRef}
+      className={`bvp-nh-theme-switch bvp-lg-pill-track${isNav ? ' bvp-nh-theme-switch--nav' : ''}`}
       role="group"
       aria-label="页面主题切换"
     >
@@ -56,6 +62,7 @@ export function ThemeSwitch({
         </svg>
         <span>深色</span>
       </button>
+      <span className="bvp-lg-pill-thumb" ref={thumbRef} aria-hidden="true" />
     </div>
   );
 }

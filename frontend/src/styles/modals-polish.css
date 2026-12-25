@@ -123,9 +123,10 @@ dialog.bvx-buy .bvx-help {
 }
 dialog.bvx-buy .bvx-choices img {
   padding: 10px 10px 6px;
+  border: 1px solid #cde5df;
   background:
-    radial-gradient(ellipse 68% 28% at 50% 76%, rgba(103, 232, 209, .34), transparent 72%),
-    linear-gradient(180deg, #081e1c 0%, #04100f 100%);
+    radial-gradient(ellipse 76% 64% at 50% 50%, #ffffff 0%, #e1f5ef 56%, #c8e8df 100%);
+  filter: brightness(1.12) contrast(1.04) drop-shadow(0 8px 14px rgba(10, 46, 40, .18));
 }
 dialog.bvx-buy .bvx-help {
   display: grid;
@@ -317,6 +318,13 @@ body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-cho
   border-color: #67e8d1;
   background: rgba(18, 58, 52, .55);
   box-shadow: 0 0 22px rgba(103, 232, 209, .14);
+}
+body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-choices img {
+  border-color: rgba(132, 246, 225, .28);
+  background:
+    radial-gradient(ellipse 78% 64% at 50% 48%, rgba(162, 255, 237, .44) 0%, rgba(52, 172, 152, .32) 56%, rgba(20, 74, 66, .58) 100%),
+    linear-gradient(180deg, #1b5249 0%, #113933 100%);
+  filter: brightness(1.15) contrast(1.05) drop-shadow(0 8px 16px rgba(0, 0, 0, .42));
 }
 body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-choices input[type='radio'] { border-color: rgba(154, 184, 179, .55); }
 body:has(.copilot-portal-shell[data-dark-header='true']) dialog.bvx-buy .bvx-choices input[type='radio']:checked {

@@ -218,17 +218,20 @@
 }
 
 .bvp-nd-rail, .bvp-nd-promo-card {
-  --station-accent: #67e8d1;
-  --station-text: #f4fffd;
-  --station-muted: #a0c3be;
+  --station-accent: #74f2dc;
+  --station-text: #f7fffe;
+  --station-muted: #c2e5df;
   overflow: hidden;
   border-radius: 18px;
   background:
-    radial-gradient(ellipse 86% 42% at 50% 38%, #2480705c, transparent 74%),
-    linear-gradient(180deg, #081c1a, #040f0e);
-  border: 1px solid #67e8d133;
+    radial-gradient(ellipse 86% 44% at 50% 36%, rgba(154, 252, 234, 0.38) 0%, rgba(52, 184, 160, 0.22) 52%, transparent 80%),
+    radial-gradient(circle 200px at 86% 8%, rgba(132, 246, 225, 0.22), transparent 72%),
+    linear-gradient(168deg, #164b43 0%, #1a584f 38%, #113e38 75%, #0c2e2a 100%);
+  border: 1px solid rgba(136, 245, 226, 0.36);
   color: var(--station-text);
-  box-shadow: 0 16px 36px #0414122b;
+  box-shadow:
+    inset 0 1px 0 rgba(235, 255, 250, 0.24),
+    0 16px 36px rgba(6, 34, 30, 0.18);
 }
 .bvp-nd-rail { border-radius: 14px; }
 .bvp-nd-rail .bvp-nd-toggle { width: 100%; flex-direction: column; gap: 10px; padding: 16px 0; font-size: 13.5px; font-weight: 600; }
@@ -277,8 +280,13 @@
   position: relative;
   margin: 2px -12px 0;
   height: 156px;
-  background: radial-gradient(ellipse 50% 13% at 50% 66%, #73ffdf42, transparent);
+  background:
+    radial-gradient(ellipse 68% 50% at 50% 50%, rgba(196, 255, 244, 0.28) 0%, rgba(86, 224, 198, 0.12) 56%, transparent 82%),
+    radial-gradient(ellipse 56% 15% at 50% 66%, rgba(178, 255, 240, 0.54), rgba(74, 226, 198, 0.18) 64%, transparent 88%);
   overflow: hidden;
+}
+.bvp-nd-promo-stage canvas {
+  filter: brightness(1.13) contrast(1.04) drop-shadow(0 10px 22px rgba(4, 22, 19, 0.38));
 }
 .bvp-nd-promo-stage .bvx-viewer { position: absolute; height: 204px; top: calc(50% - 92px); }
 .bvp-nd-promo-stage :is(.bvx-captions, .bvx-guide, .bvx-lens, .bvx-tools) { display: none !important; }
@@ -289,13 +297,13 @@
   margin: 12px 0 0;
   padding: 10px 12px;
   border-radius: 11px;
-  background: rgba(255, 255, 255, .04);
-  border: 1px solid rgba(103, 232, 209, .14);
+  background: rgba(6, 28, 25, .28);
+  border: 1px solid rgba(167, 252, 236, .22);
   display: grid;
   gap: 5.5px;
   text-align: left;
   font-size: 12.5px;
-  color: #c8e6e1;
+  color: #e4f9f5;
 }
 .bvp-nd-promo-perks li {
   display: flex;

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { PortalDarkFooter, StationStage } from '../components/NoticeControls';
+import { useFluidSlidingPill } from '../lib/fluidPhysics';
 import { smoothScrollToElement } from '../lib/smoothScroll';
 import type { PortalRoute } from '../types/api';
 import type { BVBox3DHandle } from '../types/prototypeGlobals';
@@ -87,6 +88,10 @@ function DevicePreview({ id, flagshipBadge }: { id: keyof typeof DEVICE_SPECS; f
   const stage = useRef<HTMLDivElement>(null);
   const viewer = useRef<BVBox3DHandle | null>(null);
   const [face, setFace] = useState<'front' | 'back' | '3d'>('front');
+  const { containerRef: faceSwitchRef, thumbRef: faceThumbRef } = useFluidSlidingPill<HTMLDivElement>(
+    'button[aria-pressed="true"]',
+    face,
+  );
   const spec = DEVICE_SPECS[id];
 
   useEffect(() => {
@@ -115,7 +120,7 @@ function DevicePreview({ id, flagshipBadge }: { id: keyof typeof DEVICE_SPECS; f
           </div>
           {!flagshipBadge && <span>{spec.team}</span>}
         </div>
-        <div className="bvp-pv2-face-switch" role="group" aria-label={spec.name + ' 视角'}>
+        <div ref={faceSwitchRef} className="bvp-pv2-face-switch bvp-lg-pill-track" role="group" aria-label={spec.name + ' 视角'}>
           {(['front', 'back'] as const).map((view) => (
             <button
               key={view}
@@ -127,6 +132,7 @@ function DevicePreview({ id, flagshipBadge }: { id: keyof typeof DEVICE_SPECS; f
               {view === 'front' ? '正面' : '插口面'}
             </button>
           ))}
+          <span className="bvp-lg-pill-thumb" ref={faceThumbRef} aria-hidden="true" />
         </div>
       </div>
       <div className="bvp-pv2-stage" ref={stage} aria-label={spec.name + ' 3D 模型'} />
@@ -440,11 +446,46 @@ function ChapterBar({ number, name, children }: { number: string; name: string; 
   );
 }
 
+function PlanSegmentedSwitch({
+  plan,
+  onChange,
+  architecture = false,
+}: {
+  plan: Plan;
+  onChange: (next: Plan) => void;
+  architecture?: boolean;
+}) {
+  const { containerRef, thumbRef } = useFluidSlidingPill<HTMLDivElement>(
+    'button[aria-pressed="true"]',
+    plan,
+  );
+  return (
+    <div
+      ref={containerRef}
+      className="bvp-pv2-switch bvp-lg-pill-track bvp-lg-surface"
+      role="group"
+      aria-label={architecture ? '部署方案' : 'Pro 模型方案'}
+    >
+      <button type="button" aria-pressed={plan === 'api'} onClick={() => onChange('api')}>
+        {architecture ? '官方 API 方案' : '官方 API 版'}
+      </button>
+      <button type="button" aria-pressed={plan === 'local'} onClick={() => onChange('local')}>
+        {architecture ? '本地模型方案 · 纯内网' : '本地模型版·纯内网'}
+      </button>
+      <span className="bvp-lg-pill-thumb" ref={thumbRef} aria-hidden="true" />
+    </div>
+  );
+}
+
 export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onOpenBuy, onOpenVideo }) => {
   const [activeStage, setActiveStage] = useState<StageKey>('step1');
   const [plan, setPlan] = useState<Plan>('api');
   const [lightbox, setLightbox] = useState<{ src: string; alt: string; actualSize: boolean } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const { containerRef: stageTabsRef, thumbRef: stageThumbRef } = useFluidSlidingPill<HTMLDivElement>(
+    'button[aria-selected="true"]',
+    activeStage,
+  );
   const currentStage = STAGES.find((stage) => stage.key === activeStage) ?? STAGES[0];
   const local = plan === 'local';
 
@@ -490,14 +531,7 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
   }, [lightbox]);
 
   const renderPlanSwitch = (architecture = false) => (
-    <div className="bvp-pv2-switch" role="group" aria-label={architecture ? '部署方案' : 'Pro 模型方案'}>
-      <button type="button" aria-pressed={plan === 'api'} onClick={() => setPlan('api')}>
-        {architecture ? '官方 API 方案' : '官方 API 版'}
-      </button>
-      <button type="button" aria-pressed={plan === 'local'} onClick={() => setPlan('local')}>
-        {architecture ? '本地模型方案 · 纯内网' : '本地模型版·纯内网'}
-      </button>
-    </div>
+    <PlanSegmentedSwitch plan={plan} onChange={setPlan} architecture={architecture} />
   );
 
   const miniStationSpec = window.BVStationSpecs?.mini;
@@ -548,7 +582,7 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
             </div>
           </header>
 
-          <div className="bvp-pv2-tabs" role="tablist" aria-label="产品功能实景">
+          <div ref={stageTabsRef} className="bvp-pv2-tabs bvp-lg-pill-track bvp-lg-surface" role="tablist" aria-label="产品功能实景">
             {STAGES.map((stage) => (
               <button
                 key={stage.key}
@@ -561,6 +595,7 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
                 {stage.tab}
               </button>
             ))}
+            <span className="bvp-lg-pill-thumb" ref={stageThumbRef} aria-hidden="true" />
           </div>
           <p key={activeStage} className="bvp-pv2-step-desc" role="status">{currentStage.detail}</p>
 

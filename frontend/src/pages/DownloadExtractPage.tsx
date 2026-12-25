@@ -3,6 +3,7 @@ import { createLocalDownloadTask, isNewerVersion, localFailure, openLocalFolder 
 import { syncDownloadRecordsToStorage } from '../api/storage';
 import { ProtoIcon } from '../components/ProtoIcons';
 import { StationStage, useNoticeRail, type NoticeThemeProps } from '../components/NoticeControls';
+import { useFluidSlidingPill } from '../lib/fluidPhysics';
 import type { BidbotBridgeStatus, LocalDownloadTask, PortalConfig, PortalRoute } from '../types/api';
 
 interface DownloadExtractPageProps extends NoticeThemeProps {
@@ -145,6 +146,10 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
     ['active', '进行中'],
     ...(counts.error > 0 || statusFilter === 'error' ? ([['error', '异常']] as Array<[StatusFilter, string]>) : []),
   ];
+  const { containerRef: filterRowRef, thumbRef: filterThumbRef } = useFluidSlidingPill<HTMLDivElement>(
+    'button.is-active',
+    `${statusFilter}-${filterTabs.length}`,
+  );
 
   return (
     <div className="bvp-de-page" id="bv260-dl-extract-page" data-theme={theme} aria-label="下载招标文件并解压">
@@ -164,7 +169,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
               <span>弈举工作站</span>
             </button>
           ) : (
-            <>
+            <div className="bvp-de-promo-inner">
               <div className="bvp-de-promo-head">
                 <span className="bvp-de-promo-kicker"><i aria-hidden="true" />企业内网编标中枢</span>
                 <button
@@ -204,7 +209,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
                   观看演示
                 </button>
               </div>
-            </>
+            </div>
           )}
         </aside>
 
@@ -300,12 +305,13 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
                 </button>
               </div>
             </div>
-            <div className="bvp-de-filter-row" role="tablist" aria-label="任务状态筛选">
+            <div ref={filterRowRef} className="bvp-de-filter-row bvp-lg-pill-track" role="tablist" aria-label="任务状态筛选">
               {filterTabs.map(([key, label]) => (
                 <button type="button" key={key} role="tab" aria-selected={statusFilter === key} className={statusFilter === key ? 'is-active' : undefined} onClick={() => setStatusFilter(key)}>
                   {label}<span>{counts[key]}</span>
                 </button>
               ))}
+              <span className="bvp-lg-pill-thumb" ref={filterThumbRef} aria-hidden="true" />
             </div>
 
             <div className="bvp-de-grid" id="bv260-dl-grid">

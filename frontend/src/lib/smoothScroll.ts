@@ -1,12 +1,20 @@
-// Apple-style quintic spring scroll utility with immediate user-gesture interruption.
+// Velocity-preserving second-order spring scroll engine with instant user-gesture interruption.
 
 let activeScrollRaf = 0;
+let currentVelocity = 0; // px/s preserved across mid-flight retargets!
+let lastFrameTime = 0;
+let targetScrollY = 0;
+let virtualY = 0;
 let removeInterruptListeners: (() => void) | null = null;
 
-function cancelActiveSmoothScroll() {
+function stopScrollLoop(resetVelocity = true) {
   if (activeScrollRaf) {
     window.cancelAnimationFrame(activeScrollRaf);
     activeScrollRaf = 0;
+  }
+  lastFrameTime = 0;
+  if (resetVelocity) {
+    currentVelocity = 0;
   }
   if (removeInterruptListeners) {
     removeInterruptListeners();
@@ -14,28 +22,8 @@ function cancelActiveSmoothScroll() {
   }
 }
 
-function appleQuintOut(t: number): number {
-  return 1 - Math.pow(1 - t, 4.4);
-}
-
-export function smoothScrollToY(targetY: number, durationMs?: number): void {
-  cancelActiveSmoothScroll();
-  const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-  const clampedTarget = Math.max(0, Math.min(maxScroll, targetY));
-  const startY = window.scrollY;
-  const distance = clampedTarget - startY;
-
-  if (
-    Math.abs(distance) < 2
-    || window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  ) {
-    window.scrollTo({ top: clampedTarget, behavior: 'instant' as ScrollBehavior });
-    return;
-  }
-
-  const duration = durationMs ?? Math.min(680, Math.max(380, 320 + Math.abs(distance) * 0.22));
-  const startTime = performance.now();
-
+function bindUserInterrupt() {
+  if (removeInterruptListeners) return;
   const onUserInterrupt = (e: Event) => {
     if (
       e.type === 'keydown'
@@ -43,9 +31,8 @@ export function smoothScrollToY(targetY: number, durationMs?: number): void {
     ) {
       return;
     }
-    cancelActiveSmoothScroll();
+    stopScrollLoop(true);
   };
-
   window.addEventListener('wheel', onUserInterrupt, { passive: true });
   window.addEventListener('touchstart', onUserInterrupt, { passive: true });
   window.addEventListener('keydown', onUserInterrupt, { passive: true });
@@ -54,21 +41,67 @@ export function smoothScrollToY(targetY: number, durationMs?: number): void {
     window.removeEventListener('touchstart', onUserInterrupt);
     window.removeEventListener('keydown', onUserInterrupt);
   };
+}
+
+export function smoothScrollToY(nextTargetY: number): void {
+  const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+  const clampedTarget = Math.max(0, Math.min(maxScroll, nextTargetY));
+
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    stopScrollLoop(true);
+    window.scrollTo({ top: clampedTarget, behavior: 'instant' as ScrollBehavior });
+    return;
+  }
+
+  // If not currently animating, sync virtualY to live window.scrollY; otherwise preserve virtualY & currentVelocity!
+  if (!activeScrollRaf) {
+    virtualY = window.scrollY;
+  }
+  targetScrollY = clampedTarget;
+
+  if (Math.abs(targetScrollY - virtualY) < 1.5 && Math.abs(currentVelocity) < 8) {
+    stopScrollLoop(true);
+    window.scrollTo({ top: clampedTarget, behavior: 'instant' as ScrollBehavior });
+    return;
+  }
+
+  bindUserInterrupt();
+
+  // Critically-damped / slightly plush Apple scroll spring (omega ≈ 14.5 rad/s -> k = 210, c = 28.5)
+  const stiffness = 210;
+  const damping = 28.5;
 
   const step = (now: number) => {
-    const elapsed = now - startTime;
-    const progress = Math.min(1, Math.max(0, elapsed / duration));
-    const eased = appleQuintOut(progress);
-    window.scrollTo(0, Math.round(startY + distance * eased));
-    if (progress < 1) {
-      activeScrollRaf = window.requestAnimationFrame(step);
-    } else {
-      window.scrollTo(0, clampedTarget);
-      cancelActiveSmoothScroll();
+    activeScrollRaf = 0;
+    const dt = lastFrameTime ? Math.min(0.032, Math.max(0.001, (now - lastFrameTime) / 1000)) : 1 / 60;
+    lastFrameTime = now;
+
+    const subSteps = Math.max(1, Math.ceil(dt / 0.004));
+    const h = dt / subSteps;
+    for (let i = 0; i < subSteps; i++) {
+      const disp = virtualY - targetScrollY;
+      const accel = -stiffness * disp - damping * currentVelocity;
+      currentVelocity += accel * h;
+      virtualY += currentVelocity * h;
     }
+
+    const maxNow = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    targetScrollY = Math.max(0, Math.min(maxNow, targetScrollY));
+
+    if (Math.abs(virtualY - targetScrollY) <= 0.6 && Math.abs(currentVelocity) <= 8) {
+      window.scrollTo(0, Math.round(targetScrollY));
+      stopScrollLoop(true);
+      return;
+    }
+
+    window.scrollTo(0, Math.round(virtualY));
+    activeScrollRaf = window.requestAnimationFrame(step);
   };
 
-  activeScrollRaf = window.requestAnimationFrame(step);
+  if (!activeScrollRaf) {
+    lastFrameTime = 0;
+    activeScrollRaf = window.requestAnimationFrame(step);
+  }
 }
 
 export function smoothScrollToTop(): void {
