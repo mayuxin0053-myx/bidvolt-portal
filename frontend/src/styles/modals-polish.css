@@ -279,9 +279,13 @@ dialog.bvx-buy .bvx-fields :is(input, textarea):focus {
   outline: 3px solid rgba(15, 118, 110, .12);
 }
 dialog.bvx-buy .bvx-note { color: #607772; font-size: 13px; }
-dialog.bvx-buy .bvx-actions { margin-top: 16px; }
-dialog.bvx-buy .bvx-actions a { color: #0f766e; font-size: 13px; }
-dialog.bvx-buy .bvx-actions b { font-size: 16px; }
+dialog.bvx-buy .bvx-actions { margin-top: 16px; justify-content: flex-end; }
+dialog.bvx-buy .bvx-actions > a[href^="tel:"],
+dialog.bvx-buy .bvx-result > a[href^="tel:"],
+dialog.bvx-buy .bvx-result > button.bvx-primary,
+dialog.bvx-buy .bvx-result > span[aria-live] {
+  display: none !important;
+}
 dialog.bvx-buy button.bvx-primary {
   min-height: 42px;
   padding: 0 22px;

@@ -547,3 +547,387 @@ export function initLiquidGlassScrollEdge(): () => void {
 export function initFluidRubberBand(): () => void {
   return () => {};
 }
+
+/**
+ * Apple TV / macOS-grade 3D spring-damped mouse-tracking card tilt + dynamic specular sheen.
+ * Uses the exact analytical damped harmonic oscillator for velocity-continuous 60/120Hz follow,
+ * automatically relaxing while dragging the embedded 3D WebGL stage and cleanly clearing GPU layers at rest.
+ */
+export function useFluidCardTilt<T extends HTMLElement = HTMLElement>(maxTiltDeg = 6.5) {
+  const cardRef = useRef<T | null>(null);
+
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el) return undefined;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+
+    const { omega, zeta } = toOmegaZeta({ stiffness: 215, damping: 24.5, mass: 1, precision: 0.02 });
+    const rx: AnalyticalSpring = { x: 0, v: 0 };
+    const ry: AnalyticalSpring = { x: 0, v: 0 };
+    const gx: AnalyticalSpring = { x: 50, v: 0 };
+    const gy: AnalyticalSpring = { x: 25, v: 0 };
+    const gop: AnalyticalSpring = { x: 0, v: 0 };
+
+    let targetRx = 0;
+    let targetRy = 0;
+    let targetGx = 50;
+    let targetGy = 25;
+    let targetGop = 0;
+    let hovered = false;
+    let raf = 0;
+    let lastTs = 0;
+
+    const tick = (now: number) => {
+      const dt = lastTs ? Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000)) : 1 / 60;
+      lastTs = now;
+
+      const m1 = stepAnalyticalSpring(rx, targetRx, omega, zeta, dt, 0.018);
+      const m2 = stepAnalyticalSpring(ry, targetRy, omega, zeta, dt, 0.018);
+      const m3 = stepAnalyticalSpring(gx, targetGx, omega, zeta, dt, 0.12);
+      const m4 = stepAnalyticalSpring(gy, targetGy, omega, zeta, dt, 0.12);
+      const m5 = stepAnalyticalSpring(gop, targetGop, omega, zeta, dt, 0.008);
+
+      const active = m1 || m2 || m3 || m4 || m5 || hovered;
+      if (!active && Math.abs(rx.x) < 0.02 && Math.abs(ry.x) < 0.02 && gop.x < 0.01) {
+        el.style.transform = '';
+        el.style.willChange = '';
+        el.style.setProperty('--tilt-glare-op', '0');
+        delete el.dataset.tilting;
+        raf = 0;
+        lastTs = 0;
+        return;
+      }
+
+      el.dataset.tilting = 'true';
+      el.style.transform = `perspective(1120px) rotateX(${rx.x.toFixed(3)}deg) rotateY(${ry.x.toFixed(3)}deg)`;
+      el.style.setProperty('--tilt-glare-x', `${gx.x.toFixed(1)}%`);
+      el.style.setProperty('--tilt-glare-y', `${gy.x.toFixed(1)}%`);
+      el.style.setProperty('--tilt-glare-op', gop.x.toFixed(3));
+
+      if (m1 || m2 || m3 || m4 || m5) {
+        raf = window.requestAnimationFrame(tick);
+      } else {
+        raf = 0;
+        lastTs = 0;
+      }
+    };
+
+    const schedule = () => {
+      if (!raf) {
+        lastTs = 0;
+        raf = window.requestAnimationFrame(tick);
+      }
+    };
+
+    const onPointerEnter = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      hovered = true;
+      el.style.willChange = 'transform';
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      // Relax card tilt while user holds mouse button down to rotate the embedded 3D hardware model
+      if (e.buttons !== 0 && (e.target as Element | null)?.closest?.('.bvp-pv2-stage')) {
+        targetRx = 0;
+        targetRy = 0;
+        targetGop = 0.25;
+        schedule();
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      hovered = true;
+      const nx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width - 0.5) * 2));
+      const ny = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height - 0.5) * 2));
+      targetRx = -ny * maxTiltDeg;
+      targetRy = nx * maxTiltDeg;
+      targetGx = 50 + nx * 42;
+      targetGy = 50 + ny * 42;
+      targetGop = 1;
+      schedule();
+    };
+
+    const onPointerLeave = () => {
+      hovered = false;
+      targetRx = 0;
+      targetRy = 0;
+      targetGop = 0;
+      schedule();
+    };
+
+    el.addEventListener('pointerenter', onPointerEnter, { passive: true });
+    el.addEventListener('pointermove', onPointerMove, { passive: true });
+    el.addEventListener('pointerleave', onPointerLeave, { passive: true });
+
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      el.removeEventListener('pointerenter', onPointerEnter);
+      el.removeEventListener('pointermove', onPointerMove);
+      el.removeEventListener('pointerleave', onPointerLeave);
+      el.style.transform = '';
+      el.style.willChange = '';
+      delete el.dataset.tilting;
+    };
+  }, [maxTiltDeg]);
+
+  return cardRef;
+}
+
+/**
+ * Apple / iPadOS-style tactile magnetic button attraction with 2-layer inner label parallax
+ * and underdamped elastic release snap-back.
+ */
+export function useFluidMagneticButton<T extends HTMLElement = HTMLButtonElement>(
+  maxX = 8.5,
+  maxY = 5.5,
+) {
+  const btnRef = useRef<T | null>(null);
+
+  useEffect(() => {
+    const el = btnRef.current;
+    if (!el) return undefined;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+
+    const followParams = toOmegaZeta({ stiffness: 310, damping: 23, mass: 1, precision: 0.02 });
+    const releaseParams = toOmegaZeta({ stiffness: 360, damping: 18.5, mass: 1, precision: 0.02 });
+
+    const sx: AnalyticalSpring = { x: 0, v: 0 };
+    const sy: AnalyticalSpring = { x: 0, v: 0 };
+    let targetX = 0;
+    let targetY = 0;
+    let hovered = false;
+    let raf = 0;
+    let lastTs = 0;
+
+    const tick = (now: number) => {
+      const dt = lastTs ? Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000)) : 1 / 60;
+      lastTs = now;
+
+      const { omega, zeta } = hovered ? followParams : releaseParams;
+      const m1 = stepAnalyticalSpring(sx, targetX, omega, zeta, dt, 0.02);
+      const m2 = stepAnalyticalSpring(sy, targetY, omega, zeta, dt, 0.02);
+
+      const inner = el.querySelector<HTMLElement>('.bvp-mag-inner');
+
+      if (!m1 && !m2 && !hovered && Math.abs(sx.x) < 0.03 && Math.abs(sy.x) < 0.03) {
+        el.style.transform = '';
+        el.style.willChange = '';
+        if (inner) inner.style.transform = '';
+        delete el.dataset.magneticActive;
+        raf = 0;
+        lastTs = 0;
+        return;
+      }
+
+      el.dataset.magneticActive = 'true';
+      el.style.transform = `translate3d(${sx.x.toFixed(2)}px, ${sy.x.toFixed(2)}px, 0)`;
+      if (inner) {
+        inner.style.transform = `translate3d(${(sx.x * 0.34).toFixed(2)}px, ${(sy.x * 0.34).toFixed(2)}px, 0)`;
+      }
+
+      if (m1 || m2) {
+        raf = window.requestAnimationFrame(tick);
+      } else {
+        raf = 0;
+        lastTs = 0;
+      }
+    };
+
+    const schedule = () => {
+      if (!raf) {
+        lastTs = 0;
+        raf = window.requestAnimationFrame(tick);
+      }
+    };
+
+    const onPointerEnter = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      hovered = true;
+      el.style.willChange = 'transform';
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      hovered = true;
+      // Subtract current spring displacement so magnetic center stays anchored to layout box
+      const baseCenterX = rect.left + rect.width * 0.5 - sx.x;
+      const baseCenterY = rect.top + rect.height * 0.5 - sy.x;
+      const nx = Math.max(-1.15, Math.min(1.15, (e.clientX - baseCenterX) / (rect.width * 0.5)));
+      const ny = Math.max(-1.15, Math.min(1.15, (e.clientY - baseCenterY) / (rect.height * 0.5)));
+      targetX = nx * maxX;
+      targetY = ny * maxY;
+      schedule();
+    };
+
+    const onPointerLeave = () => {
+      hovered = false;
+      targetX = 0;
+      targetY = 0;
+      schedule();
+    };
+
+    el.addEventListener('pointerenter', onPointerEnter, { passive: true });
+    el.addEventListener('pointermove', onPointerMove, { passive: true });
+    el.addEventListener('pointerleave', onPointerLeave, { passive: true });
+
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      el.removeEventListener('pointerenter', onPointerEnter);
+      el.removeEventListener('pointermove', onPointerMove);
+      el.removeEventListener('pointerleave', onPointerLeave);
+      el.style.transform = '';
+      el.style.willChange = '';
+      const inner = el.querySelector<HTMLElement>('.bvp-mag-inner');
+      if (inner) inner.style.transform = '';
+      delete el.dataset.magneticActive;
+    };
+  }, [maxX, maxY]);
+
+  return btnRef;
+}
+
+const TACTILE_SPRING_BTN_SELECTOR = [
+  '.bvp-sp-primary',
+  '.bvp-sp-link',
+  '.bvp-sp-qr-btn',
+  '.bvp-sp-qr-dialog-close',
+  '.bvp-nh-promo button',
+  '.bvp-nh-rail button',
+  '.bvp-nd-promo-card button',
+  '.bvp-nd-rail-toggle',
+  '.bvp-de-promo button',
+  '.bvp-de-rail button',
+  'dialog.bvx-buy button',
+  'dialog.bvx-buy .bvx-choices label',
+  'dialog.bvx-dialog button',
+  'dialog.bvp-handoff button',
+  'dialog.bvp-pv2-lightbox-dialog button',
+  'dialog.bvp-sp-qr-dialog button',
+  '#bv261-ukey-modal-overlay button',
+  '#bv261-bidbot-gate-overlay button',
+  '.bvp-file-preview-modal button',
+  '.bvp-pv2-buy',
+  '.bvp-pv2-zoom-btn',
+  '.bvp-hv2-dock-ctas button',
+  '.bvp-wb2-page .bvp-wbl-submit',
+  '.bvp-wb2-secondary-action',
+  '.bvp-wb2-convert button',
+  '.bvp-nh-results button',
+  '.bvp-nd-page .bvp-nd-btn',
+  '.bvp-de-detail-btn',
+  '.bvp-de-bid-btn',
+  '.bvp-de-env-btn',
+].join(', ');
+
+/**
+ * Global Tactile Spring Press & Elastic Rebound delegator:
+ * Compresses target buttons immediately on pointerdown (scale -> 0.94) and releases with an exact
+ * Hooke's-law underdamped spring rebound (0.94 -> 1.038 -> 0.989 -> 1.004 -> 1) on pointerup,
+ * guaranteeing a crisp physical bounce even on ultra-fast 40ms taps.
+ */
+export function initFluidTactilePress(): () => void {
+  if (typeof window === 'undefined') return () => {};
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+
+  // Pre-compute 14 analytical spring rebound samples from 0.94 -> 1.00 (stiffness=430, damping=16.5, zeta≈0.40)
+  const { omega, zeta } = toOmegaZeta({ stiffness: 430, damping: 16.5, mass: 1, precision: 0.001 });
+  const totalSec = 0.42;
+  const steps = 14;
+  const reboundFrames: Keyframe[] = [];
+  const sim: AnalyticalSpring = { x: 0.94, v: 0 };
+  const dt = totalSec / steps;
+  reboundFrames.push({ scale: '0.94', offset: 0 });
+  for (let i = 1; i <= steps; i++) {
+    stepAnalyticalSpring(sim, 1, omega, zeta, dt, 0.0005);
+    const val = i === steps ? 1 : sim.x;
+    reboundFrames.push({
+      scale: val.toFixed(4),
+      offset: Number((i / steps).toFixed(4)),
+    });
+  }
+
+  let pressedEl: HTMLElement | null = null;
+  const activeAnims = new WeakMap<HTMLElement, Animation>();
+
+  const cancelAnim = (el: HTMLElement) => {
+    const prev = activeAnims.get(el);
+    if (prev) {
+      prev.cancel();
+      activeAnims.delete(el);
+    }
+  };
+
+  const releaseSpring = (el: HTMLElement, bounce: boolean) => {
+    cancelAnim(el);
+    if (!el.isConnected || typeof el.animate !== 'function') return;
+    const frames = bounce
+      ? reboundFrames
+      : [{ scale: '0.96' }, { scale: '1' }];
+    const anim = el.animate(frames, {
+      duration: bounce ? totalSec * 1000 : 180,
+      easing: bounce ? 'linear' : 'cubic-bezier(0.16, 1, 0.3, 1)',
+    });
+    activeAnims.set(el, anim);
+    const cleanup = () => {
+      if (activeAnims.get(el) === anim) {
+        activeAnims.delete(el);
+      }
+    };
+    anim.onfinish = cleanup;
+    anim.oncancel = cleanup;
+  };
+
+  const onPointerDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    const target = (e.target as Element | null)?.closest?.(TACTILE_SPRING_BTN_SELECTOR) as HTMLElement | null;
+    if (!target) return;
+    if ((target as HTMLButtonElement).disabled || target.getAttribute('aria-disabled') === 'true') return;
+
+    pressedEl = target;
+    cancelAnim(target);
+    if (typeof target.animate === 'function') {
+      const anim = target.animate(
+        [{ scale: '1' }, { scale: '0.94' }],
+        {
+          duration: 95,
+          easing: 'cubic-bezier(0.2, 0, 0, 1)',
+          fill: 'forwards',
+        },
+      );
+      activeAnims.set(target, anim);
+    }
+  };
+
+  const onPointerUp = () => {
+    if (!pressedEl) return;
+    const el = pressedEl;
+    pressedEl = null;
+    releaseSpring(el, true);
+  };
+
+  const onPointerCancel = () => {
+    if (!pressedEl) return;
+    const el = pressedEl;
+    pressedEl = null;
+    releaseSpring(el, false);
+  };
+
+  window.addEventListener('pointerdown', onPointerDown, { passive: true, capture: true });
+  window.addEventListener('pointerup', onPointerUp, { passive: true, capture: true });
+  window.addEventListener('pointercancel', onPointerCancel, { passive: true, capture: true });
+  window.addEventListener('blur', onPointerCancel, { passive: true });
+
+  return () => {
+    window.removeEventListener('pointerdown', onPointerDown, { capture: true });
+    window.removeEventListener('pointerup', onPointerUp, { capture: true });
+    window.removeEventListener('pointercancel', onPointerCancel, { capture: true });
+    window.removeEventListener('blur', onPointerCancel);
+    if (pressedEl) {
+      cancelAnim(pressedEl);
+      pressedEl = null;
+    }
+  };
+}

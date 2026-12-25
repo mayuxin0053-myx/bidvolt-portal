@@ -269,6 +269,64 @@
 .bvp-wb2-page .bvp-wbl-login-input-wrap input::placeholder { color: var(--wb-muted); }
 .bvp-wb2-page .bvp-wbl-login-input-wrap input:focus { border-color: var(--wb-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--wb-focus) 16%, transparent); outline: none; }
 .bvp-wb2-page .bvp-wbl-login-input-wrap input:focus-visible { outline: none; }
+
+/* Tactile macOS/iOS login error highlight & re-triggerable horizontal damped shake */
+.bvp-wbl-login-field.has-error .bvp-wbl-login-label {
+  color: #dc2626 !important;
+}
+.bvp-wb2-page[data-theme="dark"] .bvp-wbl-login-field.has-error .bvp-wbl-login-label {
+  color: #f87171 !important;
+}
+.bvp-wbl-login-input-wrap.is-invalid input,
+.bvp-wb2-page .bvp-wbl-login-input-wrap.is-invalid input {
+  border-color: #dc2626 !important;
+  background: rgba(254, 242, 242, .85) !important;
+  box-shadow: 0 0 0 3.5px rgba(220, 38, 38, .15) !important;
+}
+.bvp-wb2-page[data-theme="dark"] .bvp-wbl-login-input-wrap.is-invalid input {
+  border-color: #f87171 !important;
+  background: rgba(127, 29, 29, .24) !important;
+  box-shadow: 0 0 0 3.5px rgba(248, 113, 113, .20) !important;
+}
+.bvp-wbl-login-input-wrap.is-invalid .bvp-wbl-fi,
+.bvp-wb2-page .bvp-wbl-login-input-wrap.is-invalid .bvp-wbl-fi {
+  color: #dc2626 !important;
+}
+.bvp-wb2-page[data-theme="dark"] .bvp-wbl-login-input-wrap.is-invalid .bvp-wbl-fi {
+  color: #f87171 !important;
+}
+.bvp-wbl-error {
+  margin-top: 6px;
+  color: #dc2626;
+  font-size: 12.5px;
+  font-weight: 560;
+  line-height: 1.4;
+}
+.bvp-wb2-page[data-theme="dark"] .bvp-wbl-error {
+  color: #fca5a5;
+}
+.bvp-wbl-login-input-wrap.is-shake-a {
+  animation: bvpLoginInputShakeA 0.44s cubic-bezier(.36, .07, .19, .97) both;
+}
+.bvp-wbl-login-input-wrap.is-shake-b {
+  animation: bvpLoginInputShakeB 0.44s cubic-bezier(.36, .07, .19, .97) both;
+}
+@keyframes bvpLoginInputShakeA {
+  0%, 100% { translate: 0 0; }
+  15% { translate: -8px 0; }
+  32% { translate: 7px 0; }
+  49% { translate: -5.5px 0; }
+  66% { translate: 3.5px 0; }
+  82% { translate: -1.8px 0; }
+}
+@keyframes bvpLoginInputShakeB {
+  0%, 100% { translate: 0 0; }
+  15% { translate: -8px 0; }
+  32% { translate: 7px 0; }
+  49% { translate: -5.5px 0; }
+  66% { translate: 3.5px 0; }
+  82% { translate: -1.8px 0; }
+}
 .bvp-wb2-page .bvp-wbl-login-input-wrap .bvp-wbl-fi { color: var(--wb-muted); }
 .bvp-wb2-page .bvp-wbl-inp-act { color: var(--wb-muted); }
 .bvp-wb2-page .bvp-wbl-inp-act:hover { background: var(--wb-soft); color: var(--wb-soft-ink); }
