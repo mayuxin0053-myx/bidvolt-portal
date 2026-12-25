@@ -241,6 +241,53 @@
   color: var(--de-on-brand);
 }
 .bvp-de-visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
+.bvp-de-page .bvp-de-record-bar.bvp-tools-workbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 10px 20px;
+  border: 0;
+  border-bottom: 1px solid var(--de-line-soft);
+  border-radius: 0;
+  background: var(--de-brand-soft);
+  box-shadow: none;
+}
+.bvp-de-record-copy { display: grid; gap: 3px; min-width: 0; color: var(--de-muted); font-size: 13px; line-height: 1.45; }
+.bvp-de-record-copy strong { color: var(--de-ink); font-size: 13.5px; font-weight: 650; }
+.bvp-de-record-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bvp-de-record-input {
+  width: 210px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--de-line);
+  border-radius: 8px;
+  background: var(--de-surface);
+  color: var(--de-ink);
+  font-size: 13px;
+  outline: none;
+}
+.bvp-de-record-input:focus { border-color: var(--de-brand); box-shadow: 0 0 0 3px rgba(54, 205, 187, .14); }
+.bvp-de-record-bar .bvp-de-env-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 13px;
+  border: 1px solid var(--de-line);
+  border-radius: 999px;
+  background: var(--de-surface);
+  color: var(--de-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.bvp-de-record-bar .bvp-de-env-btn.is-accent {
+  border-color: var(--de-brand);
+  background: var(--de-brand);
+  color: var(--de-on-brand);
+}
 
 .bvp-de-list-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 17px 20px 12px; }
 .bvp-de-list-head h2 { margin: 0; font-size: 19.5px; font-weight: 700; letter-spacing: 0; }

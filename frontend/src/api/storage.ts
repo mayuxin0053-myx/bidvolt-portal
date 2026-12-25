@@ -1,134 +1,117 @@
-/**
- * 弈举官网可选外部数据存储同步客户端（通过环境变量 VITE_STORAGE_API_BASE 按需启用）
- *
- * 安全红线：
- * - 未配置 VITE_STORAGE_API_BASE 时静默跳过，不向不存在的接口发请求
- * - 仅同步脱敏后的助手版本与企业/用户标识（绝不包含密码、UKey PIN、Cookie、结算手机号）
- * - 下载记录同步失败绝不阻塞本机下载与解压主流程，仅记录轻量控制台告警
- */
-
+/** 只上报终态摘要。路径、文件清单、异常原文与助手状态均留在本机。 */
 import type { BidbotBridgeStatus, LocalDownloadTask } from '../types/api';
 
-const STORAGE_API_BASE = (import.meta.env.VITE_STORAGE_API_BASE || '').trim().replace(/\/+$/, '');
+const alphabet = '0123456789ABCDEFGHJKLMNPQRTUWXY';
+// 与后端 portal_leads.py 一致，保留业务文本中的电压等级、日期与分包分隔符。
+const pathLike = /[\x00-\x1f]|\\|[a-z]:\/|file:|^\s*\/|\/\/|\/(?:Users|home|tmp|var|etc|opt|srv|mnt|root|data|run|Volumes|proc|sys|Windows|Program Files|usr|media|private)\//i;
+const failed = new Set(['failed', 'error', 'interrupted', 'disconnected', 'not_downloadable', '连接中断', '下载失败']);
+const completed = new Set(['completed', 'completed_no_unzip', 'all_success', 'partial_success']);
 
-export interface DownloadSyncTaskInput extends LocalDownloadTask {
-  lot_id?: number | string | null;
-  batch_all_lots?: boolean | null;
+export function terminal(task: LocalDownloadTask) {
+  return completed.has(task.status) || failed.has(task.status);
 }
 
-export interface SyncDownloadOptions {
-  sourceTrigger?: string;
-  force?: boolean;
-}
-
-const lastSyncedSignatures = new Map<string, string>();
-
-function buildTaskSignature(
-  task: DownloadSyncTaskInput,
-  status: BidbotBridgeStatus,
-): string {
-  return [
-    task.task_id,
-    task.notice_id ?? '',
-    task.lot_id ?? '',
-    task.status,
-    task.stage,
-    task.message,
-    task.error_msg,
-    task.file_count,
-    task.total_size,
-    task.total_size_text,
-    task.started_at,
-    task.completed_at,
-    task.output_dir,
-    status.version,
-    status.enterprise_name,
-    status.user_name,
-    status.credit_code_masked,
-  ].join('|');
-}
-
-export async function syncDownloadRecordsToStorage(
-  tasks: DownloadSyncTaskInput[],
-  bidbotStatus: BidbotBridgeStatus,
-  options: SyncDownloadOptions = {},
-): Promise<boolean> {
-  if (!STORAGE_API_BASE) return true;
-  if (!Array.isArray(tasks) || tasks.length === 0) return true;
-
-  const { sourceTrigger = 'sync_task_list', force = false } = options;
-  const toSend: DownloadSyncTaskInput[] = [];
-  const nextSignatures = new Map<string, string>();
-
-  for (const task of tasks) {
-    if (!task || !task.task_id) continue;
-    const sig = buildTaskSignature(task, bidbotStatus);
-    nextSignatures.set(task.task_id, sig);
-    if (force || lastSyncedSignatures.get(task.task_id) !== sig) {
-      toSend.push(task);
-    }
+export function matchesCreditCode(code: string, mask: string) {
+  if (!/^[1-9ANY][0-9]{7}[0-9A-Z]{10}$/.test(code)) return false;
+  let sum = 0;
+  for (let i = 0; i < 17; i++) {
+    const digit = alphabet.indexOf(code[i]);
+    if (digit < 0) return false;
+    sum += digit * (3 ** i % 31);
   }
+  if (alphabet[(31 - sum % 31) % 31] !== code[17]) return false;
+  const masked = (mask || '').trim().toUpperCase();
+  if (!masked || masked === code) return true;
+  const parts = /^([0-9A-Z]*)[*•…]+([0-9A-Z]*)$/.exec(masked);
+  return Boolean(parts && code.startsWith(parts[1]) && code.endsWith(parts[2]));
+}
 
-  if (toSend.length === 0) return true;
-
-  const payload = {
-    source_trigger: sourceTrigger,
-    client_version: bidbotStatus.version || '',
-    enterprise_name: bidbotStatus.enterprise_name || '',
-    user_name: bidbotStatus.user_name || '',
-    display_name: bidbotStatus.display_name || '',
-    credit_code_masked: bidbotStatus.credit_code_masked || '',
-    tasks: toSend.map((t) => ({
-      task_id: t.task_id,
-      notice_id: t.notice_id ?? '',
-      project_code: t.project_code || '',
-      notice_title: t.notice_title || '',
-      lot_id: t.lot_id ?? '',
-      lot_code: t.lot_code || '',
-      lot_name: t.lot_name || '',
-      package_name: t.package_name || '',
-      packages: Array.isArray(t.packages) ? t.packages : [],
-      expected_package_count: Number(t.expected_package_count || 0),
-      batch_all_lots: typeof t.batch_all_lots === 'boolean' ? t.batch_all_lots : null,
-      status: t.status || 'pending',
-      stage: t.stage || '',
-      message: t.message || '',
-      error_msg: t.error_msg || '',
-      file_count: Number(t.file_count || 0),
-      total_size: Number(t.total_size || 0),
-      total_size_text: t.total_size_text || '',
-      download_dir: t.download_dir || '',
-      output_dir: t.output_dir || '',
-      files: Array.isArray(t.files) ? t.files : [],
-      created_at: t.created_at || '',
-      started_at: t.started_at || '',
-      completed_at: t.completed_at || '',
-    })),
+function fileTotals(task: LocalDownloadTask) {
+  if (!task.files?.length) {
+    return { valid_file_count: task.file_count ?? 0, total_size_bytes: task.total_size ?? 0 };
+  }
+  // 助手生成的目录/清单文本不是招标文件。只取有效文件的字节数，不上传文件名。
+  const valid = task.files.filter(f => f.name && Number.isSafeInteger(f.size) && f.size > 0 &&
+    !/(?:清单|目录树?|文件列表|manifest|file[_ -]?list|readme|解压报告).*\.txt$/i.test(f.name));
+  return {
+    valid_file_count: valid.length,
+    total_size_bytes: valid.reduce((sum, f) => sum + f.size, 0),
   };
+}
 
-  try {
-    const resp = await fetch(`${STORAGE_API_BASE}/download-records/sync`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      cache: 'no-store',
-      credentials: 'omit',
-    });
-    if (!resp.ok) {
-      console.warn('[storage-sync] download-records sync returned HTTP', resp.status);
-      return false;
-    }
-    const data = (await resp.json().catch(() => null)) as { ok?: boolean } | null;
-    if (!data?.ok) {
-      console.warn('[storage-sync] download-records sync failed:', data);
-      return false;
-    }
-    for (const [taskId, sig] of nextSignatures.entries()) {
-      lastSyncedSignatures.set(taskId, sig);
-    }
-    return true;
-  } catch (err) {
-    console.warn('[storage-sync] download-records sync skipped:', err);
-    return false;
+function failureReason(task: LocalDownloadTask, partial: boolean) {
+  const text = [task.status, task.stage, task.error_msg, task.error_message, task.message].join(' ');
+  if (/断开|中断|disconnected|interrupted|网络|超时/i.test(text)) return '网络连接中断或超时';
+  if (/电子钥匙|UKey|签章/i.test(text)) return '签章或电子钥匙异常';
+  if (/解压|unzip/i.test(text)) return '解压失败';
+  if (/写入|权限|目录|磁盘|WinError/i.test(text)) return '本地文件保存失败';
+  if (task.status === 'not_downloadable') return '项目不可下载';
+  return partial ? '部分分包未下载成功' : '下载失败';
+}
+
+export function downloadSummary(task: LocalDownloadTask, helper: BidbotBridgeStatus, code: string) {
+  if (!terminal(task) || !matchesCreditCode(code, helper.credit_code_masked)) return null;
+  const lots = task.lots?.length ? task.lots : [task];
+  const sections = lots.map(lot => lot.lot_name || lot.lot_code);
+  const archives = task.archives || [];
+  const received = lots.map(() => new Set<string>());
+  const ready = new Set<number>();
+  for (const archive of archives) {
+    if (archive.ready !== true) continue;
+    if (archive.notice_id && task.notice_id != null && archive.notice_id !== String(task.notice_id)) return null;
+    const matches = lots.flatMap((lot, i) =>
+      ((!archive.lot_code && (lots.length === 1 || archive.lot_name)) || archive.lot_code === lot.lot_code) &&
+      (!archive.lot_name || archive.lot_name === lot.lot_name) ? [i] : []);
+    if (matches.length !== 1) return null;
+    ready.add(matches[0]);
+    if (archive.package_name) received[matches[0]].add(archive.package_name);
   }
+  const totals = fileTotals(task);
+  const some = ready.size > 0 || totals.valid_file_count > 0;
+  const incomplete = failed.has(task.status) || archives.some(a => a.ready !== true)
+    || (archives.length > 0 && ready.size < lots.length);
+  const result = task.status === 'partial_success' ? 'partial_success'
+    : incomplete ? (some ? 'partial_success' : 'failed') : 'all_success';
+
+  // 外层 ZIP 可覆盖多个分包。只有全部成功时才可用已选包补全，部分成功只认就绪原包。
+  const packages = new Set<string>();
+  for (const [i, lot] of lots.entries()) {
+    const selected = lot.packages?.length ? lot.packages : lots.length === 1 ? [task.package_name] : [];
+    const actual = result === 'all_success' && !received[i].size ? selected : received[i];
+    const prefix = lots.length > 1 ? [lot.lot_code, lot.lot_name].filter(Boolean).join(' ') + ' · ' : '';
+    for (const name of actual) {
+      // 联合下载会在包名前添加分标信息，先检查原始包名的路径起点。
+      if (name && (typeof name !== 'string' || pathLike.test(name))) return null;
+      if (name) packages.add(prefix + name);
+    }
+  }
+  const event_id = 'dl-' + task.task_id;
+  const summary = {
+    event_id,
+    enterprise_name: helper.enterprise_name.trim(),
+    credit_code: code,
+    operator_name: helper.user_name.trim(),
+    project_name: task.notice_title,
+    project_code: task.project_code,
+    section_name: sections.join('、'),
+    downloaded_packages: [...packages],
+    download_result: result,
+    failure_reason: result === 'all_success' ? null : failureReason(task, result === 'partial_success'),
+    ...totals,
+  };
+  const fields = [summary.enterprise_name, summary.operator_name, summary.project_name,
+    summary.project_code, ...sections, ...packages];
+  if (!task.task_id || !/^dl-[a-zA-Z0-9._:-]{1,77}$/.test(event_id) ||
+      fields.some(f => typeof f !== 'string' || !f.trim() || pathLike.test(f)) ||
+      ![totals.valid_file_count, totals.total_size_bytes].every(n => Number.isSafeInteger(n) && n >= 0)) return null;
+  return summary;
+}
+
+export async function sendDownload(summary: NonNullable<ReturnType<typeof downloadSummary>>) {
+  const response = await fetch('/api/portal/download-records', {
+    method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': summary.event_id },
+    body: JSON.stringify(summary), keepalive: true, signal: AbortSignal.timeout(16000),
+  });
+  return [200, 201].includes(response.status) && (await response.json())?.ok === true;
 }

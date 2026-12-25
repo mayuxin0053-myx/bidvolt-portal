@@ -22,6 +22,7 @@ from app.services.chunked_upload import (
     ChunkedUploadError, ChunkedUploadForbidden, ChunkedUploadNotFound,
 )
 from app.utils.permissions import scope_query
+from app.utils.time_helpers import cn_now_naive
 from app.utils.zip_helpers import compute_extract_zip_name
 
 logger = logging.getLogger(__name__)
@@ -93,7 +94,7 @@ def api_create_bid_download_task(notice_id):
     notice = Notice.query.filter_by(notice_id=notice_id).first_or_404()
     if (notice.notice_type_name or '').strip() != '招标公告':
         return jsonify({'error': '仅招标公告支持标书下载'}), 400
-    if notice.bid_doc_sell_end and notice.bid_doc_sell_end < datetime.utcnow():
+    if notice.bid_doc_sell_end and notice.bid_doc_sell_end < cn_now_naive():
         return jsonify({'error': '招标文件获取已截止，无法创建下载任务'}), 400
 
     payload = request.get_json(silent=True) or {}
@@ -144,7 +145,7 @@ def api_create_bid_download_tasks_batch(notice_id):
     notice = Notice.query.filter_by(notice_id=notice_id).first_or_404()
     if (notice.notice_type_name or '').strip() != '招标公告':
         return jsonify({'error': '仅招标公告支持标书下载'}), 400
-    if notice.bid_doc_sell_end and notice.bid_doc_sell_end < datetime.utcnow():
+    if notice.bid_doc_sell_end and notice.bid_doc_sell_end < cn_now_naive():
         return jsonify({'error': '招标文件获取已截止，无法创建下载任务'}), 400
 
     lots = NoticeLot.query.filter_by(notice_id=notice.id).all()

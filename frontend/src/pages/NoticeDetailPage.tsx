@@ -11,12 +11,14 @@ import {
 } from '../api/portal';
 import { noticeDeadline, StationStage, useNoticeRail, type NoticeThemeProps } from '../components/NoticeControls';
 import { useFluidSlidingPill } from '../lib/fluidPhysics';
+import { noticeLots } from '../lib/lotSelection';
 import { smoothScrollToElement } from '../lib/smoothScroll';
 import type { PreviewTarget } from '../components/FilePreviewModal';
 import { ProtoIcon, TAG_CLASS_MAP } from '../components/ProtoIcons';
 import type { UKeyDownloadTarget } from '../components/UKeyDownloadModal';
 import type {
   BidRequirementItem,
+  DownloadLot,
   NoticeDetail,
   NoticeFileItem,
   NoticeLotInfo,
@@ -46,6 +48,8 @@ interface NoticeDetailPageProps extends NoticeThemeProps {
     params?: { q?: string; noticeId?: number; section?: string; sharedFromEl?: HTMLElement | null },
   ) => void;
   onOpenDownloadModal: (target: UKeyDownloadTarget) => void;
+  onChooseDownloadLots: (notice: UKeyDownloadTarget, lots: DownloadLot[] | null) => void;
+  onChooseBidLots?: (notice: UKeyDownloadTarget, lots: DownloadLot[] | null) => void;
   onOpenHandoffModal: (payload: NoticeBidPayload) => void;
   onOpenPreview: (target: PreviewTarget) => void;
 }
@@ -451,10 +455,13 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
   config,
   onNavigate,
   onOpenDownloadModal,
+  onChooseDownloadLots,
+  onChooseBidLots,
   onOpenHandoffModal,
   onOpenPreview,
 }) => {
   const [notice, setNotice] = useState<NoticeDetail | null>(null);
+  const [lotsUnavailable, setLotsUnavailable] = useState(false);
   const [lots, setLots] = useState<NoticeLotInfo[]>([]);
   const [requirements, setRequirements] = useState<BidRequirementItem[]>([]);
   const [files, setFiles] = useState<NoticeFileItem[]>([]);
@@ -478,17 +485,14 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
           })),
         ]);
 
-        const lotsRes = await fetchNoticeLotsPublic(noticeId).catch(() => ({
-          lots: [] as NoticeLotInfo[],
-          count: 0,
-          scan: null,
-        }));
+        const lotsRes = await fetchNoticeLotsPublic(noticeId).catch(() => null);
 
         if (!active) return;
         setNotice(detailRes.notice);
         setFiles(filesRes.files || []);
         setRequirements(reqRes.requirements || []);
-        setLots(lotsRes.lots || []);
+        setLotsUnavailable(!Array.isArray(lotsRes?.lots));
+        setLots(lotsRes?.lots || []);
       } catch (err) {
         if (!active) return;
         setErrorMsg(err instanceof Error ? err.message : '公告详情加载失败');
@@ -527,15 +531,20 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
     notice_type_name: notice.notice_type_name,
     ended: notice.ended,
   };
-  const downloadFull = () => onOpenDownloadModal({ ...baseTarget, batch_all_lots: true });
+  const downloadFull = () => onChooseDownloadLots(baseTarget, lotsUnavailable ? null : noticeLots(lots));
   const renderActions = (lot?: NoticeLotInfo, pkg?: NoticeLotPackage) => {
     if (!canBidNotice) return <span className="bvp-nd-archived">已截止归档</span>;
     const selected = lot ?? lots[0];
-    const target = {
+    const pkgNames = pkg
+      ? [pkg.package_name].filter(Boolean)
+      : (selected?.packages || []).map((p) => p.package_name).filter(Boolean);
+    const target: UKeyDownloadTarget = {
       ...baseTarget,
       lot_id: selected?.id ?? null,
       lot_code: selected?.lot_code || '',
       lot_name: selected?.lot_name || '',
+      packages: pkgNames,
+      package_count: pkg ? 1 : (selected?.package_count ?? selected?.packages?.length),
       ...(pkg && { package_name: pkg.package_name }),
     };
     return (
@@ -546,7 +555,17 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
         >
           {lot ? '下载解压' : <><ProtoIcon name="download" size={15} />下载全套文件</>}
         </button>
-        <button className="bvp-nd-btn bvp-nd-primary" type="button" onClick={() => onOpenHandoffModal(target)}>
+        <button
+          className="bvp-nd-btn bvp-nd-primary"
+          type="button"
+          onClick={() =>
+            lot
+              ? onOpenHandoffModal(target)
+              : onChooseBidLots
+                ? onChooseBidLots(baseTarget, lotsUnavailable ? null : noticeLots(lots))
+                : onOpenHandoffModal(target)
+          }
+        >
           去投标
         </button>
       </div>
@@ -601,12 +620,14 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
                     value={fileQuery} onChange={(e) => setFileQuery(e.target.value)}
                   />
                 </label>
-                <button
-                  id="btn-download-all" className="bvp-nd-btn" type="button" disabled={!files.length}
-                  onClick={() => window.open(buildNoticeDownloadAllUrl(notice.notice_id), '_blank', 'noopener,noreferrer')}
-                >
-                  <ProtoIcon name="download" size={14} />打包下载全部
-                </button>
+                {config?.allow_public_notice_download_all === true && (
+                  <button
+                    id="btn-download-all" className="bvp-nd-btn" type="button" disabled={!files.length}
+                    onClick={() => window.open(buildNoticeDownloadAllUrl(notice.notice_id), '_blank', 'noopener,noreferrer')}
+                  >
+                    <ProtoIcon name="download" size={14} />打包下载全部
+                  </button>
+                )}
               </div>
             </div>
             <ul id="bv-public-file-list" className="bvp-nd-files" data-file-entry="public">

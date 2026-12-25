@@ -1,4 +1,4 @@
-"""官网同款墨绿风「UKey 与企业结算」精简合一配置窗 + 本机环回桥接服务（v1.1.0）。
+"""官网同款墨绿风「UKey 与企业结算」精简合一配置窗 + 本机环回桥接服务（v1.1.3）。
 
 严格遵循安全与架构边界：
 1. 仅监听 127.0.0.1:58910（绝不绑定 0.0.0.0），仅使用 Python 标准库；
@@ -9,8 +9,10 @@
 3. 完整保留 v1.0.9 全部接口（/status、/status?contact=1、/health、/tasks、/tasks/{id}、/extract-local、
    /open-settings、/open-folder、/signing/check、/signing/ensure）与 1.0.8 安全目录校验；
 4. 新增工作台登录与后台静默送标回环接口（均强制校验 `X-BidVolt-Bridge: 1` 及 P/W 分权）：
+   - GET  /portal/credit-code       (P，仅限受信官网 Origin + X-BidVolt-Bridge: 1，返回经 GB 32100 校验的完整 18 位信用代码)
    - GET  /workbench/session        (P/W)
    - POST /workbench/login          (P)
+   - POST /workbench/refresh-origin (P)
    - POST /workbench/session/sync   (W，校验 Origin == body.workbench_url)
    - POST /workbench/logout         (P/W)
    - POST /workbench/sso-ticket     (P)
@@ -91,9 +93,30 @@ def is_portal_configured(cfg: dict[str, Any]) -> bool:
     return all(bool(v) for v in required)
 
 
+_USCC_ALPHABET = "0123456789ABCDEFGHJKLMNPQRTUWXY"
+
+
+def normalize_valid_credit_code(raw: Any) -> str | None:
+    """规范化（去空白转大写）并严格校验 18 位 GB 32100 统一社会信用代码（含末位校验码）。"""
+    if not isinstance(raw, str):
+        return None
+    code = "".join(raw.split()).upper()
+    if (
+        len(code) != 18
+        or code[0] not in "123456789ANY"
+        or not (code[1:8].isascii() and code[1:8].isdigit())
+        or any(c not in _USCC_ALPHABET for c in code)
+    ):
+        return None
+    total = sum(_USCC_ALPHABET.index(c) * pow(3, i, 31) for i, c in enumerate(code[:17]))
+    if code[-1] != _USCC_ALPHABET[-total % 31]:
+        return None
+    return code
+
+
 def mask_credit_code(code: str) -> str:
     """对统一社会信用代码做脱敏展示，避免明文外泄。"""
-    clean = str(code or "").strip()
+    clean = "".join(str(code or "").split()).upper()
     if not clean:
         return ""
     if len(clean) <= 6:
@@ -128,6 +151,12 @@ def build_sanitized_status(
         "ok": True,
         "running": True,
         "version": version or app_config.APP_VERSION,
+        "capabilities": {
+            "multi_lot_download": True,
+            "multi_lot_send_bid": True,
+            "send_bid_dedupe_hint": True,
+            "portal_credit_code": True,
+        },
         "configured": configured,
         "local_ready": configured,
         "enterprise_name": enterprise_name,
@@ -457,6 +486,19 @@ class PortalBridgeServer:
                     return False, None, role
                 return True, origin, role
 
+            def _route_path(self) -> str:
+                path = urlparse(self.path).path.rstrip("/") or "/"
+                if path in (
+                    "/api/status",
+                    "/api/tasks",
+                    "/api/workbench/send-bid",
+                    "/api/portal/credit-code",
+                ) or path.startswith(
+                    ("/api/tasks/", "/api/workbench/send-bid/")
+                ):
+                    return path.removeprefix("/api")
+                return path
+
             def do_OPTIONS(self) -> None:
                 if not self._valid_host():
                     self._reject_denied(403, "ORIGIN_DENIED", "非法 Host")
@@ -466,15 +508,27 @@ class PortalBridgeServer:
                     self._reject_denied(403, "ORIGIN_DENIED", "拒绝未授权预检来源")
                     return
 
-                path = urlparse(self.path).path.rstrip("/") or "/"
+                path = self._route_path()
                 req_method = (self.headers.get("Access-Control-Request-Method") or "").strip().upper()
                 if path.startswith("/signing/"):
                     if role != "portal" or req_method != "POST":
                         self._reject_denied(403, "ORIGIN_DENIED", "签章预检不被允许")
                         return
+                elif path == "/portal/credit-code":
+                    if (
+                        role != "portal"
+                        or req_method != "GET"
+                        or self.path not in ("/portal/credit-code", "/api/portal/credit-code")
+                    ):
+                        self._reject_denied(403, "ORIGIN_DENIED", "仅允许受信官网读取企业信用代码")
+                        return
                 elif path == "/workbench/session/sync":
                     if role != "workbench" or req_method != "POST":
                         self._reject_denied(403, "ORIGIN_DENIED", "仅允许受信工作台同步会话")
+                        return
+                elif path == "/workbench/refresh-origin":
+                    if role != "portal" or req_method != "POST":
+                        self._reject_denied(403, "ORIGIN_DENIED", "仅允许受信官网更新工作站地址")
                         return
                 elif path in ("/workbench/login", "/workbench/sso-ticket", "/workbench/send-bid") or path.startswith("/workbench/send-bid/"):
                     if role != "portal":
@@ -487,7 +541,7 @@ class PortalBridgeServer:
                 self.end_headers()
 
             def do_GET(self) -> None:
-                path = urlparse(self.path).path.rstrip("/") or "/"
+                path = self._route_path()
 
                 # ── 1) 状态与健康检查（保留非浏览器本地访问，浏览器调用严格校验受信来源） ──
                 if path in ("/status", "/health"):
@@ -507,6 +561,44 @@ class PortalBridgeServer:
                         self._send_json(200, status, allow_origin=allow_origin)
                     except Exception:
                         self._send_json(500, {"ok": False, "error": "status_error"}, allow_origin=allow_origin)
+                    return
+
+                # ── 1b) 受控读取完整 18 位统一社会信用代码（仅限受信官网 Origin + X-BidVolt-Bridge: 1） ──
+                if path == "/portal/credit-code":
+                    ok, allow_origin, _role = self._check_route_origin(
+                        path,
+                        "GET",
+                        require_origin=True,
+                        allow_roles=("portal",),
+                        require_bridge_header=True,
+                    )
+                    if not ok:
+                        return
+                    if self.path not in ("/portal/credit-code", "/api/portal/credit-code"):
+                        self._reject_denied(403, "ORIGIN_DENIED", "非法的请求路径")
+                        return
+                    try:
+                        cfg = load_portal_config()
+                        configured = is_portal_configured(cfg)
+                        raw_credit_code = (
+                            str(cfg.get("ecp_username") or "").strip()
+                            or str(cfg.get("enterprise_credit_code") or "").strip()
+                        )
+                        valid_code = normalize_valid_credit_code(raw_credit_code) if configured else None
+                        self._send_json(
+                            200,
+                            {
+                                "ok": True,
+                                "configured": configured,
+                                "enterprise_name": str(cfg.get("enterprise_name") or "").strip(),
+                                "user_name": str(cfg.get("settlement_user_name") or "").strip(),
+                                "credit_code_masked": mask_credit_code(raw_credit_code),
+                                "credit_code": valid_code,
+                            },
+                            allow_origin=allow_origin,
+                        )
+                    except Exception:
+                        self._send_json(500, {"ok": False, "error": "credit_code_error"}, allow_origin=allow_origin)
                     return
 
                 # ── 2) 任务列表与单任务详情（兼容旧版外层 + 新增 local_task_id & archives） ──
@@ -612,7 +704,7 @@ class PortalBridgeServer:
                 self._send_json(404, {"ok": False, "error": "not_found"})
 
             def do_POST(self) -> None:
-                path = urlparse(self.path).path.rstrip("/") or "/"
+                path = self._route_path()
 
                 # ── 1) 优泰签章检测（完整保留 v1.0.9 严格校验与四态响应 + 对齐 X-BidVolt-Bridge: 1） ──
                 if self.path in ("/signing/ensure", "/signing/check"):
@@ -663,6 +755,32 @@ class PortalBridgeServer:
                             {"code": exc.code, "message": exc.message},
                             allow_origin=allow_origin,
                         )
+                    return
+
+                if path == "/workbench/refresh-origin":
+                    ok, allow_origin, _role = self._check_route_origin(
+                        path, "POST", require_origin=True, allow_roles=("portal",), require_bridge_header=True
+                    )
+                    if not ok:
+                        return
+                    try:
+                        body = self._read_json_body()
+                    except (ValueError, OSError):
+                        self._send_json(
+                            400, {"ok": False, "code": "INVALID_REQUEST", "message": "无效的 JSON 请求"},
+                            allow_origin=allow_origin,
+                        )
+                        return
+                    try:
+                        result = bridge._wb_session.refresh_origin(body.get("workbench_url") or "")
+                    except WorkbenchBridgeError as exc:
+                        error = {"ok": False, "code": exc.code, "message": exc.message}
+                        # 只有已提交的新地址可供重新登录，不能回显请求体中未经核验的地址。
+                        if exc.http_status == 401 and exc.workbench_url:
+                            error["workbench_url"] = exc.workbench_url
+                        self._send_json(exc.http_status, error, allow_origin=allow_origin)
+                        return
+                    self._send_json(200, result, allow_origin=allow_origin)
                     return
 
                 # ── 3) 工作台反向同步短期授权（W，校验 Origin 与 workbench_url 完全一致 + X-BidVolt-Bridge: 1） ──
@@ -810,7 +928,7 @@ class PortalBridgeServer:
                     )
                     if not ok:
                         return
-                    if self.path != path:
+                    if self.path != path and self.path != "/api/tasks":
                         self._reject_denied(403, "ORIGIN_DENIED", "请从本机官网打开后重试。")
                         return
 
@@ -863,7 +981,7 @@ class PortalBridgeServer:
                         allowed = {
                             "notice_id", "project_code", "notice_title", "project_name",
                             "lot_code", "lot_name", "subbid_name", "package_name",
-                            "packages", "expected_package_count",
+                            "packages", "expected_package_count", "lot_id", "lots",
                         }
                         if body.keys() - allowed:
                             self._send_json(
@@ -889,6 +1007,8 @@ class PortalBridgeServer:
                             self._folder_error(exc, allow_origin)
                         except OSError as exc:
                             self._folder_error(app_config.folder_error("staging", exc), allow_origin)
+                        except ValueError as exc:
+                            self._send_json(400, {"ok": False, "error": str(exc)}, allow_origin=allow_origin)
                         except Exception as exc:
                             logger.warning("提交本机任务失败 type=%s", type(exc).__name__)
                             self._send_json(

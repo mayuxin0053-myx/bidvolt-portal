@@ -1,21 +1,24 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { createLocalDownloadTask, isNewerVersion, localFailure, openLocalFolder } from '../api/ukey';
-import { syncDownloadRecordsToStorage } from '../api/storage';
+import { createLocalDownloadTask, isNewerVersion, localFailure, openLocalFolder, supportsPortalCreditCode } from '../api/ukey';
 import { ProtoIcon } from '../components/ProtoIcons';
 import { StationStage, useNoticeRail, type NoticeThemeProps } from '../components/NoticeControls';
+import type { ClientInstaller } from '../lib/clientInstaller';
 import { useFluidSlidingPill } from '../lib/fluidPhysics';
-import type { BidbotBridgeStatus, LocalDownloadTask, PortalConfig, PortalRoute } from '../types/api';
+import { NO_LOTS, supportsMultiLot, UPGRADE_DOWNLOAD } from '../lib/lotSelection';
+import type { useDownloadRecords } from '../lib/useDownloadRecords';
+import type { BidbotBridgeStatus, LocalDownloadTask, PortalRoute } from '../types/api';
 
 interface DownloadExtractPageProps extends NoticeThemeProps {
-  config: PortalConfig | null;
+  installer: ClientInstaller;
   bidbotStatus: BidbotBridgeStatus;
   localTasks: LocalDownloadTask[];
   downloadDir: string;
   loading: boolean;
+  records: ReturnType<typeof useDownloadRecords>;
   onRefreshTasks: () => void;
   onOpenBidbotSettings: () => void;
   onInstallOrConfigureBidbot: () => void;
-  onEnsureBidbotConfigured: (onReady: () => void) => void;
+  onEnsureBidbotConfigured: (onReady: (helper: BidbotBridgeStatus) => void) => void;
   onOpenBidFromLocalTask: (task: LocalDownloadTask) => void;
   onNavigate: (
     route: PortalRoute,
@@ -64,7 +67,7 @@ function fileMeta(file: { name?: string; path?: string; rel_path?: string; ext?:
 }
 
 export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
-  config, bidbotStatus, localTasks, downloadDir, loading, onRefreshTasks, onOpenBidbotSettings,
+  installer, bidbotStatus, localTasks, downloadDir, loading, records, onRefreshTasks, onOpenBidbotSettings,
   onInstallOrConfigureBidbot, onEnsureBidbotConfigured, onOpenBidFromLocalTask, onNavigate,
   theme, onOpenBuy, onOpenVideo, onNotify,
 }) => {
@@ -75,7 +78,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [promoCollapsed, togglePromo] = useNoticeRail('bv.downloads.promoCollapsed');
 
-  const latestPublishedVersion = config?.latest_client?.file_available ? config.latest_client.version : '';
+  const latestPublishedVersion = installer.version;
   const version = bidbotStatus.version || latestPublishedVersion;
   const hasUpgrade = Boolean(bidbotStatus.reachable && bidbotStatus.version && latestPublishedVersion && isNewerVersion(bidbotStatus.version, latestPublishedVersion));
   const helperOk = bidbotStatus.reachable && bidbotStatus.configured;
@@ -92,7 +95,8 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
       if (!inStatus) return false;
       if (!q) return true;
       const filesText = (task.files || []).map((file) => file.path || file.rel_path || file.name).join(' ');
-      return [task.notice_title, task.project_code, task.lot_code, task.lot_name, task.package_name, task.stage, task.message, task.output_dir, filesText].join(' ').toLowerCase().includes(q);
+      const lotsText = (task.lots || []).map((lot) => `${lot.lot_code} ${lot.lot_name}`).join(' ');
+      return [task.notice_title, task.project_code, lotsText, task.lot_code, task.lot_name, task.package_name, task.progress_text, task.stage, task.message, task.output_dir, filesText].join(' ').toLowerCase().includes(q);
     });
   }, [localTasks, searchQuery, statusFilter]);
 
@@ -127,14 +131,33 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
 
   const handleRetryLocal = (task: LocalDownloadTask) => {
     if (retryingId !== null) return;
-    onEnsureBidbotConfigured(async () => {
+    onEnsureBidbotConfigured(async (creator) => {
       setRetryingId(task.task_id);
       try {
+        const multi = (task.lots?.length || 0) > 1;
+        if (multi && !supportsMultiLot(creator, 'multi_lot_download')) {
+          onNotify(UPGRADE_DOWNLOAD, 'info');
+          return;
+        }
+        if (multi ? task.lots?.some((lot) => !lot.lot_name?.trim()) : !task.lot_name?.trim()) {
+          onNotify(NO_LOTS, 'info');
+          return;
+        }
         const createdTask = await createLocalDownloadTask({
-          notice_id: task.notice_id, project_code: task.project_code, notice_title: task.notice_title,
-          lot_code: task.lot_code, lot_name: task.lot_name, package_name: task.package_name, packages: task.packages,
+          notice_id: task.notice_id,
+          project_code: task.project_code,
+          notice_title: task.notice_title,
+          ...(multi
+            ? { lots: task.lots }
+            : {
+                lot_code: task.lot_code,
+                lot_name: task.lot_name,
+                package_name: task.package_name,
+                packages: task.packages,
+                expected_package_count: task.expected_package_count,
+              }),
         });
-        void syncDownloadRecordsToStorage([createdTask], bidbotStatus, { sourceTrigger: 'retry_local_task', force: true });
+        records.track(createdTask, creator);
         onNotify(`已重新推送本机下载任务：${task.project_code}`, 'success');
         onRefreshTasks();
       } catch (err) {
@@ -310,6 +333,52 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
               />
             </div>
 
+            {records.needsCode && (
+              <form
+                key={JSON.stringify([bidbotStatus.enterprise_name, bidbotStatus.user_name, bidbotStatus.credit_code_masked])}
+                className="bvp-de-record-bar bvp-tools-workbar"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const input = event.currentTarget.elements.namedItem('credit_code') as HTMLInputElement;
+                  if (!records.confirm(input.value)) {
+                    input.setCustomValidity('请核对 18 位统一社会信用代码及当前助手企业。');
+                    input.reportValidity();
+                  }
+                }}
+              >
+                <div className="bvp-de-record-copy">
+                  <strong>{bidbotStatus.enterprise_name} · 下载记录待登记</strong>
+                  <span>
+                    补填后将向运营平台登记本页下载结果。浏览器不保存完整代码，跳过不影响下载和投标。
+                    {!supportsPortalCreditCode(bidbotStatus) && '升级弈举投标助手至 v1.1.3 可自动完成登记，无需手动填写。'}
+                  </span>
+                </div>
+                <div className="bvp-de-record-controls bvp-tools-controls">
+                  <input
+                    name="credit_code"
+                    type="text"
+                    autoComplete="off"
+                    spellCheck={false}
+                    required
+                    maxLength={18}
+                    aria-label="企业统一社会信用代码"
+                    placeholder="18 位统一社会信用代码"
+                    className="bvp-de-record-input bv260-dl-search"
+                    onInput={(e) => e.currentTarget.setCustomValidity('')}
+                  />
+                  <button type="submit" className="bvp-de-env-btn is-accent">登记下载记录</button>
+                </div>
+              </form>
+            )}
+            {records.hasError && (
+              <div className="bvp-de-record-bar bvp-tools-workbar" role="status">
+                <span className="bvp-de-record-copy">下载记录未确认，不影响本地文件和投标。</span>
+                <button type="button" className="bvp-de-env-btn bv260-btn bv260-btn--detail" onClick={records.retry}>
+                  重新登记
+                </button>
+              </div>
+            )}
+
             <div className="bvp-de-list-head">
               <h2>已下载与解压清单</h2>
               <div className="bvp-de-list-tools">
@@ -335,15 +404,15 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
               {!bidbotStatus.reachable ? <div className="bvp-de-empty"><strong>弈举投标助手尚未启动</strong><span>请先安装并启动助手，再刷新下载进度。</span><button type="button" onClick={onInstallOrConfigureBidbot}><ProtoIcon name="download" size={14} />下载弈举投标助手</button></div> : !bidbotStatus.configured && localTasks.length === 0 ? <div className="bvp-de-empty"><strong>完成本机配置后开始下载</strong><span>弈举投标助手已运行，请点击上方「助手设置」完成保存目录配置。</span><button type="button" onClick={onOpenBidbotSettings}><ProtoIcon name="settings" size={14} />打开助手设置</button></div> : loading && localTasks.length === 0 ? <div className="bvp-de-empty"><strong>正在读取本机进度</strong><span>正在同步下载与解压记录，请稍候…</span></div> : filteredTasks.length === 0 ? <div className="bvp-de-empty"><strong>{localTasks.length ? '没有匹配的下载任务' : '本机暂无已下载招标文件'}</strong><span>{localTasks.length ? '换一个关键词或状态筛选条件试试。' : '从标讯智能展厅选择项目后，下载任务会出现在这里。'}</span>{localTasks.length ? <button type="button" onClick={() => { setSearchQuery(''); setStatusFilter('all'); }}>清空筛选条件</button> : <button type="button" onClick={() => onNavigate('notices')}>前往标讯智能展厅 <ProtoIcon name="arrowRight" size={14} /></button>}</div> : (
                 <table className="bvp-de-table"><colgroup><col /><col className="bvp-de-col-files" /><col className="bvp-de-col-status" /><col className="bvp-de-col-time" /><col className="bvp-de-col-actions" /></colgroup><thead><tr><th>项目 / 标包</th><th>解压文件</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody>
                   {filteredTasks.map((task) => {
-                    const expanded = Boolean(expandedKeys[task.task_id]); const badge = getStatusBadge(task); const files = Array.isArray(task.files) ? task.files : []; const lotMeta = [task.project_code ? `#${task.project_code}` : '', task.lot_code, task.lot_name || task.package_name].filter(Boolean).join(' · '); const timeText = formatTaskTime(task.completed_at || task.started_at || task.created_at);
+                    const expanded = Boolean(expandedKeys[task.task_id]); const badge = getStatusBadge(task); const files = Array.isArray(task.files) ? task.files : []; const lots = task.lots || []; const lotMeta = lots.length > 1 ? [task.project_code ? `#${task.project_code}` : '', `${lots.length} 个分标 · ${task.archives?.length || 0} 个原包`, lots.map((l) => `${l.lot_code} ${l.lot_name}`).join('、')].filter(Boolean).join(' · ') : [task.project_code ? `#${task.project_code}` : '', task.lot_code, task.lot_name || task.package_name].filter(Boolean).join(' · '); const timeText = formatTaskTime(task.completed_at || task.started_at || task.created_at);
                     return <React.Fragment key={task.task_id}>
                       <tr data-local-task-id={task.task_id} className={expanded ? 'is-expanded' : undefined}>
-                        <td data-label="项目 / 标包"><button type="button" className="bvp-de-task-name" aria-expanded={expanded} onClick={() => toggleExpand(task.task_id)}><span className="bvp-de-chevron" aria-hidden="true">{expanded ? '▾' : '▸'}</span><span>{task.notice_title || task.project_code || '未命名项目'}</span></button><div className="bvp-de-task-meta">{lotMeta || '整标采购文件包'}</div>{['running', 'pending'].includes(task.status) && <div className="bvp-de-stage-note">当前阶段：{task.stage || task.message || '等待助手处理'}</div>}{badge.retryable && task.error_msg && <div className="bvp-de-stage-note is-error">失败原因：{localFailure(task.error_msg, '请检查助手设置中的保存路径后重试。')}</div>}</td>
+                        <td data-label="项目 / 标包"><button type="button" className="bvp-de-task-name" aria-expanded={expanded} onClick={() => toggleExpand(task.task_id)}><span className="bvp-de-chevron" aria-hidden="true">{expanded ? '▾' : '▸'}</span><span>{task.notice_title || task.project_code || '未命名项目'}</span></button><div className="bvp-de-task-meta" title={lotMeta}>{lotMeta || '整标采购文件包'}</div>{['running', 'pending'].includes(task.status) && <div className="bvp-de-stage-note">当前阶段：{task.progress_text || task.stage || task.message || '等待助手处理'}</div>}{badge.retryable && task.error_msg && task.error_msg !== badge.text && <div className="bvp-de-stage-note is-error">失败原因：{localFailure(task.error_msg, '请检查助手设置中的保存路径后重试。')}</div>}</td>
                         <td data-label="解压文件"><button type="button" className="bvp-de-file-count" aria-expanded={expanded} onClick={() => toggleExpand(task.task_id)}><span className="bvp-de-file-count-number">{task.status === 'completed' ? task.file_count : '—'}</span><span>{task.status === 'completed' ? `份 · ${task.total_size_text || '—'}` : badge.retryable ? '未解压' : '处理中'}</span></button></td>
                         <td data-label="状态"><div className="bvp-de-status-cell"><span className={`bvp-de-status-pill ${badge.className}`}>{badge.text}</span>{badge.retryable && <button type="button" className="bvp-de-retry" title="重新下载" aria-label="重新下载" disabled={retryingId !== null} aria-busy={retryingId === task.task_id} onClick={() => handleRetryLocal(task)}><ProtoIcon name="refresh" size={14} /></button>}</div></td>
                         <td data-label="更新时间" className="bvp-de-time">{timeText}</td><td data-label="操作"><div className="bvp-de-row-actions"><button type="button" className="bvp-de-detail-btn" onClick={() => task.notice_id && Number.isSafeInteger(task.notice_id) && task.notice_id > 0 ? onNavigate('notice_detail', { noticeId: task.notice_id }) : toggleExpand(task.task_id)}>详情</button><button type="button" className="bvp-de-bid-btn" onClick={() => onOpenBidFromLocalTask(task)}>去投标</button></div></td>
                       </tr>
-                      {expanded && <tr className="bvp-de-detail-row"><td colSpan={5}><div className="bvp-de-file-drawer">{task.output_dir && <div className="bvp-de-dir-row"><span title={task.output_dir}>本地文件夹：<code>{task.output_dir}</code></span><button type="button" disabled={openingId !== null} onClick={() => void handleOpenTaskFolder(task)}><ProtoIcon name="folder" size={13} />在文件夹中打开</button></div>}{task.status !== 'completed' ? <div className="bvp-de-file-empty">{badge.retryable ? '下载未完成，可点击状态旁的刷新按钮重新下载。' : `正在处理：${task.stage || task.message || '等待弈举投标助手执行'}`}</div> : files.length === 0 ? <div className="bvp-de-file-empty">解压目录已生成，暂未扫描到子文件，请点击「在文件夹中打开」查看。</div> : <div className="bvp-de-file-list">{files.map((file) => { const meta = fileMeta(file); return <div className="bvp-de-file-row" key={file.path || file.rel_path || file.name}><span className={`bvp-de-file-icon is-${meta.type}`}>{meta.label}</span><span className="bvp-de-file-path" title={file.path || file.rel_path || file.name}>{meta.path}</span><span className="bvp-de-file-size">{file.size_text || '—'}</span></div>; })}</div>}</div></td></tr>}
+                      {expanded && <tr className="bvp-de-detail-row"><td colSpan={5}><div className="bvp-de-file-drawer">{task.output_dir && <div className="bvp-de-dir-row"><span title={task.output_dir}>本地文件夹：<code>{task.output_dir}</code></span><button type="button" disabled={openingId !== null} onClick={() => void handleOpenTaskFolder(task)}><ProtoIcon name="folder" size={13} />在文件夹中打开</button></div>}{task.status !== 'completed' ? <div className="bvp-de-file-empty">{badge.retryable ? '下载未完成，可点击状态旁的刷新按钮重新下载。' : `正在处理：${task.progress_text || task.stage || task.message || '等待弈举投标助手执行'}`}</div> : files.length === 0 ? <div className="bvp-de-file-empty">解压目录已生成，暂未扫描到子文件，请点击「在文件夹中打开」查看。</div> : <div className="bvp-de-file-list">{files.map((file) => { const meta = fileMeta(file); return <div className="bvp-de-file-row" key={file.path || file.rel_path || file.name}><span className={`bvp-de-file-icon is-${meta.type}`}>{meta.label}</span><span className="bvp-de-file-path" title={file.path || file.rel_path || file.name}>{meta.path}</span><span className="bvp-de-file-size">{file.size_text || '—'}</span></div>; })}</div>}</div></td></tr>}
                     </React.Fragment>;
                   })}
                 </tbody></table>

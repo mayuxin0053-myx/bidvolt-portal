@@ -4,116 +4,13 @@ from __future__ import annotations
 
 import io
 import json
-import sys
 import urllib.error
-from pathlib import Path
 from unittest.mock import patch
-
-import pytest
-
-BACKEND_DIR = Path(__file__).resolve().parent.parent
-if str(BACKEND_DIR) not in sys.path:
-    sys.path.insert(0, str(BACKEND_DIR))
-
-
-@pytest.fixture()
-def public_client(tmp_path, monkeypatch):
-    db_file = tmp_path / 'public_mode.db'
-    cfg_file = tmp_path / 'config.toml'
-    cfg_file.write_text(
-        f"""
-[flask]
-secret_key = "test-public-secret"
-debug = false
-
-[default_admin]
-username = "admin"
-name = "测试管理员"
-email = "admin@test.local"
-password = "TestAdminPassword123"
-
-[database]
-uri = "sqlite:///{db_file.as_posix()}"
-
-[scraper]
-download_dir = "{(tmp_path / 'downloads').as_posix()}"
-base_url = "https://ecp.sgcc.com.cn/ecp2.0/ecpwcmcore/"
-page_size = 20
-initial_start_date = "2026-01-01"
-request_interval = 0.5
-allowed_doc_types = ["doci-bid"]
-allowed_purchase_types = ["物资"]
-
-[unzip]
-upload_dir = "{(tmp_path / 'unzip_uploads').as_posix()}"
-extract_dir = "{(tmp_path / 'unzip_extracted').as_posix()}"
-max_size_mb = 500
-allowed_extensions = ["zip"]
-
-[parser]
-engine = "pymupdf"
-upload_dir = "{(tmp_path / 'parse_uploads').as_posix()}"
-extract_dir = "{(tmp_path / 'parse_extracted').as_posix()}"
-max_size_mb = 500
-
-[bid_download]
-upload_dir = "{(tmp_path / 'downloads' / 'bid_books').as_posix()}"
-allowed_extensions = ["zip"]
-
-[chunked_upload]
-chunks_dir = "{(tmp_path / 'chunked_uploads').as_posix()}"
-ttl_hours = 24
-cleanup_interval_minutes = 60
-
-[logging]
-dir = "{(tmp_path / 'logs').as_posix()}"
-level = "WARNING"
-
-[preview]
-onlyoffice_url = ""
-internal_url = ""
-jwt_secret = ""
-jwt_header = "Authorization"
-
-[wecom]
-enabled = false
-webhook_url = ""
-
-[llm]
-default = "mock"
-
-[llm.mock]
-api_key = ""
-base_url = "https://api.openai.com/v1"
-model = "gpt-4o-mini"
-
-[[scraper.menu_pages]]
-menu_id = "2018032700291334"
-name = "招标公告"
-""".strip(),
-        encoding='utf-8',
-    )
-
-    monkeypatch.setenv('BIDVOLT_CONFIG_PATH', str(cfg_file))
-    monkeypatch.setenv('PORTAL_PUBLIC_MODE', '1')
-    monkeypatch.delenv('OPS_RESOLVE_BASE_URL', raising=False)
-    monkeypatch.delenv('OPS_RESOLVE_TOKEN', raising=False)
-
-    for mod_name in list(sys.modules.keys()):
-        if mod_name == 'app' or mod_name.startswith('app.'):
-            sys.modules.pop(mod_name, None)
-
-    from app import create_app
-    from app.routes.workbench_resolve import reset_resolve_rate_limiter
-
-    reset_resolve_rate_limiter()
-    app = create_app()
-    app.config['TESTING'] = True
-    app.config['PORTAL_PUBLIC_MODE'] = True
-    return app, app.test_client(), reset_resolve_rate_limiter
 
 
 class _DummyResp:
+    status = 200
+
     def __init__(self, payload: dict):
         self._data = json.dumps(payload, ensure_ascii=False).encode('utf-8')
 
@@ -170,7 +67,7 @@ def test_resolve_returns_503_when_upstream_not_configured(public_client):
 
 def test_resolve_proxies_workstations_and_handles_409_and_rate_limit(public_client):
     app, client, reset_limiter = public_client
-    app.config['OPS_RESOLVE_BASE_URL'] = 'http://ops.internal.test:9000'
+    app.config['OPS_RESOLVE_BASE_URL'] = 'https://ops.internal.test:9000'
     app.config['OPS_RESOLVE_TOKEN'] = 'svc-test-token'
     app.config['WORKBENCH_RESOLVE_RATE_LIMIT_IP'] = 5
     app.config['WORKBENCH_RESOLVE_RATE_LIMIT_USER'] = 3
@@ -186,6 +83,10 @@ def test_resolve_proxies_workstations_and_handles_409_and_rate_limit(public_clie
                 'workstations': [
                     {'name': '主工作站', 'workbench_url': 'http://192.168.10.20:8000/', 'extra': 'strip-me'},
                     {'name': '非法协议', 'workbench_url': 'javascript:alert(1)'},
+                    {'name': '错误端口', 'workbench_url': 'http://box.test:not-a-port'},
+                    {'name': '带凭据', 'workbench_url': 'https://user@box.test'},
+                    {'name': '无效地址', 'workbench_url': 'http://[broken'},
+                    {'name': {'data': 'unexpected'}, 'workbench_url': 'https://other.test'},
                 ]
             })
 
@@ -196,7 +97,7 @@ def test_resolve_proxies_workstations_and_handles_409_and_rate_limit(public_clie
         )
     assert resp.status_code == 200
     assert resp.headers.get('Cache-Control') == 'no-store'
-    assert captured['url'] == 'http://ops.internal.test:9000/internal/v1/workstations/resolve-by-account'
+    assert captured['url'] == 'https://ops.internal.test:9000/internal/v1/workstations/resolve-by-account'
     assert captured['auth'] == 'Bearer svc-test-token'
     assert captured['body'] == {'username': 'alice', 'company_name': '测试电力有限公司'}
     assert resp.get_json() == {

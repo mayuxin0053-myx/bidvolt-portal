@@ -1,10 +1,11 @@
+import type { ClientInstaller } from '../lib/clientInstaller';
 import React, { useEffect, useRef, useState } from 'react';
 import { isNewerVersion } from '../api/ukey';
 import type { NoticeThemeProps } from '../components/NoticeControls';
-import type { BidbotBridgeStatus, PortalConfig, PortalRoute } from '../types/api';
+import type { BidbotBridgeStatus, PortalRoute } from '../types/api';
 
 interface SupportPageProps extends NoticeThemeProps {
-  config: PortalConfig | null;
+  installer: ClientInstaller;
   bidbotStatus: BidbotBridgeStatus;
   onInstallOrConfigureBidbot: () => void;
   onOpenBuy: (model: 'both' | 'mini' | 'pro') => void;
@@ -40,12 +41,12 @@ function CardIcon({ index }: { index: number }) {
 }
 
 export const SupportPage: React.FC<SupportPageProps> = ({
-  config, bidbotStatus, onInstallOrConfigureBidbot, onOpenBuy, onNavigate, theme,
+  installer, bidbotStatus, onInstallOrConfigureBidbot, onOpenBuy, onNavigate, theme,
 }) => {
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
   const qrDialogRef = useRef<HTMLDialogElement>(null);
-  const latestPublishedVersion = config?.latest_client?.file_available ? config.latest_client.version : '';
+  const latestPublishedVersion = installer.version;
   const hasUpgrade = Boolean(bidbotStatus.reachable && bidbotStatus.version && latestPublishedVersion && isNewerVersion(bidbotStatus.version, latestPublishedVersion));
 
   useEffect(() => {

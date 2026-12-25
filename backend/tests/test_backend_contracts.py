@@ -13,6 +13,7 @@ import os
 import sys
 import time
 import zipfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -118,7 +119,6 @@ name = "招标公告"
 
     monkeypatch.setenv('BIDVOLT_CONFIG_PATH', str(cfg_file))
     monkeypatch.setenv('BIDVOLT_WORKBENCH_URL', 'http://192.168.10.20:8000')
-    monkeypatch.setenv('PORTAL_PUBLIC_MODE', '0')
 
     # 重新加载 app.config 确保使用隔离路径
     import importlib
@@ -141,6 +141,7 @@ name = "招标公告"
     flask_app = create_app(
         test_config={
             'TESTING': True,
+            'PORTAL_PUBLIC_MODE': False,
             'SQLALCHEMY_DATABASE_URI': f'sqlite:///{db_file.as_posix()}',
         }
     )
@@ -298,6 +299,99 @@ def test_legacy_notices_and_public_files_contract(app_ctx):
         'publish_time',
         'bid_doc_sell_end',
     }
+
+
+@pytest.fixture()
+def notice_client(app_ctx, monkeypatch):
+    """北京 18:00，UTC 10:00，刚过 17:00 获取截止时间一小时。"""
+    from app import db
+    from app.models import Notice
+    from app.utils import time_helpers
+
+    now = datetime(2026, 12, 25, 18)
+    cn = timezone(timedelta(hours=8))
+    monkeypatch.setattr(time_helpers, 'cn_now', lambda: now.replace(tzinfo=cn))
+    assert time_helpers.cn_now_naive() == now
+    assert time_helpers.fmt_cn_local(now.replace(tzinfo=timezone.utc)) == '2026-12-26 02:00'
+    assert time_helpers.fmt_cn_local(None, default='待定') == '待定'
+
+    with app_ctx.app_context():
+        # 让临时库中原有的演示数据不依赖测试当天的日期。
+        Notice.query.update({'bid_doc_sell_end': None, 'open_bid_time': None})
+        for nid, day, hour, kind, purchase in [
+            (872702, 16, 17, '招标公告', '物资'),
+            (872703, 17, 16, '采购公告', '服务'),
+            (872704, 11, 18, '招标公告', '物资'),
+            (872705, 13, 19, '招标公告', '服务'),
+            (872706, 13, 20, '采购公告', '物资'),
+            (872707, 10, None, '招标公告', '物资'),
+        ]:
+            db.session.add(Notice(
+                notice_id=nid, project_name=f'时区测试工程 {day}', doc_type='doci-bid',
+                notice_type_name=kind, purchase_type=purchase,
+                publish_time=datetime(2026, 12, day),
+                bid_doc_sell_start=datetime(2026, 12, day, 16, 35),
+                bid_doc_sell_end=now.replace(hour=hour) if hour else None,
+                open_bid_time=datetime(2027, 1, 6, 9),
+                created_at=datetime(2026, 12, 16, 15, 15),
+                updated_at=datetime(2026, 12, 25, 20, 30),
+            ))
+        db.session.commit()
+    return app_ctx.test_client()
+
+
+def test_beijing_notice_times_and_utc_audit_times(notice_client):
+    summary = notice_client.get('/api/portal/notices?keyword=872702').get_json()['items'][0]
+    detail = notice_client.get('/api/portal/notices/872702').get_json()['notice']
+    for notice in (summary, detail):
+        assert notice['ended'] is True
+        assert notice['publish_time'] == '2026-12-16 00:00'
+        assert notice['bid_doc_sell_start'] == '2026-12-16 16:35'
+        assert notice['bid_doc_sell_end'] == '2026-12-25 17:00'
+        assert notice['open_bid_time'] == '2027-01-06 09:00'
+    assert detail['created_at'] == '2026-12-16 23:15'
+    assert detail['updated_at'] == '2026-12-26 04:30'
+    assert notice_client.get('/api/portal/stats').get_json()['active_notice_count'] == 3
+
+
+def test_ongoing_first_pagination_and_filters(notice_client):
+    def listing(**params):
+        return notice_client.get('/api/portal/notices', query_string={
+            'keyword': '时区测试工程', **params,
+        }).get_json()
+
+    def ids(result):
+        return [n['notice_id'] for n in result['items']]
+
+    first = listing(per_page=2)
+    assert (first['total'], first['total_pages'], first['has_next']) == (6, 3, True)
+    assert ids(first) == [872706, 872705]
+    assert ids(listing(page=2, per_page=2)) == [872704, 872703]
+    last = listing(page=3, per_page=2)
+    assert ids(last) == [872702, 872707]
+    assert not last['has_next']
+    # 截止时刻相等仍在进行中；缺失截止时间不进入任一状态筛选。
+    ongoing = listing(status='ongoing')
+    assert ids(ongoing) == [872706, 872705, 872704]
+    assert all(not n['ended'] for n in ongoing['items'])
+    assert ids(listing(status='ended')) == [872703, 872702]
+    assert ids(listing(notice_type='招标公告', purchase_type='物资', status='ongoing')) == [872704]
+    assert ids(listing(keyword='87270', purchase_type='服务')) == [872705, 872703]
+
+
+def test_legacy_notice_and_download_deadlines(notice_client):
+    login = notice_client.post('/api/portal/login', json={'username': 'zhanggong', 'password': 'Demo@2026'})
+    assert login.status_code == 200
+    ended = notice_client.get('/api/notices?keyword=872702&status=ended').get_json()['items']
+    assert len(ended) == 1 and ended[0]['ended'] is True
+    assert ended[0]['bid_doc_sell_end'] == '2026-12-25'
+    assert not notice_client.get('/api/notices?keyword=872702&status=ongoing').get_json()['items']
+    info = notice_client.get('/api/notices/872702/lot-info').get_json()
+    assert not info['can_bid_dl'] and '已截止' in info['bid_dl_reason']
+    for suffix in ('', '/batch'):
+        result = notice_client.post('/api/notices/872702/bid-download-tasks' + suffix, json={})
+        assert result.status_code == 400 and '已截止' in result.get_json()['error']
+    assert '采购 1 · 招标 2' in notice_client.get('/').get_data(as_text=True)
 
 
 def test_ukey_bidbot_download_unzip_and_handoff_full_loop(app_ctx):

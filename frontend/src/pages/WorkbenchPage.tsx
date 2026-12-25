@@ -15,6 +15,7 @@ import {
   rememberWorkbenchOrigin,
   type WorkbenchSession,
 } from '../lib/workbenchSession';
+import { rememberLoginCompany, type RecoveryLogin } from '../lib/workbenchRecovery';
 import type { BidbotBridgeStatus, HelperLoginResponse, WorkstationCandidate } from '../types/api';
 
 interface WorkbenchPageProps extends NoticeThemeProps {
@@ -45,6 +46,7 @@ const icon = (path: string) => (
 
 export interface WorkbenchLoginFormProps {
   initialWorkbenchUrl?: string;
+  recovery?: RecoveryLogin;
   submitLabel?: string;
   disabled?: boolean;
   onLoginSuccess: (res: HelperLoginResponse) => void;
@@ -58,23 +60,25 @@ export interface WorkbenchLoginFormProps {
 }
 
 export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
+  recovery,
   submitLabel = '登录',
   disabled = false,
   onLoginSuccess,
   onInstallBidbot,
   renderActions,
 }) => {
-  const [account, setAccount] = useState('');
+  const [account, setAccount] = useState(recovery?.username || '');
   const [password, setPassword] = useState('');
   const [visible, setVisible] = useState(false);
 
   // 409 ACCOUNT_AMBIGUOUS 时原地动态展开 1 个企业全称输入框（绝不做下拉联想）
-  const [showCompanyField, setShowCompanyField] = useState(false);
+  const [showCompanyField, setShowCompanyField] = useState(Boolean(recovery?.requireCompany));
   const [companyName, setCompanyName] = useState('');
 
   // 多台工作站候选（选定前绝不向工作站发送密码）
-  const [candidates, setCandidates] = useState<WorkstationCandidate[]>([]);
+  const [candidates, setCandidates] = useState<WorkstationCandidate[]>(recovery?.candidates || []);
   const [selectedUrl, setSelectedUrl] = useState('');
+  const [updatedOrigin, setUpdatedOrigin] = useState(recovery?.updatedOrigin);
 
   // 输入账密后自动匹配写入企业工作站地址（只读回显，非手动自定义地址；查址仅传 username/company_name，绝不发送密码）
   const [autoResolving, setAutoResolving] = useState(false);
@@ -143,6 +147,7 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
 
   const resetResolveContext = () => {
     resolveSeqRef.current++;
+    setUpdatedOrigin(undefined);
     setAutoResolving(false);
     setAutoResolvedStation(null);
     setAutoResolveHint('idle');
@@ -190,7 +195,13 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
     const hasPassword = password.trim().length > 0;
     const cleanCompany = showCompanyField ? companyName.trim() : '';
 
-    if (!cleanAccount || !hasPassword || (showCompanyField && !cleanCompany)) {
+    if (
+      !cleanAccount
+      || !hasPassword
+      || (showCompanyField && !cleanCompany)
+      || (updatedOrigin && cleanAccount === recovery?.username)
+      || candidates.length > 1
+    ) {
       setAutoResolving(false);
       return undefined;
     }
@@ -254,7 +265,7 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
     return () => {
       window.clearTimeout(timer);
     };
-  }, [account, password, companyName, showCompanyField, autoResolvedStation?.key]);
+  }, [account, password, companyName, showCompanyField, autoResolvedStation?.key, updatedOrigin, recovery?.username, candidates.length]);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -291,7 +302,13 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
       let targetUrl = '';
       let targetName = '';
 
-      if (candidates.length > 1 && selectedUrl) {
+      if (updatedOrigin && cleanAccount === recovery?.username) {
+        // 盒子重启时直接登录助手已确认的新地址，避免再次查到旧心跳。
+        targetUrl = targetName = updatedOrigin;
+      } else if (candidates.length > 1 && !selectedUrl) {
+        setFormNotice({ type: 'info', text: '请选择要连接的企业工作站' });
+        return;
+      } else if (candidates.length > 1 && selectedUrl) {
         const picked = candidates.find((c) => c.workbench_url === selectedUrl);
         targetUrl = selectedUrl;
         targetName = picked?.name || selectedUrl;
@@ -358,6 +375,14 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
         });
         clearPassword();
         rememberWorkbenchOrigin(loginRes.workbench_url || targetUrl);
+        rememberLoginCompany(
+          loginRes,
+          showCompanyField
+            ? cleanCompany
+            : cleanAccount === recovery?.username
+              ? recovery?.companyName
+              : undefined,
+        );
         onLoginSuccess(loginRes);
       } catch (err) {
         clearPassword();
@@ -443,15 +468,18 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
     ? buildWorkbenchFallbackLoginUrl(fallbackStation.workbench_url, fallbackStation.username)
     : '';
 
+  const recoveredOrigin = updatedOrigin && account.trim() === recovery?.username ? updatedOrigin : '';
   const selectedCandidate = candidates.length > 1
-    ? candidates.find((ws) => ws.workbench_url === selectedUrl) || candidates[0]
+    ? candidates.find((ws) => ws.workbench_url === selectedUrl) || null
     : null;
-  const displayedWorkstationUrl = selectedCandidate?.workbench_url
-    || autoResolvedStation?.workbench_url
+  const displayedWorkstationUrl = recoveredOrigin
+    || selectedCandidate?.workbench_url
+    || (candidates.length <= 1 ? autoResolvedStation?.workbench_url : '')
     || fallbackStation?.workbench_url
     || '';
-  const matchedStationName = selectedCandidate?.name
-    || autoResolvedStation?.name
+  const matchedStationName = recoveredOrigin
+    || selectedCandidate?.name
+    || (candidates.length <= 1 ? autoResolvedStation?.name : '')
     || fallbackStation?.name
     || '';
 
@@ -464,6 +492,10 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
     addressStatusLabel = matchedStationName && matchedStationName !== displayedWorkstationUrl
       ? `✓ 已自动写入 · ${matchedStationName}`
       : '✓ 已自动写入';
+  } else if (candidates.length > 1 && !selectedUrl) {
+    addressStatusState = 'pending';
+    addressStatusLabel = '待选择工作站';
+    addressPlaceholder = '请在下方列表选择要连接的企业工作站';
   } else if (autoResolving) {
     addressStatusState = 'resolving';
     addressStatusLabel = '正在自动匹配…';

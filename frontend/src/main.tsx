@@ -4,6 +4,7 @@ import './styles/prototype-base.css';
 import './styles/prototype-pages.css';
 import './styles/prototype-dynamic.css';
 import './styles/prototype-overrides.css';
+import './styles/ended-action-disabled.css';
 import './styles/home-immersive.css';
 import './styles/notices-hall.css';
 import './styles/notice-detail.css';

@@ -10,16 +10,14 @@
 """
 
 import logging
-import os
-from datetime import datetime
 from urllib.parse import urlencode, urlparse
 
-from flask import Blueprint, jsonify, request, url_for
+from flask import Blueprint, current_app, jsonify, make_response, request, url_for
 from flask_login import current_user, login_required, login_user, logout_user
-from sqlalchemy import func
+from sqlalchemy import and_, case, func
 
 from app import db
-from app.config import PORTAL_CONFIG, PREVIEW_CONFIG
+from app.config import ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL, PORTAL_CONFIG, PREVIEW_CONFIG
 from app.models import (
     BidDownloadTask,
     ClientVersion,
@@ -31,8 +29,9 @@ from app.models import (
 )
 from app.routes.notices import _apply_keyword_filter
 from app.routes.unzip import _format_file_size, _get_owned_task as _get_owned_unzip_task
+from app.services.ops_client import ops_configured
 from app.utils.permissions import scope_query
-from app.utils.time_helpers import fmt_cn
+from app.utils.time_helpers import cn_now_naive, fmt_cn, fmt_cn_local
 
 logger = logging.getLogger(__name__)
 
@@ -70,12 +69,23 @@ def _latest_published_client():
         version=v.version,
         _external=False,
     )
-    data['file_available'] = bool(v.file_path and os.path.isfile(v.file_path))
+    from app.routes.client_versions import _resolve_client_package_file
+    resolved_path, _ = _resolve_client_package_file(v.file_path or '')
+    data['file_available'] = bool(resolved_path)
     return data
 
 
+def _serialize_notice_times(n, now):
+    return {
+        'ended': n.bid_doc_sell_end is not None and n.bid_doc_sell_end < now,
+        'publish_time': fmt_cn_local(n.publish_time, default=''),
+        'bid_doc_sell_start': fmt_cn_local(n.bid_doc_sell_start, default=''),
+        'bid_doc_sell_end': fmt_cn_local(n.bid_doc_sell_end, default=''),
+        'open_bid_time': fmt_cn_local(n.open_bid_time, default=''),
+    }
+
+
 def _serialize_notice_summary(n, now):
-    ended = bool(n.bid_doc_sell_end and n.bid_doc_sell_end < now)
     lots = n.lots.order_by(NoticeLot.id.asc()).all()
     pkg_count = sum((lot.package_count or lot.packages.count()) for lot in lots)
     first_lot = None
@@ -99,11 +109,7 @@ def _serialize_notice_summary(n, now):
         'publish_org_name': n.publish_org_name or '',
         'bid_org': n.bid_org or '',
         'bid_agent': n.bid_agent or '',
-        'ended': ended,
-        'publish_time': fmt_cn(n.publish_time, '%Y-%m-%d %H:%M', default=''),
-        'bid_doc_sell_start': fmt_cn(n.bid_doc_sell_start, '%Y-%m-%d', default=''),
-        'bid_doc_sell_end': fmt_cn(n.bid_doc_sell_end, '%Y-%m-%d %H:%M', default=''),
-        'open_bid_time': fmt_cn(n.open_bid_time, '%Y-%m-%d %H:%M', default=''),
+        **_serialize_notice_times(n, now),
         'lot_count': len(lots),
         'package_count': pkg_count,
         'first_lot': first_lot,
@@ -111,7 +117,6 @@ def _serialize_notice_summary(n, now):
 
 
 def _serialize_notice_detail(n, now):
-    ended = bool(n.bid_doc_sell_end and n.bid_doc_sell_end < now)
     return {
         'id': n.id,
         'notice_id': n.notice_id,
@@ -127,10 +132,7 @@ def _serialize_notice_detail(n, now):
         'bid_agent': n.bid_agent or '',
         'bid_agent_addr': n.bid_agent_addr or '',
         'publish_org_name': n.publish_org_name or '',
-        'publish_time': fmt_cn(n.publish_time, '%Y-%m-%d %H:%M', default=''),
-        'bid_doc_sell_start': fmt_cn(n.bid_doc_sell_start, '%Y-%m-%d %H:%M', default=''),
-        'bid_doc_sell_end': fmt_cn(n.bid_doc_sell_end, '%Y-%m-%d %H:%M', default=''),
-        'open_bid_time': fmt_cn(n.open_bid_time, '%Y-%m-%d %H:%M', default=''),
+        **_serialize_notice_times(n, now),
         'open_bid_addr': n.open_bid_addr or '',
         'change_content': n.change_content or '',
         'win_content': n.win_content or '',
@@ -138,7 +140,6 @@ def _serialize_notice_detail(n, now):
         'tel': n.tel or '',
         'email': n.email or '',
         'pay_mode_name': n.pay_mode_name or '',
-        'ended': ended,
         'created_at': fmt_cn(n.created_at, default=''),
         'updated_at': fmt_cn(n.updated_at, default=''),
         'scan': n.scan_cache.to_dict() if n.scan_cache else None,
@@ -152,14 +153,21 @@ def _serialize_notice_detail(n, now):
 @bp.route('/config')
 def api_portal_config():
     """返回官网跨系统接入配置与最新已发布 UKey 客户端版本。"""
-    return jsonify({
+    resp = make_response(jsonify({
         'workbench_default_url': PORTAL_CONFIG['workbench_default_url'],
         'ops_auth_mode': PORTAL_CONFIG['ops_auth_mode'],
         'ops_auth_url': PORTAL_CONFIG['ops_auth_url'],
         'ukey_daemon_url': PORTAL_CONFIG['ukey_daemon_url'],
         'onlyoffice_configured': bool(PREVIEW_CONFIG.get('onlyoffice_url')),
+        'download_recording_enabled': ops_configured(),
+        'allow_public_notice_download_all': bool(current_app.config.get(
+            'ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL',
+            ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL,
+        )),
         'latest_client': _latest_published_client(),
-    })
+    }), 200)
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
 
 
 @bp.route('/session')
@@ -220,7 +228,7 @@ def api_portal_logout():
 @bp.route('/stats')
 def api_portal_stats():
     """首页公告统计指标（全部基于既有 Notice / NoticeLot / NoticeLotPackage 实时查询）。"""
-    now = datetime.utcnow()
+    now = cn_now_naive()
     notice_count = db.session.query(func.count(Notice.id)).scalar() or 0
     bid_notice_count = (
         db.session.query(func.count(Notice.id))
@@ -256,7 +264,8 @@ def api_portal_notices():
     status = request.args.get('status', '').strip()
     keyword = request.args.get('keyword', '').strip()
 
-    now = datetime.utcnow()
+    now = cn_now_naive()
+    ongoing = and_(Notice.bid_doc_sell_end.isnot(None), Notice.bid_doc_sell_end >= now)
     query = Notice.query
     if doc_type:
         query = query.filter_by(doc_type=doc_type)
@@ -265,12 +274,14 @@ def api_portal_notices():
     if purchase_type:
         query = query.filter_by(purchase_type=purchase_type)
     if status == 'ongoing':
-        query = query.filter(Notice.bid_doc_sell_end >= now)
+        query = query.filter(ongoing)
     elif status == 'ended':
         query = query.filter(Notice.bid_doc_sell_end < now)
     query = _apply_keyword_filter(query, keyword)
 
-    pagination = query.order_by(Notice.publish_time.desc(), Notice.id.desc()).paginate(
+    pagination = query.order_by(
+        case((ongoing, 0), else_=1), Notice.publish_time.desc(), Notice.id.desc()
+    ).paginate(
         page=page, per_page=per_page, error_out=False
     )
 
@@ -306,7 +317,7 @@ def api_portal_notice_detail(notice_id):
     """公开公告详情 JSON API，透出 Notice 原始字段及扫描摘要。"""
     notice = Notice.query.filter_by(notice_id=notice_id).first_or_404()
     return jsonify({
-        'notice': _serialize_notice_detail(notice, datetime.utcnow()),
+        'notice': _serialize_notice_detail(notice, cn_now_naive()),
     })
 
 

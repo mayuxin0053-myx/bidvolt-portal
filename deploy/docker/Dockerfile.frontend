@@ -1,0 +1,53 @@
+# syntax=docker/dockerfile:1.7
+# ==============================================================================
+# BidVolt 官网前端 + 公网入口 Nginx 多阶段镜像
+# 构建上下文：仓库根目录（../..），直接使用已合入 dev 最新版的 frontend/ 源码。
+# ==============================================================================
+
+FROM node:20-alpine AS frontend-builder
+
+WORKDIR /src/frontend
+
+# 构建期可注入的前端默认参数（均非密钥）
+ARG VITE_DEFAULT_WORKBENCH_URL=
+ARG VITE_UKEY_DAEMON_URL=http://127.0.0.1:58902/UTCDaemon/
+ENV VITE_DEFAULT_WORKBENCH_URL=${VITE_DEFAULT_WORKBENCH_URL}
+ENV VITE_UKEY_DAEMON_URL=${VITE_UKEY_DAEMON_URL}
+
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+COPY frontend/ ./
+RUN npm run build
+
+
+FROM nginx:1.27-alpine AS runtime
+
+ENV TZ=Asia/Shanghai \
+    NGINX_ENVSUBST_FILTER=^PORTAL_ \
+    PORTAL_SERVER_NAME=_ \
+    PORTAL_BACKEND_HOST=portal-backend \
+    PORTAL_BACKEND_PORT=8080 \
+    PORTAL_API_CACHE_TTL=45s \
+    PORTAL_DOWNLOAD_RATE_LIMIT=0 \
+    PORTAL_RATE_GENERAL=20r/s \
+    PORTAL_RATE_RESOLVE=10r/m \
+    PORTAL_RATE_WRITE=5r/s \
+    PORTAL_DL_CONN_LIMIT=4 \
+    PORTAL_RESOLVE_BURST=5
+
+RUN apk add --no-cache tzdata \
+    && mkdir -p /var/cache/nginx/portal_api /data/client_packages \
+    && chown -R nginx:nginx /var/cache/nginx /data/client_packages \
+    && rm -f /etc/nginx/conf.d/default.conf
+
+# 拷贝编译后的前端静态资源与 3D 展示资源（public/assets/* 已随 vite build 产物进入 dist/）
+COPY --from=frontend-builder /src/frontend/dist /usr/share/nginx/html
+
+# 使用官方 Nginx 模板机制，仅替换 PORTAL_* 环境变量，避免破坏 Nginx 内置 $变量
+COPY deploy/docker/nginx/default.conf.template /etc/nginx/templates/default.conf.template
+
+EXPOSE 80
+
+HEALTHCHECK --interval=20s --timeout=5s --start-period=10s --retries=3 \
+    CMD wget -q -O /dev/null http://127.0.0.1/nginx-health || exit 1

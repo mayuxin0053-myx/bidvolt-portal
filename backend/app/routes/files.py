@@ -11,11 +11,15 @@ import os
 import zipfile
 from urllib.parse import quote
 
-from flask import Blueprint, Response, abort, jsonify, render_template, request, send_file, url_for
+from flask import Blueprint, Response, abort, current_app, jsonify, make_response, render_template, request, send_file, url_for
 from flask_login import current_user
 
 from app import db
-from app.config import PREVIEW_CONFIG
+from app.config import (
+    ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL,
+    NOTICE_DOWNLOAD_ALL_MAX_MB,
+    PREVIEW_CONFIG,
+)
 from app.models import Notice, NoticeScanCache
 from app.utils.embed_extract import (
     extract_embedding,
@@ -255,10 +259,31 @@ def api_notice_files_download_all(notice_id):
     """打包下载公告的所有文件。
 
     自动解压子压缩文件，去掉子目录只保留一级，文件名冲突自动重命名。
+    公网部署时可通过 ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL=0 关闭实时内存打包，
+    并通过 NOTICE_DOWNLOAD_ALL_MAX_MB（默认 50 MB）兜底防止高并发 OOM。
     """
+    allow_download_all = bool(
+        current_app.config.get(
+            'ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL',
+            ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL,
+        )
+    )
+    if not allow_download_all:
+        resp = make_response(jsonify({
+            'code': 'PUBLIC_DOWNLOAD_ALL_DISABLED',
+            'message': '公网官网已关闭公告附件全量打包下载，请查看单文件列表或前往企业工作台操作',
+        }), 410)
+        resp.headers['Cache-Control'] = 'no-store'
+        return resp
+
     notice = Notice.query.filter_by(notice_id=notice_id).first_or_404()
     if not notice.file_path or not os.path.isdir(notice.file_path):
         abort(404)
+
+    max_mb = int(
+        current_app.config.get('NOTICE_DOWNLOAD_ALL_MAX_MB', NOTICE_DOWNLOAD_ALL_MAX_MB) or 50
+    )
+    max_bytes = max(1, max_mb) * 1024 * 1024
 
     collected = []
     names_seen = set()
@@ -284,6 +309,15 @@ def api_notice_files_download_all(notice_id):
                             collected.append((emb_unique, emb_data))
                 except Exception:
                     pass
+
+        total_bytes = sum(len(item_bytes) for _, item_bytes in collected)
+        if total_bytes > max_bytes:
+            resp = make_response(jsonify({
+                'code': 'NOTICE_ARCHIVE_TOO_LARGE',
+                'message': f'公告附件总大小超过单次打包上限（{max_mb} MB），请改用单文件下载',
+            }), 413)
+            resp.headers['Cache-Control'] = 'no-store'
+            return resp
 
     if not collected:
         abort(404, '没有可下载的文件')

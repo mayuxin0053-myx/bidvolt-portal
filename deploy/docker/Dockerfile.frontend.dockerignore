@@ -1,0 +1,13 @@
+# 仅允许前端源码与 Nginx 模板进入构建上下文，严禁带入 安装包、后端或本地数据
+*
+!frontend/
+!frontend/**
+frontend/node_modules
+frontend/node_modules/**
+frontend/dist
+frontend/dist/**
+frontend/.env*
+!deploy/
+!deploy/docker/
+!deploy/docker/nginx/
+!deploy/docker/nginx/default.conf.template

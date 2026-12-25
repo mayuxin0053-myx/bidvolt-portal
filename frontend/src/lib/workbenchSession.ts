@@ -5,6 +5,18 @@ export type Handoff = WorkbenchHandoffResponse['handoff'];
 export type WorkbenchSession = HelperWorkbenchSession;
 
 export const WORKBENCH_WINDOW_NAME = 'bidvolt_workbench_window';
+export const PORTAL_WINDOW_NAME = 'bidvolt_portal_window';
+
+export function ensurePortalWindowName(): void {
+  try {
+    if (typeof window === 'undefined' || ('top' in window && window.top !== window)) return;
+    if (window.name !== PORTAL_WINDOW_NAME) window.name = PORTAL_WINDOW_NAME;
+  } catch {
+    // 窗口属性访问受限时仍允许官网正常加载。
+  }
+}
+
+ensurePortalWindowName();
 
 const LEGACY_LOCAL_SESSION_KEYS = [
   'bidvolt_portal_workbench_session_v1',

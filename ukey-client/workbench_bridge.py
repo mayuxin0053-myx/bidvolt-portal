@@ -13,6 +13,7 @@
    - 所有原包上传完成后，统一触发 1 次 `POST /api/projects/{project_id}/parse`（带批次级 `Idempotency-Key`）；
    - 解析返回 HTTP 402（INSUFFICIENT_CREDITS）时仍静默按送标成功（status=submitted, parse_status=pending_credits）处理，绝不报错；
    - 途中遇 401（SESSION_REVOKED）或 403（PASSWORD_CHANGE_REQUIRED）暂停并保留既有 project_id 与已传完原包状态，重登/改密后自动续传；
+   - 再次送标先按项目幂等键核对项目；上传或解析遇 404 时整批最多恢复一次，区分项目删除与单原包丢失；
 5. 项目自动命名规则：
    - 仅 1 个原包时沿用单包规则：有完整分包名直接用分包名；纯序号（如 包01）拼成「项目简称 - 包01」；无分包直接用压缩包去后缀名；
    - 多个原包合并进同一项目时：优先「项目简称 - 分标名（共 N 个包）」或清晰分标/项目简称 + 包数提示，绝不含脏路径，兜底 1-200 字。
@@ -34,30 +35,35 @@ import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlparse
 
 import app_config
-from local_tasks import ArchiveValidationError, LocalDownloadManager
+from local_tasks import ArchiveValidationError, LocalDownloadManager, lot_identity, normalize_lot_field
 
 logger = logging.getLogger(__name__)
 
 MAX_HELPER_TOKEN_TTL_SEC = 30 * 60
 DEFAULT_CHUNK_SIZE = 1024 * 1024  # 1 MiB
+# 对齐盒端 B-1：大包分片合并与整包校验上限 5 分钟（300 秒）；
+# 单片 PUT /chunks/{index} 仍保持 30.0 秒，建项/初始化/解析保持 15.0 秒不变。
+UPLOAD_COMPLETE_TIMEOUT_SEC = 300.0
 
-# 正式官网 + 本机开发官网 origin 白名单
+# 正式官网 + 本机开发/预览官网 origin 白名单
 DEFAULT_TRUSTED_PORTAL_ORIGINS = {
     "http://127.0.0.1:5173",
     "http://localhost:5173",
+    "http://127.0.0.1:5174",
+    "http://localhost:5174",
     "http://127.0.0.1:8080",
     "http://localhost:8080",
     "https://www.yijutoubiao.com",
     "https://yijutoubiao.com",
 }
 
-# 本机模拟/开发允许的工作站回环端口（严禁放行 58910 助手自身、58902 优泰、5173 前端、8080 官网、8090 本地存储、8091 模拟运营）
+# 本机模拟/开发允许的工作站回环端口（严禁放行 58910 助手自身、58902 优泰、5173/5174 前端、8080 官网、8090 本地存储、8091 模拟运营）
 DEFAULT_LOCAL_WORKBENCH_PORTS = {8000, 8092, 8093, 18080, 18092}
-FORBIDDEN_LOCAL_PORTS = {58910, 58902, 5173, 8080, 8090, 8091}
+FORBIDDEN_LOCAL_PORTS = {58910, 58902, 5173, 5174, 8080, 8090, 8091}
 
 # 纯序号分包名匹配（如：包1、包01、第1包、第02分包、A01包、包A01、01、分包2、标包01）
 _PURE_SEQ_PKG_RE = re.compile(
@@ -109,7 +115,7 @@ def is_trusted_portal_origin(origin: str | None) -> bool:
     if not origin or origin in ("*", "null"):
         return False
     norm = app_config.normalize_workbench_origin(origin)
-    return bool(norm and norm == origin.strip().rstrip("/") and norm in get_trusted_portal_origins())
+    return bool(norm and norm == origin.strip() and norm in get_trusted_portal_origins())
 
 
 def _get_allowed_local_workbench_ports() -> set[int]:
@@ -146,13 +152,13 @@ def _is_rfc1918_ipv4(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> b
     return isinstance(ip_obj, ipaddress.IPv4Address) and any(ip_obj in net for net in _RFC1918_NETS)
 
 
-def validate_workbench_origin(raw_url: Any) -> str:
+def validate_workbench_origin(raw_url: Any, *, allow_configured: bool = True) -> str:
     """严格校验目标工作站 origin（禁止路径/凭据/反斜杠/公网域名或 FakeIP/非工作站本地端口）。"""
     norm = app_config.normalize_workbench_origin(raw_url)
-    if not norm:
+    if not norm or any(ch in str(raw_url) for ch in "@?#;"):
         raise WorkbenchBridgeError(400, "INVALID_ORIGIN", "工作站地址格式无效，请填写合法的企业内网工作站地址")
 
-    if norm in _get_extra_trusted_workbench_origins():
+    if allow_configured and norm in _get_extra_trusted_workbench_origins():
         return norm
 
     parsed = urlparse(norm)
@@ -175,9 +181,13 @@ def validate_workbench_origin(raw_url: Any) -> str:
         pass
 
     # 3) 企业内网主机名：仅允许单标签主机名或明确内网后缀（绝不通过 DNS 放行任意公网域名，防 FakeIP/DNS 重绑定）
+    # 单标签也必须是主机名，不能把整数/十六进制 IP 或转义字符当作内网主机。
+    internal_suffixes = (".local", ".lan", ".internal", ".corp", ".intranet", ".home.arpa")
     if (
-        "." not in host
-        or host.endswith((".local", ".lan", ".internal", ".corp", ".intranet", ".home.arpa"))
+        len(host) <= 253
+        and ("." not in host or host.endswith(internal_suffixes))
+        and not re.fullmatch(r"(?:[0-9]+|0x[0-9a-f]+)", host)
+        and all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in host.split("."))
     ):
         return norm
 
@@ -240,6 +250,7 @@ def build_bid_project_name(
     archive_name: str = "",
     archive_names: list[str] | None = None,
     archive_count: int | None = None,
+    lot_count: int = 1,
 ) -> str:
     """生成写标项目名称（安全兜底 1-200 字，不含脏路径）：
     1. 仅 1 个原包时沿用单包规则：
@@ -258,6 +269,8 @@ def build_bid_project_name(
     title = _sanitize_name_segment(notice_title)
     pkg = _sanitize_name_segment(package_name)
 
+    if lot_count > 1:
+        return f"{_short_project_name(title)}（{lot_count}个分标/共{count}个包）"
     if count > 1:
         short_notice = _short_project_name(title, "") if title else ""
         if short_notice and lot:
@@ -301,23 +314,17 @@ def build_bid_project_name(
 
 def build_project_idempotency_key(
     notice_id: str,
-    lot_code: str,
-    archive_sha256s: list[str],
+    lot_code: str = "",
+    archive_sha256s: list[str] | None = None,
+    *,
+    lot_codes: list[str] | None = None,
 ) -> str:
-    """项目/分标批次级 Idempotency-Key（对齐博哥 20:00 升级版 B2）：
-    由 `["project", notice_id, lot_code, sorted_archive_sha256s]` 计算 64 位小写 SHA-256。
-    建项 `POST /api/projects` 与整批解析 `POST /api/projects/{project_id}/parse` 共用此键，
-    明确与单原包 `client_file_id` 拆开防撞车。
-    """
-    sorted_hashes = sorted(str(s or "").strip().lower() for s in archive_sha256s if str(s or "").strip())
-    payload = [
-        "project",
-        str(notice_id or "").strip(),
-        str(lot_code or "").strip(),
-        sorted_hashes,
-    ]
+    """建项和解析共享稳定的批次键；单包上传 ID 仍绑定原件的真实字节。"""
+    codes = sorted({normalize_lot_field(code) for code in (lot_codes or [lot_code])})
+    hashes = sorted({h.strip().lower() for h in archive_sha256s or [] if h.strip()})
+    payload = ["project", str(notice_id or "").strip(), codes[0] if len(codes) == 1 else codes, hashes]
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest().lower()
+    return hashlib.sha256(raw).hexdigest()
 
 
 def build_archive_client_file_id(
@@ -353,11 +360,12 @@ def build_idempotency_key(
 
 
 class WorkbenchBridgeError(Exception):
-    def __init__(self, http_status: int, code: str, message: str) -> None:
+    def __init__(self, http_status: int, code: str, message: str, *, workbench_url: str = "") -> None:
         super().__init__(message)
         self.http_status = http_status
         self.code = code
         self.message = message
+        self.workbench_url = workbench_url
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -408,7 +416,8 @@ def _http_request_json(
     except urllib.error.HTTPError as exc:
         status = int(exc.code)
         try:
-            err_bytes = exc.read(1024 * 1024)
+            with exc:
+                err_bytes = exc.read(1024 * 1024)
             parsed = json.loads(err_bytes.decode("utf-8")) if err_bytes else {}
             if not isinstance(parsed, dict):
                 parsed = {}
@@ -513,6 +522,68 @@ class WorkbenchSessionManager:
             return max_exp
         return parsed
 
+    def _save_origin_locked(self, origin: str) -> None:
+        """在会话锁内串行写地址，避免旧请求迟到覆盖新登录的配置。"""
+        self._workbench_url = origin
+        try:
+            app_config.save_workbench_url_only(origin)
+        except Exception:
+            logger.warning("保存 workbench_url 到 config.toml 失败")
+
+    def refresh_origin(self, workbench_url: str) -> dict[str, Any]:
+        """只用内存令牌验真云端新地址，切址不延长原会话。"""
+        with self._lock:
+            old_origin, token, user, _, epoch = self.snapshot_credentials()
+            # 自动换址不使用手动配置的额外信任例外。
+            new_origin = validate_workbench_origin(workbench_url, allow_configured=False)
+            if new_origin == old_origin:
+                return {**self.get_session_summary(), "switched": False, "reason": "SAME_ORIGIN"}
+
+        status, data = _http_request_json(
+            "GET", f"{new_origin}/api/auth/me", headers={"X-Helper-Token": token}, timeout=6.0,
+        )
+        if status not in (200, 401):
+            code = "WORKBENCH_TIMEOUT" if status == 504 else "VERIFY_FAILED"
+            message = "连接新地址工作站超时，请检查公司办公网连接" if status == 504 else "新地址工作站验真失败，请稍后重试"
+            error = _extract_error(status, data, code, message)
+            # 新地址尚未验真，不向浏览器转发可能回显凭据的错误正文。
+            safe_code = error.code if token not in error.code and re.fullmatch(r"[A-Z0-9_]{1,80}", error.code) else code
+            raise WorkbenchBridgeError(status, safe_code, message)
+
+        if status == 200:
+            new_user = data.get("user") if isinstance(data.get("user"), dict) else data
+            new_name = str(new_user.get("username") or "")
+            old_id, new_id = user.get("id"), new_user.get("id")
+            both_have_id = old_id not in (None, "") and new_id not in (None, "")
+            if (
+                not new_name.strip()
+                or new_name != str(user.get("username") or "")
+                or (both_have_id and str(old_id) != str(new_id))
+            ):
+                raise WorkbenchBridgeError(409, "WORKSTATION_USER_MISMATCH", "新地址工作站账号与当前登录账号不一致，请重新登录")
+
+        with self._lock:
+            if self._epoch != epoch:
+                raise WorkbenchBridgeError(401, "SESSION_REVOKED", "工作台会话已切换或失效，请重新登录")
+            verified_expiry = self._cap_expiry(data.get("expires_at"))
+            if status == 401 or verified_expiry <= _now_utc():
+                self.invalidate_if_epoch(epoch)
+                self._epoch += 1
+                self._save_origin_locked(new_origin)
+                raise WorkbenchBridgeError(
+                    401, "SESSION_REVOKED", "工作站地址已更新，原有登录会话已失效，请重新登录",
+                    workbench_url=new_origin,
+                )
+            self._check_expiry_locked()
+            if not self._authenticated or self._expires_at is None:
+                raise WorkbenchBridgeError(401, "SESSION_REVOKED", "工作台会话已失效，请重新登录")
+            # 旧地址上的迟到 401 不能撤销已验真的新地址会话。
+            self._epoch += 1
+            self._must_change_password = bool(data.get("must_change_password", self._must_change_password))
+            self._expires_at = min(self._expires_at, verified_expiry)
+            self._save_origin_locked(new_origin)
+            return {**self.get_session_summary(), "switched": True}
+
     def login(self, workbench_url: str, username: str, password: str) -> dict[str, Any]:
         """P POST /workbench/login：直连工作站验密，内存存 helper_token，返回摘要 + sso_ticket（不含 helper_token）。"""
         origin = validate_workbench_origin(workbench_url)
@@ -552,18 +623,13 @@ class WorkbenchSessionManager:
         with self._lock:
             self._epoch += 1
             self._authenticated = True
-            self._workbench_url = origin
+            self._save_origin_locked(origin)
             self._user = {"id": user.get("id"), "username": str(user.get("username"))}
             self._must_change_password = must_change
             self._expires_at = expires_at
             self._helper_token = helper_token
 
-        try:
-            app_config.save_workbench_url_only(origin)
-        except Exception:
-            logger.warning("保存 workbench_url 到 config.toml 失败")
-
-        summary = self.get_session_summary()
+            summary = self.get_session_summary()
         summary["sso_ticket"] = sso_ticket
         summary["ticket_expires_in"] = ticket_ttl
         return summary
@@ -598,16 +664,11 @@ class WorkbenchSessionManager:
         with self._lock:
             self._epoch += 1
             self._authenticated = True
-            self._workbench_url = origin
+            self._save_origin_locked(origin)
             self._user = {"id": user.get("id"), "username": str(user.get("username"))}
             self._must_change_password = must_change
             self._expires_at = exp
             self._helper_token = token
-
-        try:
-            app_config.save_workbench_url_only(origin)
-        except Exception:
-            pass
 
         return {"authenticated": True}
 
@@ -716,18 +777,38 @@ class SendBidManager:
                 "workbench_url": job["workbench_url"],
             }
 
-    def enqueue_send_bid(self, payload: dict[str, Any]) -> dict[str, Any]:
-        origin, _token, user, must_change, epoch = self._session_mgr.snapshot_credentials()
+    def _send_credentials(self, expected_epoch: int | None = None) -> tuple[str, str, dict[str, Any], int]:
+        origin, token, user, must_change, epoch = self._session_mgr.snapshot_credentials()
+        if expected_epoch is not None and epoch != expected_epoch:
+            raise WorkbenchBridgeError(401, "SESSION_REVOKED", "工作台会话已切换，请重新送标")
         if must_change:
             raise WorkbenchBridgeError(403, "PASSWORD_CHANGE_REQUIRED", "首次登录需先在工作台修改密码后再送标")
+        return origin, token, user, epoch
+
+    @staticmethod
+    def _ensure_project(origin: str, token: str, project_name: str, project_idem_key: str) -> str:
+        """盒端删项目会释放幂等键。相同键返回的项目 ID 决定能否复用旧进度。"""
+        st, data = _http_request_json(
+            "POST",
+            f"{origin}/api/projects",
+            json_body={"name": project_name, "mode": "write"},
+            headers={"X-Helper-Token": token, "Idempotency-Key": project_idem_key},
+            timeout=15.0,
+        )
+        if st not in (200, 201):
+            raise _extract_error(st, data, "CREATE_PROJECT_FAILED", "工作站创建写标项目失败")
+        project_id = str(data.get("project_id") or data.get("id") or "").strip()
+        if not project_id:
+            raise WorkbenchBridgeError(502, "INVALID_WORKBENCH_RESPONSE", "工作站未返回有效 project_id")
+        return project_id
+
+    def enqueue_send_bid(self, payload: dict[str, Any]) -> dict[str, Any]:
+        origin, token, user, epoch = self._send_credentials()
 
         local_task_id = str(payload.get("local_task_id") or "").strip()
-        raw_archive_ids = payload.get("archive_ids")
-        archive_ids: list[str] = []
-        if isinstance(raw_archive_ids, list):
-            archive_ids = [str(x).strip() for x in raw_archive_ids if str(x).strip()]
-        elif payload.get("archive_id"):
-            archive_ids = [str(payload.get("archive_id")).strip()]
+        archive_ids = payload.get("archive_ids")
+        if archive_ids is None and payload.get("archive_id"):
+            archive_ids = [payload["archive_id"]]
 
         req_notice_id = "" if payload.get("notice_id") is None else str(payload.get("notice_id")).strip()
         req_lot_code = str(payload.get("lot_code") or "").strip()
@@ -737,9 +818,12 @@ class SendBidManager:
 
         task_info, verified_archives = self._task_manager.verify_archives_for_send(
             local_task_id=local_task_id,
-            archive_ids=archive_ids or None,
+            archive_ids=archive_ids,
+            source_task_ids=payload.get("source_task_ids"),
+            lots=payload.get("lots"),
             notice_id=req_notice_id,
             lot_code=req_lot_code,
+            lot_name=req_lot_name,
             package_name=req_package_name,
         )
 
@@ -748,11 +832,15 @@ class SendBidManager:
         effective_lot_name = req_lot_name or str(task_info.get("lot_name") or "")
         effective_notice_title = req_notice_title or str(task_info.get("notice_title") or "")
 
-        # 1) 计算项目/分标批次级 Idempotency-Key（建项与整批解析共用）
+        # 分标集合只取助手核验过的本地索引。缺号或重号时同时纳入分标名。
+        lots = task_info.get("lots") or [{"lot_code": effective_lot_code, "lot_name": effective_lot_name}]
+        keys = sorted({lot_identity(lot) for lot in lots})
+        codes = [code for code, _ in keys]
+        if not all(codes) or len(set(codes)) != len(keys):
+            codes = [json.dumps(key, ensure_ascii=False) for key in keys]
         project_idem_key = build_project_idempotency_key(
-            effective_notice_id,
-            effective_lot_code,
-            [arc["sha256"] for arc in verified_archives],
+            effective_notice_id, lot_codes=codes,
+            archive_sha256s=[arc.get("content_sha256") or arc["sha256"] for arc in verified_archives],
         )
 
         # 2) 为每个原压缩包独立计算各自的 client_file_id（与项目级 Idempotency-Key 明确拆开防撞车）
@@ -771,6 +859,7 @@ class SendBidManager:
                 "sha256": arc["sha256"],
                 "package_name": str(arc.get("package_name") or "").strip(),
                 "client_file_id": cfid,
+                "base_client_file_id": cfid,  # 单包 404 换号后仍能按确定性原始键匹配续传
                 "file_id": None,
                 "status": "pending",
             })
@@ -784,6 +873,7 @@ class SendBidManager:
             archive_name=archive_plans[0]["archive_name"],
             archive_names=[it["archive_name"] for it in archive_plans],
             archive_count=len(archive_plans),
+            lot_count=len(keys),
         )
 
         user_key = str(user.get("id") or user.get("username") or "")
@@ -791,22 +881,48 @@ class SendBidManager:
 
         with self._lock:
             existing_id = self._dedupe_index.get(dedupe_key)
-            resume_project_id: str | None = None
-            if existing_id and existing_id in self._jobs:
-                existing = self._jobs[existing_id]
-                if existing["status"] in ("queued", "creating", "uploading"):
-                    return {"job_id": existing_id, "status": existing["status"]}
-                if existing["status"] == "submitted" and existing.get("session_epoch") == epoch:
-                    return {"job_id": existing_id, "status": "submitted"}
-                # 之前失败（如 401 撤权 / 403 改密 / 断网）且同账号同站重提：保留既有 project_id 与已传完原包续传
-                if existing["status"] == "failed":
-                    resume_project_id = existing.get("project_id")
-                    prev_by_cfid = {it["client_file_id"]: it for it in (existing.get("archives") or [])}
-                    for it in archive_plans:
-                        prev = prev_by_cfid.get(it["client_file_id"])
-                        if prev and prev.get("status") == "uploaded":
-                            it["status"] = "uploaded"
-                            it["file_id"] = prev.get("file_id")
+            existing = self._jobs.get(existing_id) if existing_id else None
+            if existing and existing["status"] in ("queued", "creating", "uploading"):
+                return {"job_id": existing_id, "status": existing["status"],
+                        "reused": True, "reuse_reason": "in_progress"}
+            check_submitted = existing is not None and existing["status"] == "submitted"
+
+        # 即使未重新登录，盒端项目也可能已被删除。核对期间允许查进度和其他任务入队。
+        verified_pid = None
+        if check_submitted:
+            try:
+                verified_pid = self._ensure_project(origin, token, project_name, project_idem_key)
+            except WorkbenchBridgeError as exc:
+                if exc.http_status == 401:
+                    self._session_mgr.invalidate_if_epoch(epoch)
+                raise
+            self._send_credentials(epoch)
+
+        with self._lock:
+            latest_id = self._dedupe_index.get(dedupe_key)
+            if latest_id and latest_id != existing_id:
+                # 并发点击已发布替代任务，即使它刚刚结束，也不能用迟到的核对结果覆盖。
+                status = self._jobs[latest_id]["status"]
+                if status != "failed":
+                    return {"job_id": latest_id, "status": status, "reused": True,
+                            "reuse_reason": "already_submitted" if status == "submitted" else "in_progress"}
+                # 新任务已经失败，后续点击按该任务的实际上传进度续传。
+                existing = self._jobs[latest_id]
+                verified_pid = None
+            if verified_pid and existing and verified_pid == existing["project_id"]:
+                return {"job_id": existing_id, "status": "submitted",
+                        "reused": True, "reuse_reason": "already_submitted"}
+
+            resume_project_id = verified_pid
+            if existing and existing["status"] == "failed" and existing.get("project_id"):
+                resume_project_id = existing["project_id"]
+                prev_by_cfid = {it["base_client_file_id"]: it for it in existing["archives"]}
+                for it in archive_plans:
+                    prev = prev_by_cfid.get(it["client_file_id"])
+                    if prev:
+                        it["client_file_id"] = prev["client_file_id"]
+                        if prev["status"] == "uploaded":
+                            it.update(status="uploaded", file_id=prev["file_id"])
 
             job_id = f"job_{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}_{uuid.uuid4().hex[:8]}"
             job = {
@@ -814,6 +930,7 @@ class SendBidManager:
                 "status": "queued",
                 "progress": 0,
                 "project_id": resume_project_id,
+                "project_verified": verified_pid is not None,
                 "project_name": project_name,
                 "project_idempotency_key": project_idem_key,
                 "run_id": None,
@@ -830,7 +947,7 @@ class SendBidManager:
 
         t = threading.Thread(target=self._run_job, args=(job_id,), name=f"SendBid-{job_id}", daemon=True)
         t.start()
-        return {"job_id": job_id, "status": "queued"}
+        return {"job_id": job_id, "status": "queued", "reused": False}
 
     def _update_job(self, job_id: str, **updates: Any) -> None:
         with self._lock:
@@ -844,216 +961,201 @@ class SendBidManager:
             if job is not None and 0 <= archive_idx < len(job["archives"]):
                 job["archives"][archive_idx].update(updates)
 
+    @staticmethod
+    def _upload_archive(
+        project_url: str,
+        auth_headers: dict[str, str],
+        item: dict[str, Any],
+        advance: Callable[[int], None],
+    ) -> str | None:
+        uploads_url = f"{project_url}/files/uploads"
+        file_size = int(item["size"])
+        st, init_data = _http_request_json(
+            "POST",
+            f"{uploads_url}/init",
+            json_body={
+                "filename": item["archive_name"],
+                "relative_path": item["archive_name"],
+                "file_size": file_size,
+                "chunk_size": DEFAULT_CHUNK_SIZE,
+                "file_sha256": item["sha256"],
+                "client_file_id": item["client_file_id"],
+            },
+            headers=auth_headers,
+            timeout=15.0,
+        )
+        if st not in (200, 201):
+            raise _extract_error(st, init_data, "UPLOAD_INIT_FAILED", "初始化分片上传失败")
+
+        if str(init_data.get("status") or "").lower() == "completed":
+            advance(file_size)
+            result = init_data.get("result")
+            return str(result["file_id"]) if isinstance(result, dict) and result.get("file_id") else None
+
+        upload_id = str(init_data.get("upload_id") or "").strip()
+        if not upload_id:
+            raise WorkbenchBridgeError(502, "INVALID_WORKBENCH_RESPONSE", "工作站未返回 upload_id")
+        chunk_size = int(init_data.get("chunk_size") or DEFAULT_CHUNK_SIZE)
+        total_chunks = int(init_data.get("total_chunks") or max(1, (file_size + chunk_size - 1) // chunk_size))
+        received_chunks = set(int(c) for c in (init_data.get("received_chunks") or []))
+        upload_url = f"{uploads_url}/{upload_id}"
+        with open(item["path"], "rb") as fh:
+            for chunk_idx in range(total_chunks):
+                chunk_bytes = fh.read(chunk_size)
+                if chunk_idx not in received_chunks:
+                    st, put_data = _http_request_json(
+                        "PUT",
+                        f"{upload_url}/chunks/{chunk_idx}",
+                        raw_body=chunk_bytes,
+                        headers={**auth_headers, "Content-Type": "application/octet-stream"},
+                        timeout=30.0,
+                    )
+                    if st not in (200, 201):
+                        raise _extract_error(st, put_data, "UPLOAD_CHUNK_FAILED", "分片上传失败")
+                advance(len(chunk_bytes))
+
+        st, comp_data = _http_request_json(
+            "POST",
+            f"{upload_url}/complete",
+            headers=auth_headers,
+            timeout=UPLOAD_COMPLETE_TIMEOUT_SEC,
+        )
+        if st not in (200, 201):
+            raise _extract_error(st, comp_data, "UPLOAD_COMPLETE_FAILED", "合并原包文件失败")
+        return str(comp_data["file_id"]) if comp_data.get("file_id") else None
+
+    @staticmethod
+    def _parse_project(
+        project_url: str, auth_headers: dict[str, str], project_idem_key: str
+    ) -> tuple[str | None, str]:
+        try:
+            st, data = _http_request_json(
+                "POST",
+                f"{project_url}/parse",
+                headers={**auth_headers, "Idempotency-Key": project_idem_key},
+                timeout=15.0,
+            )
+        except WorkbenchBridgeError as exc:
+            if exc.http_status in (401, 404) or exc.code == "PASSWORD_CHANGE_REQUIRED":
+                raise
+            return None, "pending_parse"
+
+        if st in (200, 202):
+            run_id = str(data["run_id"]) if data.get("run_id") else None
+            return run_id, "parsing"
+        if st == 402:
+            return None, "pending_credits"
+        if st == 404:
+            raise _extract_error(st, data, "PROJECT_NOT_FOUND", "工作站解析时未找到项目")
+        if st == 401:
+            raise _extract_error(st, data, "SESSION_REVOKED", "会话已失效，请重新登录")
+        if st == 403:
+            err = _extract_error(st, data, "FORBIDDEN", "首次登录需先在工作台修改密码")
+            if err.code == "PASSWORD_CHANGE_REQUIRED":
+                raise err
+        # 其他解析异常沿用原契约，原包已入库，由工作台展示待解析态。
+        return None, "pending_parse"
+
+    @staticmethod
+    def _reset_archives(archives: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [
+            dict(it, status="pending", file_id=None, client_file_id=it["base_client_file_id"])
+            for it in archives
+        ]
+
     def _run_job(self, job_id: str) -> None:
         with self._lock:
             job = self._jobs.get(job_id)
             if not job:
                 return
             archives_snap = [dict(it) for it in job["archives"]]
-            project_id: str | None = job.get("project_id")
-            project_name: str = job["project_name"]
-            project_idem_key: str = job["project_idempotency_key"]
+            project_id = job["project_id"]
+            project_verified = job["project_verified"]
+            project_name = job["project_name"]
+            project_idem_key = job["project_idempotency_key"]
+            epoch = job["session_epoch"]
 
-        try:
-            origin, token, _user, must_change, epoch = self._session_mgr.snapshot_credentials()
-            if must_change:
-                raise WorkbenchBridgeError(403, "PASSWORD_CHANGE_REQUIRED", "首次登录需先在工作台修改密码后再送标")
-        except WorkbenchBridgeError as exc:
-            self._update_job(
-                job_id,
-                status="failed",
-                error={"http_status": exc.http_status, "code": exc.code, "message": exc.message},
-            )
-            return
-
-        auth_headers = {"X-Helper-Token": token}
-
-        def _handle_http_failure(status: int, data: dict[str, Any], default_code: str, default_msg: str) -> None:
-            err = _extract_error(status, data, default_code, default_msg)
-            if status == 401:
-                self._session_mgr.invalidate_if_epoch(epoch)
-            raise err
-
-        total_bytes_all = max(1, sum(max(1, int(it["size"])) for it in archives_snap))
+        total_bytes_all = max(1, sum(int(it["size"]) for it in archives_snap))
         uploaded_bytes_all = 0
         current_idx = -1
+        unresolved_404 = False
+
+        def advance(size: int) -> None:
+            nonlocal uploaded_bytes_all
+            uploaded_bytes_all += size
+            pct = min(95, 10 + int(85 * uploaded_bytes_all / total_bytes_all))
+            self._update_job(job_id, progress=pct)
 
         try:
-            # Step 1: 严格只建 1 个写标项目（使用项目/分标批次级 Idempotency-Key）
+            origin, token, _user, _epoch = self._send_credentials(epoch)
+            auth_headers = {"X-Helper-Token": token}
+
+            # Step 1：仅本次点击刚核对过的新项目可以跳过 POST，failed 续传必须重新核对。
             self._update_job(job_id, status="creating", progress=5)
-            if not project_id:
-                st, data = _http_request_json(
-                    "POST",
-                    f"{origin}/api/projects",
-                    json_body={"name": project_name, "mode": "write"},
-                    headers={**auth_headers, "Idempotency-Key": project_idem_key},
-                    timeout=15.0,
+            next_pid = project_id if project_verified else self._ensure_project(
+                origin, token, project_name, project_idem_key
+            )
+
+            # 上传和解析共用一次 404 恢复机会，切换项目或重传单包均不重置次数。
+            for recovery_attempts in range(2):
+                if next_pid != project_id:
+                    archives_snap = self._reset_archives(archives_snap)
+                    project_id = next_pid
+                project_url = f"{origin}/api/projects/{project_id}"
+                uploaded_bytes_all = 0
+                self._update_job(
+                    job_id, status="uploading", progress=10, project_id=project_id,
+                    archives=[dict(it) for it in archives_snap],
                 )
-                if st not in (200, 201):
-                    _handle_http_failure(st, data, "CREATE_PROJECT_FAILED", "工作站创建写标项目失败")
-                project_id = str(data.get("project_id") or data.get("id") or "").strip()
-                if not project_id:
-                    raise WorkbenchBridgeError(502, "INVALID_WORKBENCH_RESPONSE", "工作站未返回有效 project_id")
-                self._update_job(job_id, project_id=project_id, progress=10)
+                try:
+                    # Step 2：仅跳过当前项目内已确认的原包，未完成的分片由 init 决定。
+                    for idx, item in enumerate(archives_snap):
+                        if item["status"] == "uploaded":
+                            advance(item["size"])
+                            continue
+                        current_idx = idx
+                        self._update_archive(job_id, idx, status="uploading")
+                        file_id = self._upload_archive(project_url, auth_headers, item, advance)
+                        item.update(status="uploaded", file_id=file_id)
+                        self._update_archive(job_id, idx, status="uploaded", file_id=file_id)
 
-            # Step 2: 将该项目下全部原压缩包依次分片上传至同 1 个 project_id（各自使用独立 client_file_id）
-            self._update_job(job_id, status="uploading")
-            for idx, item in enumerate(archives_snap):
-                current_idx = idx
-                file_path: Path = item["path"]
-                file_size: int = int(item["size"])
-                file_sha: str = item["sha256"]
-                filename: str = item["archive_name"]
-                client_file_id: str = item["client_file_id"]
-
-                # 续传时，已在前次上传成功的原包直接跳过
-                if item.get("status") == "uploaded":
-                    uploaded_bytes_all += file_size
-                    pct = min(95, 10 + int(85 * uploaded_bytes_all / total_bytes_all))
-                    self._update_job(job_id, progress=pct)
-                    continue
-
-                self._update_archive(job_id, idx, status="uploading")
-                init_url = f"{origin}/api/projects/{project_id}/files/uploads/init"
-                st, init_data = _http_request_json(
-                    "POST",
-                    init_url,
-                    json_body={
-                        "filename": filename,
-                        "relative_path": filename,
-                        "file_size": file_size,
-                        "chunk_size": DEFAULT_CHUNK_SIZE,
-                        "file_sha256": file_sha,
-                        "client_file_id": client_file_id,
-                    },
-                    headers=auth_headers,
-                    timeout=15.0,
-                )
-                if st not in (200, 201):
-                    _handle_http_failure(st, init_data, "UPLOAD_INIT_FAILED", "初始化分片上传失败")
-
-                upload_status = str(init_data.get("status") or "").lower()
-                file_id: str | None = None
-                if upload_status == "completed":
-                    res_obj = init_data.get("result")
-                    if isinstance(res_obj, dict) and res_obj.get("file_id"):
-                        file_id = str(res_obj["file_id"])
-                    uploaded_bytes_all += file_size
-                    pct = min(95, 10 + int(85 * uploaded_bytes_all / total_bytes_all))
-                    self._update_job(job_id, progress=pct)
-                else:
-                    upload_id = str(init_data.get("upload_id") or "").strip()
-                    chunk_size = int(init_data.get("chunk_size") or DEFAULT_CHUNK_SIZE)
-                    total_chunks = int(init_data.get("total_chunks") or max(1, (file_size + chunk_size - 1) // chunk_size))
-                    received_chunks = set(int(c) for c in (init_data.get("received_chunks") or []))
-
-                    if not upload_id:
-                        raise WorkbenchBridgeError(502, "INVALID_WORKBENCH_RESPONSE", "工作站未返回 upload_id")
-
-                    with open(file_path, "rb") as fh:
-                        for chunk_idx in range(total_chunks):
-                            offset = chunk_idx * chunk_size
-                            fh.seek(offset)
-                            chunk_bytes = fh.read(chunk_size)
-                            if chunk_idx in received_chunks:
-                                uploaded_bytes_all += len(chunk_bytes)
-                                pct = min(95, 10 + int(85 * uploaded_bytes_all / total_bytes_all))
-                                self._update_job(job_id, progress=pct)
-                                continue
-
-                            put_url = f"{origin}/api/projects/{project_id}/files/uploads/{upload_id}/chunks/{chunk_idx}"
-                            st, put_data = _http_request_json(
-                                "PUT",
-                                put_url,
-                                raw_body=chunk_bytes,
-                                headers={**auth_headers, "Content-Type": "application/octet-stream"},
-                                timeout=30.0,
-                            )
-                            if st not in (200, 201):
-                                _handle_http_failure(st, put_data, "UPLOAD_CHUNK_FAILED", "分片上传失败")
-                            uploaded_bytes_all += len(chunk_bytes)
-                            pct = min(95, 10 + int(85 * uploaded_bytes_all / total_bytes_all))
-                            self._update_job(job_id, progress=pct)
-
-                    complete_url = f"{origin}/api/projects/{project_id}/files/uploads/{upload_id}/complete"
-                    st, comp_data = _http_request_json(
-                        "POST",
-                        complete_url,
-                        headers=auth_headers,
-                        timeout=30.0,
+                    # Step 3：解析的 404 不能归因到最后一个原包，也不能当作待解析成功。
+                    current_idx = -1
+                    run_id, parse_status = self._parse_project(project_url, auth_headers, project_idem_key)
+                    self._update_job(
+                        job_id, status="submitted", progress=100, run_id=run_id,
+                        parse_status=parse_status, error=None,
                     )
-                    if st not in (200, 201):
-                        _handle_http_failure(st, comp_data, "UPLOAD_COMPLETE_FAILED", "合并原包文件失败")
-                    if isinstance(comp_data, dict) and comp_data.get("file_id"):
-                        file_id = str(comp_data["file_id"])
-
-                self._update_archive(job_id, idx, status="uploaded", file_id=file_id)
-
-            # Step 3: 全部原包上传完成后，统一触发 1 次整批解析（共用项目/分标批次级 Idempotency-Key）
-            current_idx = -1
-            parse_url = f"{origin}/api/projects/{project_id}/parse"
-            run_id: str | None = None
-            parse_status = "pending_parse"
-            try:
-                st, parse_data = _http_request_json(
-                    "POST",
-                    parse_url,
-                    headers={**auth_headers, "Idempotency-Key": project_idem_key},
-                    timeout=15.0,
-                )
-                if st in (200, 202):
-                    val = parse_data.get("run_id")
-                    run_id = str(val) if val else None
-                    parse_status = "parsing"
-                elif st == 402:
-                    # 计费边界：积分不足时静默按送标成功（submitted / pending_credits）结束，绝不在官网弹积分/充值提示！
-                    run_id = None
-                    parse_status = "pending_credits"
-                elif st == 401:
-                    _handle_http_failure(st, parse_data, "SESSION_REVOKED", "会话已失效，请重新登录")
-                elif st == 403 and str(parse_data.get("code") or "") == "PASSWORD_CHANGE_REQUIRED":
-                    _handle_http_failure(st, parse_data, "PASSWORD_CHANGE_REQUIRED", "首次登录需先在工作台修改密码")
-                else:
-                    # 全部原包已入库，解析异常仍视为送标成功，由工作台展示待解析态
-                    run_id = None
-                    parse_status = "pending_parse"
-            except WorkbenchBridgeError as exc:
-                if exc.http_status == 401 or exc.code == "PASSWORD_CHANGE_REQUIRED":
-                    raise
-                run_id = None
-                parse_status = "pending_parse"
-
-            self._update_job(
-                job_id,
-                status="submitted",
-                progress=100,
-                project_id=project_id,
-                run_id=run_id,
-                parse_status=parse_status,
-                error=None,
-            )
+                    return
+                except WorkbenchBridgeError as exc:
+                    if exc.http_status != 404 or recovery_attempts >= 1:
+                        raise
+                    unresolved_404 = True
+                    next_pid = self._ensure_project(origin, token, project_name, project_idem_key)
+                    if next_pid == project_id:
+                        if current_idx < 0:
+                            raise
+                        # 项目仍在，只有当前原包或上传会话丢失。UUID hex 符合盒端 1–64 位字符约束。
+                        archives_snap[current_idx].update(
+                            client_file_id=uuid.uuid4().hex, status="pending", file_id=None,
+                        )
+                    unresolved_404 = False
         except WorkbenchBridgeError as exc:
-            if current_idx >= 0:
-                self._update_archive(job_id, current_idx, status="failed")
-            self._update_job(
-                job_id,
-                status="failed",
-                error={
-                    "http_status": exc.http_status,
-                    "code": exc.code,
-                    "message": exc.message,
-                },
-            )
+            if exc.http_status == 401:
+                self._session_mgr.invalidate_if_epoch(epoch)
+            unresolved_404 = unresolved_404 or exc.http_status == 404
+            error = {"http_status": exc.http_status, "code": exc.code, "message": exc.message}
         except Exception:
             logger.warning("后台静默送标发生未预期异常 job_id=%s", job_id)
+            error = {"http_status": 500, "code": "SEND_BID_ERROR", "message": "送标过程中发生异常，请稍后重试"}
+
+        if unresolved_404:
+            # 与 failed 原子发布，避免下一次点击拾到已失效的项目或已传标记。
+            self._update_job(
+                job_id, status="failed", error=error, progress=0, project_id=None,
+                archives=self._reset_archives(archives_snap),
+            )
+        else:
             if current_idx >= 0:
                 self._update_archive(job_id, current_idx, status="failed")
-            self._update_job(
-                job_id,
-                status="failed",
-                error={
-                    "http_status": 500,
-                    "code": "SEND_BID_ERROR",
-                    "message": "送标过程中发生异常，请稍后重试",
-                },
-            )
+            self._update_job(job_id, status="failed", error=error)

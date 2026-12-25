@@ -19,13 +19,12 @@ import os
 import threading
 import time
 import urllib.error
-import urllib.request
 from collections import deque
 from urllib.parse import urlparse
 
 from flask import Blueprint, current_app, jsonify, make_response, request
 
-from app.config import PORTAL_CONFIG
+from app.services.ops_client import post_ops
 
 logger = logging.getLogger(__name__)
 
@@ -89,18 +88,27 @@ def _sanitize_workstations(raw_list) -> list[dict[str, str]]:
     for item in raw_list:
         if not isinstance(item, dict):
             continue
-        name = str(item.get('name') or '').strip()
-        raw_url = str(item.get('workbench_url') or '').strip()
-        if not raw_url:
+        name = item.get('name') or ''
+        raw_url = item.get('workbench_url')
+        if not isinstance(name, str) or not isinstance(raw_url, str):
             continue
-        parsed = urlparse(raw_url)
-        if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or parsed.password:
+        name = name.strip()
+        raw_url = raw_url.strip()
+        if not raw_url or '\\' in raw_url or any(c.isspace() for c in raw_url):
             continue
-        if parsed.path not in ('', '/') or parsed.query or parsed.fragment:
+        try:
+            parsed = urlparse(raw_url)
+            port = parsed.port
+        except ValueError:
             continue
-        port = parsed.port
+        if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username is not None:
+            continue
+        if parsed.path not in ('', '/') or parsed.params or parsed.query or parsed.fragment or port == 0:
+            continue
         default_port = 80 if parsed.scheme == 'http' else 443
         host = parsed.hostname.lower()
+        if ':' in host:
+            host = f'[{host}]'
         norm_url = f'{parsed.scheme}://{host}:{port}' if (port and port != default_port) else f'{parsed.scheme}://{host}'
         if norm_url in seen:
             continue
@@ -182,58 +190,27 @@ def api_resolve_workstation_by_account():
             {'Retry-After': str(retry_user)},
         )
 
-    upstream_base = (
-        str(current_app.config.get('OPS_RESOLVE_BASE_URL') or '').strip().rstrip('/')
-        or os.environ.get('OPS_RESOLVE_BASE_URL', '').strip().rstrip('/')
-        or PORTAL_CONFIG.get('ops_resolve_base_url', '').strip().rstrip('/')
-    )
-    upstream_token = (
-        str(current_app.config.get('OPS_RESOLVE_TOKEN') or '').strip()
-        or os.environ.get('OPS_RESOLVE_TOKEN', '').strip()
-        or PORTAL_CONFIG.get('ops_resolve_token', '').strip()
-    )
-    timeout_sec = float(PORTAL_CONFIG.get('ops_resolve_timeout') or 5.0)
-
-    if not upstream_base:
-        return _no_store_json(
-            {'code': 'RESOLVE_UNAVAILABLE', 'message': '企业工作站查址服务暂不可用，请稍后再试'},
-            503,
-        )
-
-    forward_payload: dict[str, str] = {'username': username}
+    forward_payload = {'username': username}
     if company_name:
         forward_payload['company_name'] = company_name
 
-    target_url = f'{upstream_base}/internal/v1/workstations/resolve-by-account'
-    headers = {
-        'Accept': 'application/json',
-        'Content-Type': 'application/json',
-    }
-    if upstream_token:
-        headers['Authorization'] = f'Bearer {upstream_token}'
-
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    req = urllib.request.Request(
-        target_url,
-        data=json.dumps(forward_payload, ensure_ascii=False).encode('utf-8'),
-        headers=headers,
-        method='POST',
-    )
-
     try:
-        with opener.open(req, timeout=timeout_sec) as resp:
-            raw_body = resp.read(512 * 1024)
-            parsed = json.loads(raw_body.decode('utf-8')) if raw_body else {}
-            workstations = _sanitize_workstations(parsed.get('workstations') if isinstance(parsed, dict) else [])
-            if not workstations:
-                return _no_store_json(
-                    {
-                        'code': 'WORKSTATION_UNAVAILABLE',
-                        'message': '请检查账号或企业名称是否填写正确，或确认公司工作站是否在线',
-                    },
-                    404,
-                )
-            return _no_store_json({'workstations': workstations}, 200)
+        status, parsed = post_ops('/workstations/resolve-by-account', forward_payload)
+        if status != 200:
+            return _no_store_json(
+                {'code': 'RESOLVE_UNAVAILABLE', 'message': '企业工作站查址服务暂不可用，请稍后再试'},
+                503,
+            )
+        workstations = _sanitize_workstations(parsed.get('workstations'))
+        if not workstations:
+            return _no_store_json(
+                {
+                    'code': 'WORKSTATION_UNAVAILABLE',
+                    'message': '请检查账号或企业名称是否填写正确，或确认公司工作站是否在线',
+                },
+                404,
+            )
+        return _no_store_json({'workstations': workstations}, 200)
     except urllib.error.HTTPError as exc:
         status = int(exc.code)
         try:
@@ -243,6 +220,8 @@ def api_resolve_workstation_by_account():
                 err_json = {}
         except Exception:
             err_json = {}
+        finally:
+            exc.close()
 
         if status == 409 and err_json.get('code') == 'ACCOUNT_AMBIGUOUS':
             return _no_store_json(
@@ -261,7 +240,9 @@ def api_resolve_workstation_by_account():
                 404,
             )
         if status == 429:
-            retry_after = exc.headers.get('Retry-After') or '10'
+            retry_after = (exc.headers or {}).get('Retry-After', '')
+            if not retry_after.isdigit() or len(retry_after) > 6:
+                retry_after = '10'
             return _no_store_json(
                 {'code': 'RATE_LIMITED', 'message': '查询过于频繁，请稍后再试'},
                 429,

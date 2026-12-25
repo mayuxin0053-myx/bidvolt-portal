@@ -56,6 +56,8 @@ export interface PortalConfig {
   ops_auth_url: string;
   ukey_daemon_url: string;
   onlyoffice_configured: boolean;
+  allow_public_notice_download_all?: boolean;
+  download_recording_enabled?: boolean;
   latest_client: ClientVersionInfo | null;
 }
 
@@ -330,7 +332,21 @@ export interface UKeyProbeResult {
   endpoint: string;
 }
 
+export interface DownloadLot {
+  lot_id?: number | null;
+  lot_code: string;
+  lot_name: string;
+  package_count?: number;
+  packages?: string[];
+}
+
 export interface BidbotBridgeStatus {
+  capabilities?: {
+    multi_lot_download?: boolean;
+    multi_lot_send_bid?: boolean;
+    send_bid_dedupe_hint?: boolean;
+    portal_credit_code?: boolean;
+  };
   reachable: boolean;
   running: boolean;
   version: string;
@@ -358,6 +374,8 @@ export interface LocalTaskFileItem {
 export type LocalDownloadTaskStatus = 'pending' | 'running' | 'completed' | 'failed' | string;
 
 export interface LocalTaskArchive {
+  lot_name?: string;
+  content_sha256?: string;
   archive_id: string;
   notice_id: string;
   lot_code: string;
@@ -370,6 +388,10 @@ export interface LocalTaskArchive {
 }
 
 export interface LocalDownloadTask {
+  lots?: DownloadLot[];
+  lot_id?: number | string | null;
+  progress_text?: string;
+  error_message?: string;
   task_id: string;
   local_task_id?: string;
   notice_id: number | null;
@@ -459,6 +481,8 @@ export interface SendBidJob {
 }
 
 export interface SendBidTarget {
+  lots?: DownloadLot[];
+  source_task_ids?: string[];
   notice_id?: number | null;
   project_code?: string;
   notice_title?: string;
@@ -472,6 +496,8 @@ export interface SendBidTarget {
 }
 
 export interface CreateLocalTaskPayload {
+  lot_id?: number | null;
+  lots?: DownloadLot[];
   notice_id?: number | null;
   project_code: string;
   notice_title: string;

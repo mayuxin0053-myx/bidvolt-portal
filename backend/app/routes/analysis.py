@@ -21,6 +21,7 @@ from app.models import (
     BidDownloadTask, BidRequirement, Notice, NoticeAnalyzeTask,
     NoticeLot, NoticeLotPackage, NoticeScanCache,
 )
+from app.utils.time_helpers import cn_now_naive
 
 bp = Blueprint('analysis', __name__)
 logger = logging.getLogger(__name__)
@@ -774,7 +775,7 @@ def api_notice_lot_info(notice_id):
 
     # 是否可创建下载任务（公告类型 + 截止时间 + 非系统管理员）
     can_bid_dl = (notice.notice_type_name or '').strip() == '招标公告'
-    bid_expired = notice.bid_doc_sell_end and notice.bid_doc_sell_end < datetime.utcnow() if hasattr(notice, 'bid_doc_sell_end') else False
+    bid_expired = notice.bid_doc_sell_end is not None and notice.bid_doc_sell_end < cn_now_naive()
     is_super_admin = current_user.is_authenticated and current_user.is_super_admin
 
     if is_super_admin:

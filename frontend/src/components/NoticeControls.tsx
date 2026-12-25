@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NAV_ELASTIC_PILL_SPRING, useFluidSlidingPill } from '../lib/fluidPhysics';
+import { parseNoticeTime } from '../lib/noticeTime';
 import type { PortalRoute } from '../types/api';
 
 type Theme = 'light' | 'dark';
@@ -97,11 +98,9 @@ export function StationStage({ className }: { className: string }) {
 }
 
 export function noticeDeadline(notice: { bid_doc_sell_end: string; ended: boolean }) {
-  let end = (notice.bid_doc_sell_end || '').trim().replace(' ', 'T');
-  if (end.length === 10) end += 'T23:59:59';
-  if (/T[0-9:.]+$/.test(end)) end += '+08:00';
-  const days = Math.ceil((Date.parse(end) - Date.now()) / 86400000);
-  const ended = notice.ended || days <= 0;
+  const remainingMs = parseNoticeTime(String(notice.bid_doc_sell_end || '').trim(), '23:59:59') - Date.now();
+  const days = Math.ceil(remainingMs / 86400000);
+  const ended = Boolean(notice.ended || remainingMs < 0);
   return { days, ended };
 }
 

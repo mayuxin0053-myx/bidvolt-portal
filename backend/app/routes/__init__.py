@@ -15,6 +15,7 @@ def register_blueprints(app):
     from app.routes.parse_tasks import bp as parse_tasks_bp
     from app.routes.portal_api import bp as portal_api_bp
     from app.routes.workbench_resolve import bp as workbench_resolve_bp
+    from app.routes.portal_leads import bp as portal_leads_bp
 
     app.register_blueprint(main_bp)
     app.register_blueprint(auth_bp)
@@ -29,3 +30,4 @@ def register_blueprints(app):
     app.register_blueprint(parse_tasks_bp)
     app.register_blueprint(portal_api_bp)
     app.register_blueprint(workbench_resolve_bp)
+    app.register_blueprint(portal_leads_bp)

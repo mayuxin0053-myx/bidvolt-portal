@@ -1,3 +1,4 @@
+import type { ClientInstaller } from '../lib/clientInstaller';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   checkSigningClient,
@@ -8,7 +9,8 @@ import {
   type SigningCheck,
 } from '../api/ukey';
 import { ProtoIcon } from './ProtoIcons';
-import type { BidbotBridgeStatus, LocalDownloadTask, PortalConfig } from '../types/api';
+import { NO_LOTS, packageCount, supportsMultiLot, UPGRADE_DOWNLOAD } from '../lib/lotSelection';
+import type { BidbotBridgeStatus, DownloadLot, LocalDownloadTask } from '../types/api';
 import '../styles/download-precheck-modal.css';
 
 export interface UKeyDownloadTarget {
@@ -22,17 +24,18 @@ export interface UKeyDownloadTarget {
   lot_name?: string;
   package_name?: string;
   packages?: string[];
-  batch_all_lots?: boolean;
+  package_count?: number;
+  lots?: DownloadLot[];
 }
 
 interface UKeyDownloadModalProps {
   open: boolean;
   target: UKeyDownloadTarget | null;
   initialSigning?: Promise<SigningCheck> | null;
-  config: PortalConfig | null;
+  installer: ClientInstaller;
   bidbotStatus: BidbotBridgeStatus;
   onRefreshBidbotStatus?: () => Promise<BidbotBridgeStatus>;
-  onInstallBidbot?: () => void;
+  onInstallBidbot: () => void;
   onOpenBidbotSettings: () => void;
   onClose: () => void;
   onCreated: (task: LocalDownloadTask) => void;
@@ -54,6 +57,7 @@ const checks = {
   certificateError: { icon: 'alert', label: '证书检测异常', tone: 'warning' },
   timeout: { icon: 'alert', label: '签章通信超时', tone: 'warning' },
   unknown: { icon: 'alert', label: '签章检测异常', tone: 'warning' },
+  blocked: { icon: 'alert', label: '当前页面无法检测', tone: 'warning' },
   pending: { icon: 'alert', label: '待助手启动后检测', tone: 'warning' },
   restricted: { icon: 'alert', label: '需手动启动', tone: 'warning' },
   unsupported: { icon: 'alert', label: '助手版本过旧', tone: 'warning' },
@@ -100,7 +104,7 @@ export const UKeyDownloadModal: React.FC<UKeyDownloadModalProps> = (props) => {
 function DownloadPrecheck({
   target,
   initialSigning,
-  config,
+  installer,
   bidbotStatus,
   onRefreshBidbotStatus,
   onInstallBidbot,
@@ -152,9 +156,10 @@ function DownloadPrecheck({
     };
   }, [refresh]);
 
-  const helperState = helperStateOf(bidbotStatus);
+  const blocked = result?.state === 'blocked';
+  const helperState = blocked ? 'blocked' : helperStateOf(bidbotStatus);
   const version = bidbotStatus.reachable && bidbotStatus.version;
-  const signing = result && sameHelper(result.helper, bidbotStatus) ? result : null;
+  const signing = result && (blocked || sameHelper(result.helper, bidbotStatus)) ? result : null;
 
   const signingState: CheckState =
     helperState === 'offline'
@@ -165,30 +170,19 @@ function DownloadPrecheck({
           ? signing.state
           : 'unknown';
 
-  const allReady = helperState === 'ready' && signingState === 'ready';
+  const lots = target.lots || [];
+  const multi = lots.length > 1;
+  const needsUpgrade = multi && bidbotStatus.reachable && bidbotStatus.running &&
+    !supportsMultiLot(bidbotStatus, 'multi_lot_download');
+  const validSelection = multi ? lots.every(lot => lot.lot_name.trim()) : Boolean(target.lot_name?.trim());
+  const allReady = validSelection && !needsUpgrade && helperState === 'ready' && signingState === 'ready';
   const project = [target.project_name, target.lot_name, target.package_name].filter(Boolean).join(' · ');
-  const installerUrl = config?.latest_client?.download_url;
-  const latestClientVersion = config?.latest_client?.version || '';
-  const offerUpgrade = signingState === 'unknown' && Boolean(version) && isNewerVersion(version as string, '1.0.9') &&
-    Boolean(config?.latest_client?.file_available) &&
-    Boolean(latestClientVersion) &&
-    !isNewerVersion(latestClientVersion, '1.0.9');
+  const offerUpgrade = signingState === 'unknown' && Boolean(version) &&
+    isNewerVersion(version as string, '1.0.9') && isNewerVersion(version as string, installer.version);
 
   useEffect(() => {
     setErrorMsg('');
   }, [helperState]);
-
-  const installHelper = () => {
-    if (onInstallBidbot) return onInstallBidbot();
-    if (!installerUrl) {
-      setErrorMsg('暂未提供助手安装包，请稍后重试。');
-      return;
-    }
-    const link = document.createElement('a');
-    link.href = installerUrl;
-    link.download = '';
-    link.click();
-  };
 
   const recheck = () => {
     setErrorMsg('');
@@ -214,14 +208,23 @@ function DownloadPrecheck({
         setErrorMsg('助手状态已变化，请重新确认后再下载。');
         return;
       }
+      if (multi && !supportsMultiLot(fresh.helper, 'multi_lot_download')) {
+        setErrorMsg(UPGRADE_DOWNLOAD);
+        return;
+      }
       const task = await createLocalDownloadTask({
         notice_id: target.notice_id,
         project_code: target.project_code,
         notice_title: target.project_name,
-        lot_code: target.lot_code || '',
-        lot_name: target.lot_name || '',
-        package_name: target.package_name || '',
-        packages: target.packages || [],
+        ...(multi ? { lots } : {
+          // v1.1.1 的下载请求白名单中没有 lot_id。
+          ...(supportsMultiLot(fresh.helper, 'multi_lot_download') ? { lot_id: target.lot_id } : {}),
+          lot_code: target.lot_code || '',
+          lot_name: target.lot_name!.trim(),
+          package_name: target.package_name || '',
+          packages: target.packages || [],
+          expected_package_count: target.package_count,
+        }),
       });
       if (active.current) onCreated(task);
     } catch (err) {
@@ -300,14 +303,32 @@ function DownloadPrecheck({
           <strong title={project}>{project}</strong>
           <code title={target.project_code}>{target.project_code || '—'}</code>
         </div>
-        <div className="download-checks">
-          <div className="download-precheck-summary">
-            <strong>下载前环境确认（2 项）</strong>
-            <span role="status">
-              {checking ? '正在检测...' : allReady ? '本机两项环境均正常' : '请手动点击重新检测'}
-            </span>
+        {multi && (
+          <div style={{ marginTop: 10, color: '#0F766E', fontSize: 13 }}>
+            <strong>已选 {lots.length} 个分标，共 {packageCount(lots)} 个包</strong>
+            <div style={{ maxHeight: 86, overflowY: 'auto', overflowWrap: 'anywhere', marginTop: 4 }}>
+              {lots.map(lot => [lot.lot_code, lot.lot_name].filter(Boolean).join(' ')).join('、')}
+            </div>
           </div>
-          <CheckRow name={`弈举投标助手${version ? `（v${version}）` : ''}`} state={helperState}>
+        )}
+        {!validSelection && <p className="download-precheck-error" role="alert">{NO_LOTS}</p>}
+        <div className="download-precheck-summary">
+          <strong>下载前环境确认（2 项）</strong>
+          <span role="status">
+            {needsUpgrade ? '请升级投标助手' : checking ? '正在检测...' : allReady ? '本机两项环境均正常' : '请手动点击重新检测'}
+          </span>
+        </div>
+
+        <div className="download-checks">
+          <CheckRow name={`弈举投标助手${version ? `（v${version}）` : ''}`} state={needsUpgrade ? 'unsupported' : helperState}>
+            {needsUpgrade && (
+              <>
+                <p role="alert">{UPGRADE_DOWNLOAD}</p>
+                <div className="download-check-actions">
+                  <button type="button" onClick={onInstallBidbot}>下载新版助手</button>
+                </div>
+              </>
+            )}
             {helperState === 'configure' && (
               <>
                 <p>助手已启动，请先在助手窗口中完成国网账号、保存路径与企业结算信息保存。</p>
@@ -320,7 +341,7 @@ function DownloadPrecheck({
               <>
                 <p>首次使用请先下载并安装（安装后可设置保存目录）；已安装请从桌面或开始菜单启动。</p>
                 <div className="download-check-actions">
-                  <button type="button" onClick={installHelper}>下载弈举投标助手安装包</button>
+                  <button type="button" onClick={onInstallBidbot}>下载弈举投标助手安装包</button>
                   <button type="button" onClick={() => {
                     onOpenBidbotSettings();
                     recheck();
@@ -335,7 +356,7 @@ function DownloadPrecheck({
                 <p>{renderSigningDescription()}</p>
                 <div className="download-check-actions">
                   {showSigningUpgrade && (
-                    <button type="button" onClick={installHelper}>升级投标助手</button>
+                    <button type="button" onClick={onInstallBidbot}>升级投标助手</button>
                   )}
                   {showSigningDownload && (
                     <a href={SIGN_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">

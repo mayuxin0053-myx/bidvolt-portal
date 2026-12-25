@@ -1,0 +1,330 @@
+# ==============================================================================
+# BidVolt 官网 Nginx 生产加固配置模板
+# 由 nginx:1.27-alpine 官方 entrypoint 在启动时自动渲染（仅替换 PORTAL_ 前缀的环境变量）
+# 落实能力：
+#   1. 前端静态产物与 3D 展示资产直出与长缓存
+#   2. 客户端安装包由 Nginx 零拷贝直出（X-Accel-Redirect + /downloads/client/）
+#   3. 免登录只读公告接口 30~60s 短缓存 + X-Cache-Status 观测头
+#   4. 三档限流（普通浏览 / 查址接口 / 写入接口）+ 大文件并发连接限制
+#   5. Nginx 层硬封堵旧公网上传/解压原文/回传入口（返回 410）与隐藏文件/内部端点（403）
+#   6. 安全响应头与 gzip 压缩
+# ==============================================================================
+
+# 1. 免登录只读公告接口短缓存区（16MB 索引，128MB 磁盘上限）
+proxy_cache_path /var/cache/nginx/portal_api
+    levels=1:2
+    keys_zone=portal_api_cache:16m
+    max_size=128m
+    inactive=5m
+    use_temp_path=off;
+
+# 2. 三档请求限流 + 客户端大文件下载并发限制
+limit_req_zone  $binary_remote_addr zone=portal_general:10m rate=${PORTAL_RATE_GENERAL};
+limit_req_zone  $binary_remote_addr zone=portal_resolve:10m rate=${PORTAL_RATE_RESOLVE};
+limit_req_zone  $binary_remote_addr zone=portal_write:10m   rate=${PORTAL_RATE_WRITE};
+limit_conn_zone $binary_remote_addr zone=portal_dl_conn:10m;
+
+limit_req_status  429;
+limit_conn_status 429;
+
+upstream portal_backend {
+    server ${PORTAL_BACKEND_HOST}:${PORTAL_BACKEND_PORT} max_fails=3 fail_timeout=15s;
+    keepalive 32;
+}
+
+server {
+    listen 80;
+    server_name ${PORTAL_SERVER_NAME};
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # 隐藏版本号，限制默认请求体大小（防公网大包滥用）
+    server_tokens off;
+    client_max_body_size 1m;
+
+    # 补充 3D 模型与常用静态资源 MIME 类型
+    types {
+        text/html                             html htm shtml;
+        text/css                              css;
+        text/xml                              xml;
+        image/gif                             gif;
+        image/jpeg                            jpeg jpg;
+        image/png                             png;
+        image/webp                            webp;
+        image/svg+xml                         svg svgz;
+        image/x-icon                          ico;
+        application/javascript                js mjs;
+        application/json                      json;
+        application/wasm                      wasm;
+        font/woff                             woff;
+        font/woff2                            woff2;
+        model/gltf-binary                     glb;
+        model/gltf+json                       gltf;
+        application/octet-stream              exe msi bin;
+    }
+    default_type application/octet-stream;
+
+    # Gzip 压缩
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_types
+        text/plain
+        text/css
+        text/xml
+        application/json
+        application/javascript
+        application/xml
+        application/xml+rss
+        image/svg+xml
+        model/gltf-binary
+        model/gltf+json;
+
+    # 默认安全头（凡在子 location 中使用 add_header 时均显式保留以下三项）
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    # 容器健康探针（不记日志）
+    location = /nginx-health {
+        access_log off;
+        add_header Content-Type "text/plain; charset=utf-8" always;
+        return 200 "ok\n";
+    }
+
+    # --------------------------------------------------------------------------
+    # 一、Nginx 层强制安全封口（不触达 Python 应用层）
+    # --------------------------------------------------------------------------
+
+    # 1. 禁止访问任何隐藏文件与敏感点路径（保留 ACME 证书校验目录）
+    location ~ /\.(?!well-known) {
+        deny all;
+        return 403;
+    }
+
+    # 2. 禁止外部直访内部运营/回调端点
+    location ^~ /internal/ {
+        return 403;
+    }
+
+    # 3. 封堵旧版解压原文读取接口（CVE/越权风险封口）
+    location ~ ^/api/unzip/tasks/[^/]+/raw/?$ {
+        default_type application/json;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        return 410 '{"code":"PUBLIC_UNZIP_DISABLED","message":"公网官网已关闭解压原文访问接口"}';
+    }
+
+    # 4. 封堵旧版公网收包、解压上传、解析上传与标书回传入口
+    location ~ ^(/api/unzip/upload|/api/bid-download/tasks/callback|/parse/upload|/api/parse/upload|/api/parse/from-unzip/) {
+        default_type application/json;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        return 410 '{"code":"PUBLIC_INGRESS_DISABLED","message":"公网官网已关闭云端收包/解压/解析回传入口"}';
+    }
+
+    # --------------------------------------------------------------------------
+    # 二、客户端安装包外挂卷直出（零 Python/Gunicorn 线程占用）
+    # --------------------------------------------------------------------------
+
+    # 内部 X-Accel-Redirect 目标目录（外部直接请求自动返回 404/403）
+    location ^~ /_internal_client_packages/ {
+        internal;
+        alias /data/client_packages/;
+        sendfile on;
+        tcp_nopush on;
+        limit_conn portal_dl_conn ${PORTAL_DL_CONN_LIMIT};
+        limit_rate ${PORTAL_DOWNLOAD_RATE_LIMIT};
+        add_header Accept-Ranges "bytes" always;
+        add_header X-Served-By "portal-nginx-x-accel" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    }
+
+    # 文件名兼容入口也走已发布版本校验，避免公开卷内的草稿、已撤回安装包与清单。
+    location ^~ /downloads/client/ {
+        rewrite ^/downloads/client/BidCopilot_Setup_([0-9]+\.[0-9]+\.[0-9]+)\.(exe|msi)$ /api/client/download/$1 last;
+        return 404;
+    }
+
+    # 按版本号下载：Flask 校验已发布版本后返回 X-Accel-Redirect，由 Nginx 接管出流
+    location ^~ /api/client/download/ {
+        limit_conn portal_dl_conn ${PORTAL_DL_CONN_LIMIT};
+        proxy_pass http://portal_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 60s;
+        proxy_send_timeout 120s;
+    }
+
+    # --------------------------------------------------------------------------
+    # 三、免登录只读公告接口：30~60 秒短缓存 + X-Cache-Status
+    # --------------------------------------------------------------------------
+
+    location ~ ^(/api/portal/stats|/api/portal/notices|/api/portal/notices/[0-9]+|/api/notices/[0-9]+/files)$ {
+        limit_req zone=portal_general burst=40 nodelay;
+
+        proxy_pass http://portal_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 15s;
+
+        proxy_cache portal_api_cache;
+        proxy_cache_methods GET HEAD;
+        proxy_cache_key "$scheme$request_method$host$request_uri";
+        proxy_cache_valid 200 ${PORTAL_API_CACHE_TTL};
+        proxy_cache_valid 404 10s;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_cache_lock on;
+        proxy_cache_lock_timeout 5s;
+        proxy_cache_bypass $http_authorization $cookie_session;
+        proxy_no_cache $http_authorization $cookie_session;
+
+        add_header X-Cache-Status $upstream_cache_status always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    }
+
+    # --------------------------------------------------------------------------
+    # 四、敏感接口分档限流与禁缓存
+    # --------------------------------------------------------------------------
+
+    # 查址接口：严控请求速率与正文体积，严禁缓存
+    location = /api/workbench/resolve-by-account {
+        limit_req zone=portal_resolve burst=${PORTAL_RESOLVE_BURST} nodelay;
+        client_max_body_size 16k;
+
+        proxy_pass http://portal_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 10s;
+        proxy_no_cache 1;
+        proxy_cache_bypass 1;
+    }
+
+    # 官网配置与客户端查新：始终实时读取最新生效指针，严禁代理缓存
+    location ~ ^(/api/portal/config|/api/client/check-update|/health)$ {
+        limit_req zone=portal_general burst=30 nodelay;
+
+        proxy_pass http://portal_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 10s;
+        proxy_no_cache 1;
+        proxy_cache_bypass 1;
+    }
+
+    # 写入/认证接口：中档限流，禁缓存
+    location ~ ^(/api/portal/login|/api/portal/logout|/api/portal/workbench/handoff|/api/portal/purchase-inquiries|/api/portal/download-records|/login|/logout)$ {
+        limit_req zone=portal_write burst=10 nodelay;
+        client_max_body_size 64k;
+
+        proxy_pass http://portal_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 15s;
+        proxy_no_cache 1;
+        proxy_cache_bypass 1;
+    }
+
+    # 独立的旧本机测试服务包含台账管理入口，公网网关不提供此路径。
+    location ^~ /api/storage/ {
+        return 404;
+    }
+
+    # 其余后端 API 与公开公告单文件代理
+    # 保留上述正则路由优先级，避免绕过查新、公告缓存与上传封口规则。
+    location /api/ {
+        limit_req zone=portal_general burst=40 nodelay;
+
+        proxy_pass http://portal_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+    }
+
+    location ^~ /notices/file/ {
+        limit_req zone=portal_general burst=20 nodelay;
+
+        proxy_pass http://portal_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 60s;
+    }
+
+    # --------------------------------------------------------------------------
+    # 五、前端静态资源、3D 资产与 SPA 路由回退
+    # --------------------------------------------------------------------------
+
+    # Vite 打包产物与 3D 展示资产直出与缓存
+    location ^~ /assets/ {
+        expires 30d;
+        add_header Cache-Control "public, max-age=2592000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        try_files $uri =404;
+    }
+
+    location ~* \.(?:glb|gltf|webp|png|jpg|jpeg|gif|svg|ico|woff|woff2)$ {
+        expires 7d;
+        add_header Cache-Control "public, max-age=604800" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        try_files $uri =404;
+    }
+
+    location / {
+        limit_req zone=portal_general burst=60 nodelay;
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        try_files $uri $uri/ /index.html;
+    }
+}
