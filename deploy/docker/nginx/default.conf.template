@@ -244,7 +244,7 @@ server {
     }
 
     # 写入/认证接口：中档限流，禁缓存
-    location ~ ^(/api/portal/login|/api/portal/logout|/api/portal/workbench/handoff|/login|/logout)$ {
+    location ~ ^(/api/portal/login|/api/portal/logout|/api/portal/workbench/handoff|/api/portal/purchase-inquiries|/api/portal/download-records|/login|/logout)$ {
         limit_req zone=portal_write burst=10 nodelay;
         client_max_body_size 64k;
 
@@ -259,6 +259,11 @@ server {
         proxy_read_timeout 15s;
         proxy_no_cache 1;
         proxy_cache_bypass 1;
+    }
+
+    # 独立的旧本机测试服务包含台账管理入口，公网网关不提供此路径。
+    location ^~ /api/storage/ {
+        return 404;
     }
 
     # 其余后端 API 与公开公告单文件代理

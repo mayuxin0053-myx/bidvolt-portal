@@ -9,7 +9,7 @@
 ## 一、部署架构
 
 1. **不另建孤岛总账数据库**：
-   - 表一（购买咨询 10 列）、表二（标书下载记录 11 列）与 UKey 企业档案后续经官网后台直写云端 PG16 总账（已预留 `OPS_RECORDS_API_BASE`），因此本套件不在官网内部强行捆绑第二套业务总账。
+   - 购买咨询与 UKey 下载结果通过官网后端直写运营平台，官网不另存客户记录。
    - 官网自身仅保存**标讯公告库**与**客户端版本元数据**：3090 阶段默认外挂 SQLite（自动启用 WAL 模式防锁冲突），后期只需把 `.env` 中的 `DATABASE_URL` 改为 `postgresql+psycopg://...` 即可无缝切换 PostgreSQL（后端已内置连接池与 `pool_pre_ping`）。
 2. **标讯单一采集点红线**：
    - Web 服务容器（`portal-backend`）**强制关闭内置爬虫**（`ENABLE_SCRAPER=0`），杜绝 Gunicorn 多 Worker 重复采集国网。
@@ -71,11 +71,23 @@ Copy-Item deploy\docker\env\.env.3090.example deploy\docker\.env
    -join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
    ```
 2. `DEFAULT_ADMIN_PASSWORD`：替换为管理员强密码。
-3. `OPS_RESOLVE_URL`：填写同机运营平台地址。容器内访问 3090 宿主机统一使用 `host.docker.internal`，例如服务监听宿主机 `8000` 端口则填：
-   ```env
-   OPS_RESOLVE_URL=http://host.docker.internal:8000
-   ```
-4. `OPS_INTERNAL_TOKEN`：填入运营平台签发的服务间查址 Bearer Token。
+3. `OPS_RESOLVE_BASE_URL` 填写容器可达且与证书 SAN 匹配的 HTTPS 根地址。旧配置依次回退到 `OPS_RESOLVE_URL`、`OPS_RECORDS_API_BASE`，可识别完整查址路径和 `/internal/v1`。
+4. `OPS_RESOLVE_TOKEN` 仅通过运行环境注入，兼容 `OPS_INTERNAL_TOKEN`。请勿在 Vite 变量中设置内部地址或密钥。地址或令牌缺失时，查址和登记返回 503，下载与送标独立可用。
+
+#### 运营平台证书与写入
+
+Windows 的受信任根不会自动进入 Linux 容器。由运维核对公钥证书指纹和有效期，仅将可信 CA（或经确认的自签服务证书）导出为 Base64 X.509 PEM。不要导出私钥。将文件放入独立的宿主机目录，例如 `deploy/docker/volumes/ops-ca/ops.pem`。在部署环境设置以下两项。
+
+```env
+OPS_RESOLVE_CA_DIR=./volumes/ops-ca
+OPS_RESOLVE_CA_BUNDLE=/run/ops-ca/ops.pem
+```
+
+部署脚本会在启动容器前预建 `OPS_RESOLVE_CA_DIR`。未设置或留空时使用 `./volumes/ops-ca`，云端模板使用 `/srv/bidvolt-portal/ops-ca`。`ops.pem` 仅含公钥证书，不含私钥。Linux 宿主机应确保容器非 root 用户 `portal`（UID `10001`）可进入证书目录并读取文件，例如目录 `0755`、文件 `0644`。
+
+目录仅挂载给 `portal-backend` 且只读。留空 `OPS_RESOLVE_CA_BUNDLE` 时使用容器系统信任库，指定无效文件或验证失败会拒绝连接。容器内的 `127.0.0.1` 指向容器自身。超时由 `OPS_RESOLVE_TIMEOUT` 设置，默认 5 秒。服务端禁止跳转，不转发浏览器请求头。两条写入在网络中断或 5xx 时以相同幂等键重试一次。
+
+两个官网入口均只接受 POST，受写入限流保护。购买咨询 `/api/portal/purchase-inquiries` 只显示运营平台回执，失败可原样重试。下载 `/api/portal/download-records` 仅登记当前页新建任务的终态。助手只提供脱敏代码时，仅使用匹配的已登录官网企业代码，或在下载页自愿补填。不向用户展示历史客户台账，不提供删除入口。旧的本机测试存储服务不属于此部署，不要将其通过代理发布。
 
 > 如果需要把数据存到 3090 的 D 盘（推荐，避免占满 C 盘），可直接改写 `.env` 中的 4 个卷路径，例如：
 > `PORTAL_DATA_DIR=D:/bidvolt-portal-data/db`
@@ -230,7 +242,7 @@ bash deploy/docker/scripts/rollback.sh --backup-dir deploy/docker/backups/202612
    - `DATABASE_URL=postgresql+psycopg://<用户>:<密码>@<PG内网地址>:5432/bidvolt_portal`；
    - 后端会自动启用 `pool_pre_ping=True`、`pool_size`、`max_overflow`、`pool_recycle`。
 3. **运营平台对接地址**：
-   - 将 `OPS_RESOLVE_URL` 与 `OPS_RECORDS_API_BASE` 从 `host.docker.internal` 改为运营平台的 VPC 内网 HTTPS 地址，并填入云端专用 `OPS_INTERNAL_TOKEN`。
+   - 将 `OPS_RESOLVE_BASE_URL` 改为运营平台的 VPC 内网 HTTPS 地址，并从环境注入云端专用 `OPS_RESOLVE_TOKEN`。
 4. **并发与缓存调优**：
    - 按云主机规格调整 `GUNICORN_WORKERS=4`、`GUNICORN_THREADS=8`、`PORTAL_API_CACHE_TTL=60s`；
    - 如安装包直接走云主机公网带宽，可将 `PORTAL_DOWNLOAD_RATE_LIMIT=2m` 防止单用户打满带宽；若挂载 CDN / 对象存储则保持 `0`。

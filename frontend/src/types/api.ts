@@ -57,6 +57,7 @@ export interface PortalConfig {
   ukey_daemon_url: string;
   onlyoffice_configured: boolean;
   allow_public_notice_download_all?: boolean;
+  download_recording_enabled?: boolean;
   latest_client: ClientVersionInfo | null;
 }
 

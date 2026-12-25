@@ -826,35 +826,23 @@
   window.BVBox3D={mount,registerGlbRenderer};
 
   let currentDialog=null;
-  const storeKey='bv.box.purchaseIntents';
-  function saveIntent(record) {
-    try {
-      const items=JSON.parse(localStorage.getItem(storeKey)||'[]');
-      if (!Array.isArray(items)) return false;
-      items.push(record);
-      localStorage.setItem(storeKey,JSON.stringify(items));
-      return true;
-    } catch {return false}
-  }
   function createRequestId() {
     if (typeof crypto!=='undefined' && typeof crypto.randomUUID==='function') {
       return crypto.randomUUID();
     }
     return 'req-'+Date.now().toString(36)+'-'+String(crypto.getRandomValues(new Uint32Array(1))[0].toString(16)).padStart(8,'0');
   }
-  const storageApiBase=(import.meta.env?.VITE_STORAGE_API_BASE || '').trim().replace(/\/+$/,'');
-  function receipt(dialog,record,serverReceiptNo,serverMsg,assets) {
+  function receipt(dialog,serverReceiptNo,serverMsg,assets) {
     const form=dialog.querySelector('form');
-    const displayNo=serverReceiptNo||record.id;
     form.innerHTML=[
-      '<div class="bvx-result" role="status"><span class="bvx-check">✓</span><h2 tabindex="-1">'+(serverReceiptNo?'已收到您的购买咨询':'请联系顾问确认预约')+'</h2>',
-      record.modelName ? '<p>'+record.modelName+'</p>' : '',
-      '<p>'+(serverReceiptNo?'咨询回执号 ':'意向编号 ')+'<strong>'+displayNo+'</strong></p>',
-      '<p>'+(serverMsg||'意向已保存，请联系顾问确认（仅预约沟通，尚未下单或扣款）')+'</p>',
+      '<div class="bvx-result" role="status"><span class="bvx-check">✓</span><h2 tabindex="-1">已收到您的购买咨询</h2>',
+      '<p>咨询回执号 <strong></strong></p><p class="bvx-confirmation"></p>',
       '<img alt="官方微信客服码"><div>官方微信客服码</div>',
       '<a href="tel:'+assets.hotline+'">'+assets.hotline+'</a>',
       '<button class="bvx-primary" type="button">复制联系方式</button><span aria-live="polite"></span></div>'
     ].join('');
+    form.querySelector('strong').textContent=serverReceiptNo;
+    form.querySelector('.bvx-confirmation').textContent=serverMsg||'购买咨询已登记，顾问将与您联系。尚未下单或扣款。';
     form.querySelector('img').src=assets.supportQr;
     form.querySelector('h2').focus();
     form.querySelector('button').onclick=async ()=>{
@@ -880,9 +868,9 @@
       return currentDialog;
     }
     const choices=['mini','pro','both'].map(id=>{
-      const title=id==='both'?'暂不确定，请顾问推荐':'弈举投标工作站 '+labels[id];
+      const title=id==='both'?'暂不确定（请顾问推荐）':id==='pro'?'旗舰版（Pro）':'标准版（Mini）';
       const station=specs[id];
-      const desc=id==='pro' ? '适合中大型团队<br>可选官方 API / 本地模型版<br>具体配置联系顾问确认' : station ? [station.storage,station.capacity,station.size.join(' × ')+' cm',station.team].join('<br>') : '根据团队场景沟通选型';
+      const desc=id==='pro' ? '适合中大型团队<br>可选官方接口版 / 本地模型版<br>具体配置联系顾问确认' : station ? [station.storage,station.capacity,station.size.join(' × ')+' cm',station.team].join('<br>') : '根据团队场景沟通选型';
       return '<label><input type="radio" name="model" value="'+id+'" '+(id===model?'checked':'')+'>'+
         (id==='both'?'<span class="bvx-help" aria-hidden="true">?</span>':'<img alt="'+labels[id]+'正面设计图" src="'+assets[id+'Front']+'">')+
         '<strong>'+title+'</strong><small>'+desc+'</small></label>';
@@ -892,17 +880,17 @@
       '<p>联系顾问获取报价</p>',
       '<div class="bvx-choices" role="radiogroup" aria-label="意向机型">'+choices+'</div>',
       '<div class="bvx-plans"><fieldset disabled><legend>Pro 模型部署方案 <em>*</em></legend>',
-      '<label><input type="radio" name="plan" value="api" checked required>官方 API 版<small>调用弈举统一多模型 API，即开即用</small></label>',
+      '<label><input type="radio" name="plan" value="api" checked required>官方接口版<small>调用弈举统一多模型 API，即开即用</small></label>',
       '<label><input type="radio" name="plan" value="local">本地模型版<small>支持内网本地部署算力模型，数据与推理不出内网</small></label>',
       '</fieldset></div>',
       '<div class="bvx-fields"><label>企业名称 <em>*</em><input name="company" autocomplete="organization" required maxlength="120" placeholder="请输入企业名称"></label>',
       '<label>联系人 <em>*</em><input name="contact" autocomplete="name" required maxlength="50" placeholder="您的称呼"></label>',
       '<label>联系电话 <em>*</em><input name="phone" type="tel" autocomplete="tel" required maxlength="32" placeholder="手机或固定电话"></label>',
       '<label>预计使用人数 / 场景备注（选填）<textarea name="notes" maxlength="500" rows="2" placeholder="例如，约 10 人协同编审标书"></textarea></label></div>',
-      '<div class="bvx-note">'+(storageApiBase?'提交将生成咨询回执号，仅用于顾问回访沟通':'意向仅保存在本机，请联系顾问确认')+'</div>',
+      '<div class="bvx-note">登记成功后将显示咨询回执号，仅用于顾问回访沟通</div>',
       '<div class="bvx-submit-error" role="alert" hidden></div>',
       '<div class="bvx-actions"><a href="tel:'+assets.hotline+'">官方咨询热线 <b>'+assets.hotline+'</b></a>',
-      '<button type="submit" class="bvx-primary">保存购买 / 部署意向</button></div></form>'
+      '<button type="submit" class="bvx-primary">提交购买咨询</button></div></form>'
     ].join(''));
     currentDialog=dialog;
     dialog.addEventListener('close',()=>{if (currentDialog===dialog) currentDialog=null},{once:true});
@@ -962,36 +950,17 @@
       const deployMode=formObj.model==='pro' ? (formObj.plan==='local' ? 'local_model' : 'api') : null;
       const requestId=pendingRequestId||createRequestId();
       pendingRequestId=requestId;
-      const record={
-        ...formObj,
-        deploy_mode:deployMode,
-        notes:String(formObj.notes||'').trim(),
-        createdAt:new Date().toISOString(),
-        id:'BV-'+Date.now().toString(36).toUpperCase()+'-'+String(crypto.getRandomValues(new Uint16Array(1))[0]).padStart(5,'0'),
-      };
-      if (record.model==='pro') {
-        record.modelName='弈举投标工作站 Pro（'+(deployMode==='local_model'?'本地模型版':'官方 API 版')+'）';
-      }
-      if (!storageApiBase) {
-        const saved=saveIntent(record);
-        pendingRequestId='';
-        receipt(
-          dialog,
-          record,
-          '',
-          saved ? '意向仅保存在本机，请联系顾问确认' : '本机保存失败，请联系顾问确认',
-          assets
-        );
-        return;
-      }
       submitting=true;
-      const prevBtnText=submitBtn?submitBtn.textContent:'保存购买 / 部署意向';
+      form.inert=true;
+      const prevBtnText=submitBtn?submitBtn.textContent:'提交购买咨询';
       if (submitBtn) {
         submitBtn.disabled=true;
         submitBtn.textContent='提交中…';
       }
       try {
-        const resp=await fetch(storageApiBase+'/purchase-inquiries',{
+        const resp=await fetch('/api/portal/purchase-inquiries',{
+          redirect:'error',
+          signal:AbortSignal.timeout(16000),
           method:'POST',
           headers:{
             'Content-Type':'application/json',
@@ -1001,29 +970,28 @@
           credentials:'omit',
           body:JSON.stringify({
             request_id:requestId,
-            model:record.model,
-            deploy_mode:deployMode,
-            company:record.company,
-            contact:record.contact,
-            phone:record.phone,
-            notes:record.notes,
-            client_intent_id:record.id,
-            client_created_at:record.createdAt,
+            intended_model:formObj.model,
+            flagship_deploy_plan:deployMode,
+            enterprise_name:formObj.company,
+            contact_name:formObj.contact,
+            contact_phone:formObj.phone,
+            scene_note:String(formObj.notes||'').trim(),
           }),
         });
         const data=await resp.json().catch(()=>({}));
-        if (!resp.ok || !data?.ok || !data?.receipt_no) {
-          showError('提交失败：'+(data?.error||('服务返回 HTTP '+resp.status))+'。您的输入已保留，请检查后重试。');
+        if (![200,201].includes(resp.status) || data?.ok!==true || typeof data.receipt_no!=='string' ||
+            !/^ZX-[0-9]{8}-[0-9]{4}$/.test(data.receipt_no)) {
+          showError((data?.error||'未收到有效的咨询回执号')+'。您的输入已保留，请核对后重试。');
           return;
         }
-        record.receipt_no=data.receipt_no;
-        saveIntent(record);
         pendingRequestId='';
-        receipt(dialog,record,data.receipt_no,data.message,assets);
+        form.inert=false;
+        receipt(dialog,data.receipt_no,data.message,assets);
       } catch {
-        showError('提交失败：暂时无法连接咨询登记服务，您的输入已保留，请稍后重试。');
+        showError('暂时无法确认登记结果，您的输入已保留，请稍后重试。');
       } finally {
         submitting=false;
+        form.inert=false;
         if (submitBtn && dialog.contains(submitBtn)) {
           submitBtn.disabled=false;
           submitBtn.textContent=prevBtnText;

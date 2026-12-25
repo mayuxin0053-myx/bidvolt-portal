@@ -57,10 +57,10 @@ async function mount(t, options = {}) {
     delete globalThis.IS_REACT_ACT_ENVIRONMENT;
   });
   const calls = [];
-  const appStatus = { ok: true, running: true, configured: true, local_ready: true, version };
+  const appStatus = { ok: true, running: true, configured: true, local_ready: true, version, ...options.helper };
   const item = { ...notice, lot_count: rows.length, first_lot: rows[0] || null, ...summary };
   const response = {
-    '/api/portal/config': {}, '/api/portal/stats': {}, '/api/portal/notices': { items: [item], total: 1 },
+    '/api/portal/config': options.config || {}, '/api/portal/stats': {}, '/api/portal/notices': { items: [item], total: 1 },
     '/api/portal/notices/199': { notice }, '/api/notices/199/files': { files: [] },
     '/api/notices/199/requirements': { requirements: [] }, '/api/notices/199/lots': { lots: rows },
     '/status': appStatus, '/tasks': { ok: true, tasks }, '/workbench/session': session,
@@ -440,3 +440,34 @@ for (const failedSends of [1, 2]) {
     if (failedSends === 2) assert.match(get('.bvp-portal-toast').textContent, /无法连接企业内网工作站/);
   });
 }
+
+test('联合下载后补填信用代码登记，等待期间可合并去投标，刷新不重报', async t => {
+  const { window, click, get, response, posted } = await mount(t, {
+    config: { download_recording_enabled: true },
+    helper: { enterprise_name: '示例企业', user_name: '示例操作员', credit_code_masked: '9132******T01B' },
+  });
+  const path = '/api/portal/download-records';
+  response[path] = { ok: true };
+  await click('.bv260-btn--dl');
+  await click('.lot-select-dialog footer button');
+  response['/tasks'].tasks = [{ ...joint, task_id: 'new', total_size: 1400 }];
+  await click('#bv261-submit-btn');
+  const input = get('input[name="credit_code"]');
+  assert.ok(input);
+  assert.ok(!get('.bv260-row-ops .bv260-btn--bid').disabled);
+  assert.equal(posted(path).length, 0);
+  assert.equal(window.sessionStorage.length, 1);
+  assert.equal(window.sessionStorage.getItem(window.sessionStorage.key(0)), '["new"]');
+  input.value = '91320100MA1TECT01B';
+  await click('form.bvp-tools-workbar button[type="submit"]');
+  assert.equal(get('input[name="credit_code"]'), null);
+  assert.equal(posted(path).length, 1);
+  assert.equal(posted(path)[0].event_id, 'dl-new');
+  assert.equal(posted(path)[0].downloaded_packages.length, 8);
+  assert.equal(posted(path)[0].section_name, '材料1、材料2、材料3、材料4');
+  await click('#bv260-refresh-local-btn');
+  assert.equal(posted(path).length, 1);
+  assert.equal(window.sessionStorage.length, 0);
+  await click('.bv260-row-ops .bv260-btn--bid');
+  assert.equal(posted('/workbench/send-bid')[0].archive_ids.length, 8);
+});

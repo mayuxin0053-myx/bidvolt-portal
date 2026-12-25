@@ -6,7 +6,7 @@ import { LotSelectModal, type LotSelection } from './components/LotSelectModal';
 import {
   matchDownloads, NO_LOTS, noticeLots, selectionFields, summaryLots, supportsMultiLot, UPGRADE_BID,
 } from './lib/lotSelection';
-import { syncDownloadRecordsToStorage } from './api/storage';
+import { useDownloadRecords } from './lib/useDownloadRecords';
 import {
   checkSigningClient,
   type SigningCheck,
@@ -141,19 +141,18 @@ export const App: React.FC = () => {
   const [bidbotStatus, setBidbotStatus] = useState<BidbotBridgeStatus>(
     createOfflineBidbotStatus,
   );
-  const bidbotStatusRef = useRef<BidbotBridgeStatus>(bidbotStatus);
-  bidbotStatusRef.current = bidbotStatus;
 
   const [gateModal, setGateModal] = useState<{
     open: boolean;
     mode: BidbotGateMode;
     reasonText: string;
   }>({ open: false, mode: 'not_running', reasonText: '' });
-  const pendingActionRef = useRef<(() => void) | null>(null);
+  const pendingActionRef = useRef<((helper: BidbotBridgeStatus) => void) | null>(null);
 
   const [localTasks, setLocalTasks] = useState<LocalDownloadTask[]>([]);
   const [localDownloadDir, setLocalDownloadDir] = useState<string>('');
   const [loadingTasks, setLoadingTasks] = useState(false);
+  const records = useDownloadRecords(config?.download_recording_enabled === true, bidbotStatus, localTasks);
 
   // 门户弹窗与送标状态
   const [selection, setSelection] = useState<LotSelection | null>(null);
@@ -329,7 +328,7 @@ export const App: React.FC = () => {
     };
   }, [refreshBidbotStatus, refreshWorkbenchSession]);
 
-  const refreshTasks = useCallback(async (opts?: { forceSync?: boolean }) => {
+  const refreshTasks = useCallback(async () => {
     setLoadingTasks(true);
     try {
       const res = await fetchLocalDownloadTasks();
@@ -338,12 +337,6 @@ export const App: React.FC = () => {
         setLocalTasks(nextTasks);
         if (res.download_dir) {
           setLocalDownloadDir(res.download_dir);
-        }
-        if (nextTasks.length > 0) {
-          void syncDownloadRecordsToStorage(nextTasks, bidbotStatusRef.current, {
-            sourceTrigger: opts?.forceSync ? 'manual_refresh' : 'sync_task_list',
-            force: Boolean(opts?.forceSync),
-          });
         }
       }
     } catch {
@@ -408,10 +401,10 @@ export const App: React.FC = () => {
   }, [showToast]);
 
   const ensureBidbotConfigured = useCallback(
-    async (onReady: () => void) => {
+    async (onReady: (helper: BidbotBridgeStatus) => void) => {
       const st = await refreshBidbotStatus();
       if (st.reachable && st.configured) {
-        onReady();
+        onReady(st);
         return;
       }
       pendingActionRef.current = onReady;
@@ -1212,7 +1205,8 @@ export const App: React.FC = () => {
               localTasks={localTasks}
               downloadDir={localDownloadDir}
               loading={loadingTasks}
-              onRefreshTasks={() => void refreshTasks({ forceSync: true })}
+              records={records}
+              onRefreshTasks={() => void refreshTasks()}
               onOpenBidbotSettings={() => void handleOpenBidbotSettings()}
               onInstallOrConfigureBidbot={() => void handleInstallOrConfigureBidbot()}
               onEnsureBidbotConfigured={(cb) => void ensureBidbotConfigured(cb)}
@@ -1265,19 +1259,9 @@ export const App: React.FC = () => {
         onOpenBidbotSettings={() => void handleOpenBidbotSettings()}
         onClose={() => { signingCheck.current = null; setDownloadTarget(null); }}
         onCreated={(task) => {
-          const createdTarget = downloadTarget;
           signingCheck.current = null;
           setDownloadTarget(null);
-          void syncDownloadRecordsToStorage(
-            [
-              {
-                ...task,
-                lot_id: createdTarget?.lot_id ?? '',
-              },
-            ],
-            bidbotStatusRef.current,
-            { sourceTrigger: 'create_local_task', force: true },
-          );
+          records.track(task, bidbotStatus);
           showToast(
             `已推送至弈举投标助手（${task.project_code}），下载完成后将自动归档原包并解压到本地文件夹`,
             'success',
@@ -1302,7 +1286,7 @@ export const App: React.FC = () => {
           showToast(`弈举投标助手已就绪（${st.enterprise_name || st.user_name}）`, 'success');
           const pending = pendingActionRef.current;
           pendingActionRef.current = null;
-          if (pending) pending();
+          if (pending) pending(st);
         }}
         onClose={() => {
           pendingActionRef.current = null;

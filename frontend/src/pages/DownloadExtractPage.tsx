@@ -2,13 +2,12 @@ import type { ClientInstaller } from '../lib/clientInstaller';
 import React, { useMemo, useState } from 'react';
 import {
   createLocalDownloadTask,
-  fetchBidbotStatus,
   isNewerVersion,
   localFailure,
   openLocalFolder,
 } from '../api/ukey';
 import { NO_LOTS, supportsMultiLot, UPGRADE_DOWNLOAD } from '../lib/lotSelection';
-import { syncDownloadRecordsToStorage } from '../api/storage';
+import type { useDownloadRecords } from '../lib/useDownloadRecords';
 import { ProtoIcon } from '../components/ProtoIcons';
 import type {
   BidbotBridgeStatus,
@@ -23,10 +22,11 @@ interface DownloadExtractPageProps {
   localTasks: LocalDownloadTask[];
   downloadDir: string;
   loading: boolean;
+  records: ReturnType<typeof useDownloadRecords>;
   onRefreshTasks: () => void;
   onOpenBidbotSettings: () => void;
   onInstallOrConfigureBidbot: () => void;
-  onEnsureBidbotConfigured: (onReady: () => void) => void;
+  onEnsureBidbotConfigured: (onReady: (helper: BidbotBridgeStatus) => void) => void;
   onOpenBidFromLocalTask: (task: LocalDownloadTask) => void;
   onNavigate: (route: PortalRoute, params?: { noticeId?: number }) => void;
   onNotify: (msg: string, type?: 'success' | 'info' | 'error') => void;
@@ -59,6 +59,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
   bidbotStatus,
   localTasks,
   loading,
+  records,
   onRefreshTasks,
   onOpenBidbotSettings,
   onInstallOrConfigureBidbot,
@@ -132,11 +133,11 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
 
   const handleRetryLocal = (task: LocalDownloadTask) => {
     if (retryingId !== null) return;
-    onEnsureBidbotConfigured(async () => {
+    onEnsureBidbotConfigured(async creator => {
       setRetryingId(task.task_id);
       try {
         const multi = (task.lots?.length || 0) > 1;
-        if (multi && !supportsMultiLot(await fetchBidbotStatus(), 'multi_lot_download')) {
+        if (multi && !supportsMultiLot(creator, 'multi_lot_download')) {
           onNotify(UPGRADE_DOWNLOAD, 'info');
           return;
         }
@@ -156,10 +157,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
             expected_package_count: task.expected_package_count,
           }),
         });
-        void syncDownloadRecordsToStorage([createdTask], bidbotStatus, {
-          sourceTrigger: 'retry_local_task',
-          force: true,
-        });
+        records.track(createdTask, creator);
         onNotify(`已重新推送本机下载任务：${task.project_code}`, 'success');
         onRefreshTasks();
       } catch (err) {
@@ -259,6 +257,35 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
           </button>
         </div>
       </div>
+
+      {records.needsCode && (
+        <form key={JSON.stringify([bidbotStatus.enterprise_name, bidbotStatus.user_name, bidbotStatus.credit_code_masked])}
+          className="bvp-tools-workbar" onSubmit={event => {
+            event.preventDefault();
+            const input = event.currentTarget.elements.namedItem('credit_code') as HTMLInputElement;
+            if (!records.confirm(input.value)) {
+              input.setCustomValidity('请核对 18 位统一社会信用代码及当前助手企业。');
+              input.reportValidity();
+            }
+          }}>
+          <div>
+            <strong>{bidbotStatus.enterprise_name} · 下载记录待登记</strong>
+            <div>补填后将向运营平台登记本页下载结果。浏览器不保存完整代码，跳过不影响下载和投标。</div>
+          </div>
+          <div className="bvp-tools-controls">
+            <input name="credit_code" type="text" autoComplete="off" spellCheck={false} required maxLength={18}
+              aria-label="企业统一社会信用代码" placeholder="18 位统一社会信用代码"
+              className="bv260-dl-search" onInput={e => e.currentTarget.setCustomValidity('')} />
+            <button type="submit">登记下载记录</button>
+          </div>
+        </form>
+      )}
+      {records.hasError && (
+        <div className="bvp-tools-workbar" role="status">
+          下载记录未确认，不影响本地文件和投标。
+          <button type="button" className="bv260-btn bv260-btn--detail" onClick={records.retry}>重新登记</button>
+        </div>
+      )}
 
       <div className="bv260-dl-grid" id="bv260-dl-grid">
         {!bidbotStatus.reachable ? (
