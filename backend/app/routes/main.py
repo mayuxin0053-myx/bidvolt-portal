@@ -15,6 +15,7 @@ from sqlalchemy import func, or_, text
 from app import db
 from app.config import WECOM_CONFIG
 from app.services.update_cache import compare_versions
+from app.utils.time_helpers import cn_now_naive
 from app.models import (
     BidDownloadTask, ClientVersion, Notice, NoticeLot, UnzipTask,
 )
@@ -107,7 +108,7 @@ def _safe(fn, default):
 def _render_dashboard(user):
     """聚合企业租户视角的核心指标，渲染 dashboard.html。"""
     eid = user.enterprise_id
-    now = datetime.utcnow()
+    now = cn_now_naive()
     today = now.date()
     month_start = datetime(today.year, today.month, 1)
     week_ago = now - timedelta(days=7)
@@ -150,11 +151,13 @@ def _render_dashboard(user):
     ), 0)
 
     # ── KPI ④ 本月标书下载（按 enterprise_id 隔离） ──
+    # 下载任务的 request_time 仍按 UTC 统计。
+    month_start_utc = datetime.utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     bd_status_counts = _safe(lambda: dict(
         db.session.query(BidDownloadTask.status, func.count())
         .filter(
             BidDownloadTask.enterprise_id == eid,
-            BidDownloadTask.request_time >= month_start,
+            BidDownloadTask.request_time >= month_start_utc,
         )
         .group_by(BidDownloadTask.status)
         .all()

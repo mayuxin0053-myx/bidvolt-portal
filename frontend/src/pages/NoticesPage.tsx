@@ -1,10 +1,13 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { buildQuery } from '../api/client';
 import { fetchPortalNotices } from '../api/portal';
 import { ProtoIcon, TAG_CLASS_MAP } from '../components/ProtoIcons';
+import { parseNoticeTime } from '../lib/noticeTime';
 import type { NoticeSummary, PortalRoute } from '../types/api';
 
 interface NoticesPageProps {
-  initialKeyword?: string;
+  query: string;
+  onQueryChange: (query: string) => void;
   onNavigate: (route: PortalRoute, params?: { q?: string; noticeId?: number }) => void;
   onTriggerDownload: (notice: NoticeSummary) => void;
   onTriggerBid: (notice: NoticeSummary) => void;
@@ -12,12 +15,10 @@ interface NoticesPageProps {
 
 function renderDateLines(n: NoticeSummary) {
   const sellRaw = String(n.bid_doc_sell_end || '').trim();
-  let end = sellRaw.replace(' ', 'T');
-  if (end.length === 10) end += 'T23:59:59';
-  if (/T[0-9:.]+$/.test(end)) end += '+08:00';
-  const days = Math.ceil((Date.parse(end) - Date.now()) / 86400000);
+  const remainingMs = parseNoticeTime(sellRaw, '23:59:59') - Date.now();
+  const days = Math.ceil(remainingMs / 86400000);
   const remaining =
-    n.ended || (Number.isFinite(days) && days <= 0)
+    n.ended || remainingMs < 0
       ? '已截止'
       : Number.isFinite(days)
         ? `剩余 ${days} 天`
@@ -38,17 +39,29 @@ function renderDateLines(n: NoticeSummary) {
   );
 }
 
+function parseFilters(query: string) {
+  const params = new URLSearchParams(query);
+  const page = Number(params.get('page'));
+  const status = params.get('status');
+  return {
+    q: params.get('q') ?? '',
+    notice_type: params.get('notice_type') ?? '',
+    purchase_type: params.get('purchase_type') ?? '',
+    status: status === 'ongoing' || status === 'ended' ? status : '',
+    page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+  };
+}
+
 export const NoticesPage: React.FC<NoticesPageProps> = ({
-  initialKeyword = '',
+  query,
+  onQueryChange,
   onNavigate,
   onTriggerDownload,
   onTriggerBid,
 }) => {
-  const [keyword, setKeyword] = useState(initialKeyword);
-  const [noticeType, setNoticeType] = useState('');
-  const [purchaseType, setPurchaseType] = useState('');
-  const [status, setStatus] = useState('');
-  const [page, setPage] = useState(1);
+  const filters = parseFilters(query);
+  const { q: keyword, notice_type: noticeType, purchase_type: purchaseType, status, page } = filters;
+  const [refresh, setRefresh] = useState(0);
 
   const [items, setItems] = useState<NoticeSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -57,68 +70,51 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
 
-  useEffect(() => {
-    setKeyword(initialKeyword);
-    setPage(1);
-  }, [initialKeyword]);
+  const updateFilters = (changes: Partial<typeof filters>) => {
+    const next = { ...filters, page: 1, ...changes };
+    const nextQuery = buildQuery({ ...next, page: next.page === 1 ? undefined : next.page });
+    window.history.replaceState(window.history.state, '', '#notices' + nextQuery);
+    onQueryChange(nextQuery);
+  };
 
-  const loadNotices = useCallback(
-    async (opts?: {
-      page?: number;
-      keyword?: string;
-      notice_type?: string;
-      purchase_type?: string;
-      status?: string;
-    }) => {
-      setLoading(true);
-      setErrorMsg('');
-      try {
-        const res = await fetchPortalNotices({
-          page: opts?.page ?? page,
-          per_page: 20,
-          keyword: (opts?.keyword ?? keyword).trim(),
-          notice_type: opts?.notice_type ?? noticeType,
-          purchase_type: opts?.purchase_type ?? purchaseType,
-          status: opts?.status ?? status,
-        });
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setErrorMsg('');
+    fetchPortalNotices({
+      page,
+      per_page: 20,
+      keyword: keyword.trim(),
+      notice_type: noticeType,
+      purchase_type: purchaseType,
+      status,
+    })
+      .then((res) => {
+        if (!active) return;
         setItems(res.items || []);
         setTotal(res.total || 0);
         setTotalPages(Math.max(1, res.total_pages || 1));
         if (res.notice_types && res.notice_types.length > 0) {
           setNoticeTypes(res.notice_types);
         }
-      } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : '加载标讯列表失败');
-      } finally {
-        setLoading(false);
-      }
-    },
-    [keyword, noticeType, purchaseType, status, page],
-  );
-
-  useEffect(() => {
-    void loadNotices();
-  }, [loadNotices]);
+      })
+      .catch((err) => {
+        if (active) setErrorMsg(err instanceof Error ? err.message : '加载标讯列表失败');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [keyword, noticeType, purchaseType, status, page, refresh]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setPage(1);
-    void loadNotices({ page: 1 });
+    updateFilters({ page: 1 });
+    if (page === 1) setRefresh((value) => value + 1);
   };
 
   const handleReset = () => {
-    setKeyword('');
-    setNoticeType('');
-    setPurchaseType('');
-    setStatus('');
-    setPage(1);
-    void loadNotices({
-      page: 1,
-      keyword: '',
-      notice_type: '',
-      purchase_type: '',
-      status: '',
-    });
+    updateFilters(parseFilters(''));
   };
 
   const statusText = status === 'ongoing' ? '进行中' : status === 'ended' ? '已截止' : '';
@@ -153,7 +149,7 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
               id="bv-filter-keyword"
               name="keyword"
               value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
+              onChange={(e) => updateFilters({ q: e.target.value })}
               placeholder="项目编号 / 公告标题 / 招标人 / 发布机构"
             />
           </div>
@@ -164,10 +160,7 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
               id="bv-filter-notice-type"
               name="notice_type"
               value={noticeType}
-              onChange={(e) => {
-                setNoticeType(e.target.value);
-                setPage(1);
-              }}
+              onChange={(e) => updateFilters({ notice_type: e.target.value })}
             >
               <option value="">全部类型</option>
               {noticeTypes.map((nt) => (
@@ -184,10 +177,7 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
               id="bv-filter-purchase-type"
               name="purchase_type"
               value={purchaseType}
-              onChange={(e) => {
-                setPurchaseType(e.target.value);
-                setPage(1);
-              }}
+              onChange={(e) => updateFilters({ purchase_type: e.target.value })}
             >
               <option value="">全部</option>
               <option value="物资">物资</option>
@@ -202,10 +192,7 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
               id="bv-filter-status"
               name="status"
               value={status}
-              onChange={(e) => {
-                setStatus(e.target.value);
-                setPage(1);
-              }}
+              onChange={(e) => updateFilters({ status: e.target.value })}
             >
               <option value="">全部状态</option>
               <option value="ongoing">进行中</option>
@@ -334,7 +321,12 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
                         <button
                           type="button"
                           className="bv260-btn bv260-btn--dl"
-                          onClick={() => onTriggerDownload(n)}
+                          disabled={n.ended}
+                          title={n.ended ? '该项目获取文件已截止' : undefined}
+                          onClick={() => {
+                            if (n.ended) return;
+                            onTriggerDownload(n);
+                          }}
                         >
                           <ProtoIcon name="download" size={13} />
                           <span>下载并解压</span>
@@ -342,7 +334,12 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
                         <button
                           type="button"
                           className="bv260-btn bv260-btn--bid"
-                          onClick={() => onTriggerBid(n)}
+                          disabled={n.ended}
+                          title={n.ended ? '该项目获取文件已截止' : undefined}
+                          onClick={() => {
+                            if (n.ended) return;
+                            onTriggerBid(n);
+                          }}
                         >
                           去投标
                         </button>
@@ -373,7 +370,7 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
                 <button
                   type="button"
                   disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  onClick={() => updateFilters({ page: page - 1 })}
                 >
                   上一页
                 </button>
@@ -381,7 +378,7 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
                 <button
                   type="button"
                   disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  onClick={() => updateFilters({ page: page + 1 })}
                 >
                   下一页
                 </button>

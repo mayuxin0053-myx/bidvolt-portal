@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { fallbackInstaller, fetchClientInstaller } from './lib/clientInstaller';
+import { buildQuery } from './api/client';
 import { fetchNoticeLotsPublic, fetchPortalConfig } from './api/portal';
 import { LotSelectModal, type LotSelection } from './components/LotSelectModal';
 import {
@@ -64,9 +65,12 @@ import type {
   SendBidTarget,
 } from './types/api';
 
-function parseHashRoute(): { route: PortalRoute; noticeId: number | null } {
+function parseHashRoute(): { route: PortalRoute; noticeId: number | null; noticeQuery?: string } {
   const raw = window.location.hash.replace(/^#\/?/, '').trim();
   if (!raw) return { route: 'home', noticeId: null };
+  if (raw.startsWith('notices?')) {
+    return { route: 'notices', noticeId: null, noticeQuery: raw.slice('notices'.length) };
+  }
   if (raw.startsWith('notice_detail/')) {
     const id = Number(raw.slice('notice_detail/'.length));
     if (Number.isFinite(id) && id > 0) {
@@ -117,7 +121,8 @@ export const App: React.FC = () => {
   const initial = parseHashRoute();
   const [route, setRoute] = useState<PortalRoute>(initial.route);
   const [noticeId, setNoticeId] = useState<number | null>(initial.noticeId);
-  const [noticeKeyword, setNoticeKeyword] = useState('');
+  // 在详情页保留大厅最后一次的查询串，普通导航则从空条件或首页搜索词开始。
+  const [noticeQuery, setNoticeQuery] = useState(initial.noticeQuery ?? '');
 
   const [installer, setInstaller] = useState(fallbackInstaller);
   const [config, setConfig] = useState<PortalConfig | null>(null);
@@ -211,11 +216,12 @@ export const App: React.FC = () => {
   }, [handoffToast]);
 
   const navigate = useCallback(
-    (nextRoute: PortalRoute, params?: { q?: string; noticeId?: number }) => {
-      if (params?.q !== undefined) {
-        setNoticeKeyword(params.q);
-      }
-      if (nextRoute === 'notice_detail' && params?.noticeId) {
+    (nextRoute: PortalRoute, params?: { q?: string; noticeId?: number; noticeQuery?: string }) => {
+      if (nextRoute === 'notices') {
+        const query = params?.noticeQuery ?? buildQuery({ q: params?.q });
+        setNoticeQuery(query);
+        window.location.hash = 'notices' + query;
+      } else if (nextRoute === 'notice_detail' && params?.noticeId) {
         setNoticeId(params.noticeId);
         window.location.hash = `notice_detail/${params.noticeId}`;
       } else {
@@ -232,6 +238,7 @@ export const App: React.FC = () => {
       releasePendingBlankWorkbenchTab();
       const parsed = parseHashRoute();
       setRoute(parsed.route);
+      if (parsed.route === 'notices') setNoticeQuery(parsed.noticeQuery ?? '');
       if (parsed.noticeId) setNoticeId(parsed.noticeId);
     };
     window.addEventListener('hashchange', onHashChange);
@@ -1178,7 +1185,8 @@ export const App: React.FC = () => {
 
           {route === 'notices' && (
             <NoticesPage
-              initialKeyword={noticeKeyword}
+              query={noticeQuery}
+              onQueryChange={setNoticeQuery}
               onNavigate={navigate}
               onTriggerDownload={n => chooseFromSummary(n, 'download')}
               onTriggerBid={n => chooseFromSummary(n, 'bid')}
@@ -1189,7 +1197,7 @@ export const App: React.FC = () => {
             <NoticeDetailPage
               noticeId={noticeId}
               config={config}
-              onNavigate={navigate}
+              onNavigate={route => navigate(route, { noticeQuery })}
               onOpenDownloadModal={openDownloadTargetWithGate}
               onChooseDownloadLots={(notice, lots) => void chooseLots({ notice, intent: 'download', lots })}
               onOpenHandoffModal={openBidFromDetail}

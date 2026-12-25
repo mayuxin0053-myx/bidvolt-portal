@@ -1,0 +1,6 @@
+.bvp-home-actions button:is([data-bvh="download"], [data-bvh="bid"]):disabled,
+.bv-notices-page .bv260-btn:is(.bv260-btn--dl, .bv260-btn--bid):disabled {
+  filter: grayscale(1);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
