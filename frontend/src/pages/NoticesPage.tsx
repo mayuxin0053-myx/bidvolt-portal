@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchPortalNotices } from '../api/portal';
 import { noticeDeadline, StationStage, useNoticeRail, type NoticeThemeProps } from '../components/NoticeControls';
 import { ProtoIcon, TAG_CLASS_MAP } from '../components/ProtoIcons';
+import { fetchNoticesWithSWR, readNoticesSnapshot } from '../lib/routePrefetch';
 import type { NoticeSummary, PortalRoute } from '../types/api';
 
 interface NoticesPageProps extends NoticeThemeProps {
@@ -157,11 +157,19 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
 
-  const [items, setItems] = useState<NoticeSummary[]>([]);
-  const [total, setTotal] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
-  const [noticeTypes, setNoticeTypes] = useState<string[]>(['招标公告']);
-  const [loading, setLoading] = useState(true);
+  const initialSnap = readNoticesSnapshot({
+    page: 1,
+    per_page: 20,
+    keyword: initialKeyword.trim(),
+  });
+
+  const [items, setItems] = useState<NoticeSummary[]>(() => initialSnap?.items ?? []);
+  const [total, setTotal] = useState(() => initialSnap?.total ?? 0);
+  const [totalPages, setTotalPages] = useState(() => initialSnap?.totalPages ?? 1);
+  const [noticeTypes, setNoticeTypes] = useState<string[]>(
+    () => initialSnap?.noticeTypes ?? ['招标公告'],
+  );
+  const [loading, setLoading] = useState(() => !initialSnap);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
@@ -176,18 +184,33 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
       notice_type?: string;
       purchase_type?: string;
       status?: string;
+      forceLoading?: boolean;
     }) => {
-      setLoading(true);
+      const queryPayload = {
+        page: opts?.page ?? page,
+        per_page: 20,
+        keyword: (opts?.keyword ?? keyword).trim(),
+        notice_type: opts?.notice_type ?? noticeType,
+        purchase_type: opts?.purchase_type ?? purchaseType,
+        status: opts?.status ?? status,
+      };
+      const cached = readNoticesSnapshot(queryPayload);
+      if (cached) {
+        setItems(cached.items);
+        setTotal(cached.total);
+        setTotalPages(cached.totalPages);
+        if (cached.noticeTypes.length > 0) {
+          setNoticeTypes(cached.noticeTypes);
+        }
+        if (!opts?.forceLoading) {
+          setLoading(false);
+        }
+      } else {
+        setLoading(true);
+      }
       setErrorMsg('');
       try {
-        const res = await fetchPortalNotices({
-          page: opts?.page ?? page,
-          per_page: 20,
-          keyword: (opts?.keyword ?? keyword).trim(),
-          notice_type: opts?.notice_type ?? noticeType,
-          purchase_type: opts?.purchase_type ?? purchaseType,
-          status: opts?.status ?? status,
-        });
+        const res = await fetchNoticesWithSWR(queryPayload);
         setItems(res.items || []);
         setTotal(res.total || 0);
         setTotalPages(Math.max(1, res.total_pages || 1));
@@ -195,7 +218,9 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
           setNoticeTypes(res.notice_types);
         }
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : '加载标讯列表失败');
+        if (!cached) {
+          setErrorMsg(err instanceof Error ? err.message : '加载标讯列表失败');
+        }
       } finally {
         setLoading(false);
       }

@@ -3,6 +3,7 @@ import { fetchSettlementMobile } from '../api/ukey';
 import lightLockup from '../assets/yiju-lockup-light.svg';
 import lockup from '../assets/yiju-lockup.svg';
 import { NAV_ELASTIC_PILL_SPRING, useFluidSlidingPill } from '../lib/fluidPhysics';
+import { warmRouteOnIntent } from '../lib/routePrefetch';
 import type { WorkbenchSession } from '../lib/workbenchSession';
 import type { BidbotBridgeStatus, PortalRoute } from '../types/api';
 import { ThemeSwitch } from './NoticeControls';
@@ -65,6 +66,24 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const [openFor, setOpenFor] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const warmTimerRef = useRef<number | null>(null);
+
+  const handleIntentEnter = (targetRoute: PortalRoute) => {
+    if (warmTimerRef.current !== null) {
+      window.clearTimeout(warmTimerRef.current);
+    }
+    warmTimerRef.current = window.setTimeout(() => {
+      warmTimerRef.current = null;
+      warmRouteOnIntent(targetRoute);
+    }, 65);
+  };
+
+  const handleIntentLeave = () => {
+    if (warmTimerRef.current !== null) {
+      window.clearTimeout(warmTimerRef.current);
+      warmTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -73,7 +92,12 @@ export const Navbar: React.FC<NavbarProps> = ({
       }
     };
     document.addEventListener('click', onDocClick);
-    return () => document.removeEventListener('click', onDocClick);
+    return () => {
+      document.removeEventListener('click', onDocClick);
+      if (warmTimerRef.current !== null) {
+        window.clearTimeout(warmTimerRef.current);
+      }
+    };
   }, []);
 
   const activeNav = currentRoute === 'notice_detail' ? 'notices' : currentRoute;
@@ -135,6 +159,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                     data-nav={tab.route}
                     className={isActive ? 'active' : undefined}
                     aria-current={isActive ? 'page' : undefined}
+                    onPointerEnter={() => handleIntentEnter(tab.route)}
+                    onPointerLeave={handleIntentLeave}
+                    onFocus={() => warmRouteOnIntent(tab.route)}
                     onClick={(e) => {
                       e.preventDefault();
                       if (tab.route === 'workbench') {

@@ -1,16 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { HomeGlobeStream } from '../components/home/HomeGlobeStream';
 import { HomeDocStream } from '../components/home/HomeDocStream';
 import { HomeHeroHeadline } from '../components/home/HomeHeroHeadline';
 import { HomePointerDotField } from '../components/home/HomePointerDotField';
 import { PortalDarkFooter } from '../components/NoticeControls';
 import { ProtoIcon } from '../components/ProtoIcons';
-import { fetchPortalNotices, fetchPortalStats } from '../api/portal';
+import { fetchPortalStats } from '../api/portal';
 import { useFluidMagneticButton } from '../lib/fluidPhysics';
+import { fetchNoticesWithSWR } from '../lib/routePrefetch';
 import type { NoticeSummary, PortalRoute } from '../types/api';
 
 interface HomePageProps {
   theme: 'light' | 'dark';
+  active?: boolean;
   onNavigate: (route: PortalRoute, params?: { q?: string; noticeId?: number }) => void;
   onOpenBuy: (model: 'both' | 'mini' | 'pro') => void;
   onOpenVideo: () => void;
@@ -20,6 +22,7 @@ interface HomePageProps {
 
 export const HomePage: React.FC<HomePageProps> = ({
   theme,
+  active = true,
   onNavigate,
   onOpenBuy,
   onOpenVideo,
@@ -33,30 +36,46 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [totalNotices, setTotalNotices] = useState<number>(0);
   const [loading, setLoading] = useState(true);
 
+  const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const miniStageRef = useRef<HTMLDivElement>(null);
   const proStageRef = useRef<HTMLDivElement>(null);
   const buyMagRef = useFluidMagneticButton<HTMLButtonElement>(8.5, 5.5);
   const videoMagRef = useFluidMagneticButton<HTMLButtonElement>(8.5, 5.5);
   const enterZoomRef = useRef<(slot: 'mini' | 'pro') => void>(() => {});
+  const exitZoomImmediateRef = useRef<() => void>(() => {});
   const zoomedSlotRef = useRef<'mini' | 'pro' | null>(null);
   const returnTimerRef = useRef<number | null>(null);
   const isSingleFocus = zoomedSlot !== null;
 
+  useLayoutEffect(() => {
+    const el = rootRef.current as (HTMLDivElement & { inert?: boolean }) | null;
+    if (el) {
+      el.inert = !active;
+    }
+    if (!active) {
+      setHoveredSlot(null);
+      if (zoomedSlotRef.current !== null) {
+        exitZoomImmediateRef.current();
+      }
+    }
+  }, [active]);
+
   useEffect(() => {
-    let active = true;
+    let mounted = true;
     setLoading(true);
     const stats = fetchPortalStats().catch(() => null);
-    const latest = fetchPortalNotices({ page: 1, per_page: 6 }).catch(() => null);
+    // Warm the shared page-1 SWR snapshot (per_page=20) so switching to 标讯大厅 opens on Frame 0
+    const latest = fetchNoticesWithSWR({ page: 1, per_page: 20, keyword: '' }).catch(() => null);
     Promise.all([stats, latest]).then(([summary, list]) => {
-      if (!active) return;
+      if (!mounted) return;
       const items = list?.items ?? [];
       const bids = items.filter(n => !n.notice_type_name || n.notice_type_name === '招标公告');
       setNotices((bids.length ? bids : items).slice(0, 3));
       setTotalNotices(list?.total ?? summary?.notice_count ?? items.length);
       setLoading(false);
     });
-    return () => { active = false; };
+    return () => { mounted = false; };
   }, []);
 
   // 挂载原稿 3D 双机（Mini + Pro）透明悬浮展示器（BVBox3D，共享单例 WebGL2 渲染上下文与模型缓存）
@@ -156,6 +175,19 @@ export const HomePage: React.FC<HomePageProps> = ({
         returnTimerRef.current = null;
         setReturningSlot(null);
       }, 540);
+    };
+
+    exitZoomImmediateRef.current = () => {
+      if (!zoomedSlotRef.current) return;
+      if (returnTimerRef.current !== null) {
+        window.clearTimeout(returnTimerRef.current);
+        returnTimerRef.current = null;
+      }
+      resetHandleToInitialPose('mini');
+      resetHandleToInitialPose('pro');
+      zoomedSlotRef.current = null;
+      setZoomedSlot(null);
+      setReturningSlot(null);
     };
 
     const syncFocus = () => {
@@ -335,10 +367,15 @@ export const HomePage: React.FC<HomePageProps> = ({
   };
 
   return (
-    <div className={`bvp-hv2-root${isSingleFocus ? ' is-single-focus' : ''}`} data-theme={theme}>
+    <div
+      ref={rootRef}
+      className={`bvp-hv2-root${isSingleFocus ? ' is-single-focus' : ''}${!active ? ' is-keepalive-hidden' : ''}`}
+      data-theme={theme}
+      aria-hidden={!active || undefined}
+    >
       <section className="bvp-hv2-viewport" aria-label="弈举智能投标核心舞台">
-        <HomePointerDotField theme={theme} dimmed={isSingleFocus} />
-        <HomeHeroHeadline paused={isSingleFocus} />
+        <HomePointerDotField theme={theme} dimmed={isSingleFocus} active={active} />
+        <HomeHeroHeadline paused={!active || isSingleFocus} />
         <div className="bvp-hv2-pipeline">
           <HomeGlobeStream
             notices={notices}

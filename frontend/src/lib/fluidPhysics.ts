@@ -324,6 +324,16 @@ export function useFluidSlidingPill<T extends HTMLElement>(
     const measureAndRetarget = (snapImmediate = false) => {
       const targetEl = container.querySelector<HTMLElement>(activeSelector);
       if (!targetEl) {
+        if (st.raf) {
+          window.cancelAnimationFrame(st.raf);
+          st.raf = 0;
+        }
+        st.lastTime = 0;
+        st.pressed = false;
+        st.scrubbing = false;
+        st.travelDirX = 0;
+        delete thumb.dataset.traveling;
+        delete container.dataset.glassMoving;
         thumb.style.opacity = '0';
         st.initialized = false;
         return;

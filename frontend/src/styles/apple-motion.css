@@ -1016,6 +1016,38 @@ html[data-lg-refract="true"] #copilot-app .bvp-lg-pill-thumb[data-traveling="tru
       0 20px 44px rgba(6, 34, 30, 0.26);
   }
 
+  /* ── Directional Fluid Cross-Dissolve Outgoing Ghost Layer (Zero Main-Thread Blocking, Anti-Vertigo Scroll Lock) ── */
+  #copilot-app .copilot-portal-shell > main {
+    position: relative;
+    z-index: 2;
+  }
+
+  .bvp-route-ghost-viewport {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none !important;
+    user-select: none;
+    z-index: 1;
+    contain: strict;
+  }
+
+  .bvp-route-ghost-layer {
+    position: fixed;
+    margin: 0 !important;
+    pointer-events: none !important;
+    will-change: opacity, transform;
+  }
+
+  .bvp-route-ghost-layer,
+  .bvp-route-ghost-layer *,
+  .bvp-route-ghost-layer *::before,
+  .bvp-route-ghost-layer *::after {
+    animation: none !important;
+    transition: none !important;
+    pointer-events: none !important;
+  }
+
   /* ── Cross-Module Interruptible View Transitions ──
      Scoped strictly to active transitions (html[data-vt-active="true"]) so no permanent Backdrop Root
      ever blocks Liquid Glass backdrop-filter during normal scrolling or dropdown open. */

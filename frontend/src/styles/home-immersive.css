@@ -516,6 +516,24 @@
   background: #030b0a;
   color: #f7fffe;
 }
+.bvp-hv2-root.is-keepalive-hidden {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100svh !important;
+  overflow: hidden !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  z-index: -1 !important;
+  contain: layout style paint;
+}
+.bvp-hv2-root.is-keepalive-hidden *,
+.bvp-hv2-root.is-keepalive-hidden *::before,
+.bvp-hv2-root.is-keepalive-hidden *::after {
+  animation-play-state: paused !important;
+  pointer-events: none !important;
+}
 .bvp-hv2-root :where(button) {
   font: inherit;
   color: inherit;
