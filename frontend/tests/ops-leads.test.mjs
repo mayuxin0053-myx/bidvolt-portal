@@ -1,0 +1,282 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { Window } from 'happy-dom';
+import React, { act } from 'react';
+import { runnerImport } from 'vite';
+
+const load = async file => (await runnerImport(fileURLToPath(new URL('../src/' + file, import.meta.url)))).module;
+const { matchesCreditCode, downloadSummary, sendDownload } = await load('api/storage.ts');
+const { useDownloadRecords } = await load('lib/useDownloadRecords.ts');
+const { WorkbenchLoginForm } = await load('pages/WorkbenchPage.tsx');
+const code = '91320100MA1TECT01B';
+const helper = {
+  enterprise_name: '示例企业', user_name: '示例操作员', credit_code_masked: '9132**********T01B',
+  configured: true, reachable: true, settlement_mobile: '13800000000',
+};
+const task = {
+  task_id: 'test-001', status: 'completed', project_code: 'P1', notice_title: '示例项目',
+  download_dir: 'C:\\private', output_dir: '/private/files', message: 'C:\\private\\secret',
+  error_msg: '解压失败 C:\\private\\secret', workbench_purchased: false, is_workbench_purchased: true,
+  lots: [
+    { lot_name: '材料', lot_code: 'A', packages: ['包1'] },
+    { lot_name: '设备', lot_code: 'B', packages: ['包1', '包2'] },
+  ],
+  archives: [
+    { lot_code: 'A', package_name: '包1', ready: true },
+    { lot_code: 'B', package_name: '包1', ready: true },
+    { lot_code: 'B', package_name: '包2', ready: true },
+  ],
+  file_count: 5, total_size: 999,
+  files: [
+    { name: '投标须知.txt', path: 'C:\\private\\secret', size: 7 },
+    { name: '清单.xlsx', size: 23 }, { name: '解压清单.txt', size: 99 },
+    { name: 'manifest.txt', size: 50 }, { name: '空白文件.pdf', size: 0 },
+  ],
+};
+
+async function dom(t, render) {
+  const window = new Window({ url: 'https://www.yijutoubiao.com/' });
+  const { document } = window;
+  Object.assign(globalThis, { window, document, IS_REACT_ACT_ENVIRONMENT: true });
+  let root;
+  t.after(async () => {
+    if (root) await act(async () => root.unmount());
+    window.close();
+    delete globalThis.window;
+    delete globalThis.document;
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+  });
+  if (render) {
+    const { createRoot } = await import('react-dom/client');
+    root = createRoot(document.body);
+    await act(async () => root.render(render));
+  }
+  return window;
+}
+
+test('购买咨询只提交明示字段，同一份输入失败重试沿用编号，201 和 200 均只展示权威回执', async t => {
+  const window = await dom(t);
+  const original = globalThis.FormData;
+  globalThis.FormData = window.FormData;
+  globalThis.Path2D = class {};
+  t.after(() => { globalThis.FormData = original; delete globalThis.Path2D; });
+  window.BVBoxAssets = { miniFront: '', proFront: '', hotline: '4000000000', supportQr: '' };
+  await load('lib/prototypeViewer.js');
+  const calls = [];
+  const answers = [
+    [503, { error: '服务暂不可用' }], [201, { ok: true, receipt_no: 'BV-FAKE' }],
+    [200, { ok: true, receipt_no: 'ZX-20261225-0001', message: '<img id="unsafe">' }],
+    [201, { ok: true, receipt_no: 'ZX-20261225-0002' }],
+  ];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    calls.push([url, init, JSON.parse(init.body)]);
+    const [status, body] = answers.shift();
+    return Response.json(body, { status });
+  });
+  const fill = (model, plan) => {
+    const dialog = window.BVBuyModal.open(model, plan);
+    const form = dialog.querySelector('form');
+    for (const [key, value] of Object.entries({
+      company: '示例企业', contact: '联系人', phone: '13800000000', notes: '  十人  ',
+    })) form.querySelector('[name="' + key + '"]').value = value;
+    return { dialog, form };
+  };
+  const submit = async form => {
+    form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  const { dialog, form } = fill('pro', 'local');
+  for (let i = 0; i < 2; i++) {
+    await submit(form);
+    assert.equal(form.querySelector('[role="alert"]').hidden, false);
+    assert.equal(form.querySelector('[name="phone"]').value, '13800000000');
+    assert.equal(form.querySelector('.bvx-result'), null);
+  }
+  await submit(form);
+  assert.equal(form.querySelector('.bvx-result strong').textContent, 'ZX-20261225-0001');
+  assert.equal(form.querySelector('#unsafe'), null);
+  const id = calls[0][2].request_id;
+  assert.ok(id.length >= 4 && id.length <= 80);
+  for (const [url, init, body] of calls) {
+    assert.equal(url, '/api/portal/purchase-inquiries');
+    assert.equal(init.headers['Idempotency-Key'], id);
+    assert.equal(init.redirect, 'error');
+    assert.deepEqual(body, {
+      request_id: id, intended_model: 'pro', flagship_deploy_plan: 'local_model',
+      enterprise_name: '示例企业', contact_name: '联系人', contact_phone: '13800000000', scene_note: '十人',
+    });
+  }
+  dialog.close();
+  const mini = fill('mini').form;
+  await submit(mini);
+  assert.equal(calls[3][2].flagship_deploy_plan, null);
+  assert.notEqual(calls[3][2].request_id, id);
+  assert.equal(mini.querySelector('.bvx-result strong').textContent, 'ZX-20261225-0002');
+  assert.equal(window.localStorage.length, 0);
+});
+
+test('下载只传终态和实际成功分包，清单文本、内部字段、路径与购买判断均不外发', async t => {
+  for (const value of ['9132***T01B', '91320100MA1TECT01C', '91320100MA1TECT0IB', code.slice(1), '0'.repeat(18)]) {
+    assert.equal(matchesCreditCode(value, ''), false);
+    assert.equal(downloadSummary(task, helper, value), null);
+  }
+  assert.equal(matchesCreditCode(code, '9133***T01B'), false);
+  for (const status of ['pending', 'running', 'processing', 'unknown']) {
+    assert.equal(downloadSummary({ ...task, status }, helper, code), null);
+  }
+  assert.equal(downloadSummary({ ...task, notice_title: 'D:\\private' }, helper, code), null);
+  const full = downloadSummary(task, helper, code);
+  assert.deepEqual(full, {
+    event_id: 'dl-test-001', enterprise_name: '示例企业', credit_code: code, operator_name: '示例操作员',
+    project_name: '示例项目', project_code: 'P1', section_name: '材料、设备',
+    downloaded_packages: ['A 材料 · 包1', 'B 设备 · 包1', 'B 设备 · 包2'],
+    download_result: 'all_success', failure_reason: null, valid_file_count: 2, total_size_bytes: 30,
+  });
+  const partial = downloadSummary({
+    ...task, status: 'failed', archives: [task.archives[0], { ...task.archives[1], ready: false }],
+  }, helper, code);
+  assert.equal(partial.download_result, 'partial_success');
+  assert.deepEqual(partial.downloaded_packages, ['A 材料 · 包1']);
+  assert.equal(partial.failure_reason, '解压失败');
+  const missingLot = downloadSummary({ ...task, archives: [task.archives[0]] }, helper, code);
+  assert.equal(missingLot.download_result, 'partial_success');
+  assert.deepEqual(missingLot.downloaded_packages, ['A 材料 · 包1']);
+  assert.equal(downloadSummary({ ...task, notice_id: 7,
+    archives: [{ ...task.archives[0], notice_id: '8' }] }, helper, code), null);
+  const failed = downloadSummary({
+    ...task, status: 'interrupted', archives: [], files: [{ name: '解压清单.txt', size: 9 }],
+  }, helper, code);
+  assert.equal(failed.download_result, 'failed');
+  assert.deepEqual(failed.downloaded_packages, []);
+  assert.equal(failed.valid_file_count, 0);
+  assert.equal(failed.total_size_bytes, 0);
+  assert.doesNotMatch(JSON.stringify([partial, failed]), /private|purchased|13800000000|secret/);
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url, '/api/portal/download-records');
+    assert.equal(init.headers['Idempotency-Key'], full.event_id);
+    assert.equal(init.credentials, 'omit');
+    assert.equal(init.redirect, 'error');
+    assert.deepEqual(JSON.parse(init.body), full);
+    return Response.json({ ok: true }, { status: 201 });
+  });
+  assert.ok(await sendDownload(full));
+});
+
+for (const loggedIn of [false, true]) {
+  test('下载登记不追补历史任务，身份变化、并发刷新与失败重试不重复写入，匹配官网登录态 ' + loggedIn, async t => {
+    let records, changeTasks, changeHelper;
+    const calls = [];
+    const prior = { ...task, task_id: 'history' };
+    const waiting = { ...task, status: 'pending' };
+    let finish;
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+      if (url === '/api/portal/session') return Response.json({
+        authenticated: true, enterprise: { name: loggedIn ? '示例企业' : '其他企业', status: 'active', credit_code: code },
+      });
+      calls.push([url, init.headers['Idempotency-Key'], JSON.parse(init.body)]);
+      if (calls.length === 1) await new Promise(resolve => { finish = resolve; });
+      return Response.json({ ok: calls.length > 1 }, { status: calls.length === 1 ? 503 : 200 });
+    });
+    function Probe() {
+      const [tasks, setTasks] = React.useState([waiting, prior]);
+      const [current, setCurrent] = React.useState(helper);
+      changeTasks = setTasks;
+      changeHelper = setCurrent;
+      records = useDownloadRecords(true, current, tasks);
+      return null;
+    }
+    const window = await dom(t, React.createElement(Probe));
+    await act(async () => records.track(waiting, helper));
+    await act(async () => changeHelper({ ...helper, user_name: '另一操作人' }));
+    await act(async () => changeTasks([task, prior]));
+    assert.equal(calls.length, 0);
+    await act(async () => changeHelper(helper));
+    if (!loggedIn) {
+      assert.ok(records.needsCode);
+      assert.equal(records.confirm('9132*****T01B'), false);
+      assert.equal(calls.length, 0);
+      await act(async () => records.confirm(code));
+    }
+    assert.equal(calls.length, 1);
+    await act(async () => changeTasks([{ ...task, message: '刷新' }]));
+    assert.equal(calls.length, 1);
+    await act(async () => finish());
+    assert.ok(records.hasError);
+    await act(async () => changeTasks([task]));
+    assert.equal(calls.length, 1);
+    await act(async () => records.retry());
+    await act(async () => changeTasks([task, prior]));
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[0], calls[1]);
+    assert.equal(calls[0][1], 'dl-test-001');
+    assert.equal(records.hasError, false);
+    assert.equal(window.localStorage.length, 0);
+    assert.equal(window.sessionStorage.length, 0);
+  });
+}
+
+test('查址 409 原地补填唯一企业全称，404 提示离线，不发送密码', async t => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    calls.push([url, JSON.parse(init.body)]);
+    return calls.length === 1
+      ? Response.json({ code: 'ACCOUNT_AMBIGUOUS' }, { status: 409 })
+      : Response.json({ code: 'WORKSTATION_UNAVAILABLE' }, { status: 404 });
+  });
+  const window = await dom(t, React.createElement(WorkbenchLoginForm, { onLoginSuccess() {} }));
+  const fill = async (name, value) => {
+    const input = document.querySelector('[name="' + name + '"]');
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    await act(async () => {
+      setter.call(input, value);
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+  };
+  const submit = () => act(async () => document.querySelector('button[type="submit"]').click());
+  await fill('account', ' alice ');
+  await fill('password', 'test-only-password');
+  await submit();
+  assert.equal(document.querySelectorAll('[name="company_name"]').length, 1);
+  assert.equal(document.querySelector('[name="company_name"]').getAttribute('autocomplete'), 'off');
+  assert.equal(document.querySelector('datalist'), null);
+  await fill('company_name', ' 示例企业 ');
+  await submit();
+  assert.match(document.querySelector('[role="alert"]').textContent, /工作站是否在线/);
+  const path = '/api/workbench/resolve-by-account';
+  assert.deepEqual(calls, [[path, { username: 'alice' }], [path, { username: 'alice', company_name: '示例企业' }]]);
+});
+
+test('同一标签页刷新后按企业和操作人恢复待登记任务，不保存客户资料', async t => {
+  let records, remount;
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url === '/api/portal/session') return Response.json({ authenticated: false });
+    requests.push(JSON.parse(init.body));
+    return Response.json({ ok: true }, { status: 201 });
+  });
+  function Probe({ current }) {
+    records = useDownloadRecords(true, current, [task]);
+    return null;
+  }
+  function Page() {
+    const [current, set] = React.useState(helper);
+    remount = set;
+    return React.createElement(Probe, { key: current.user_name, current });
+  }
+  const window = await dom(t, React.createElement(Page));
+  const storage = window.sessionStorage;
+  await act(async () => records.track(task, helper));
+  assert.ok(records.needsCode);
+  assert.equal(storage.length, 1);
+  assert.match(storage.key(0), /^bv\.pendingDownloads\.[0-9a-f]{64}$/);
+  assert.equal(storage.getItem(storage.key(0)), '["test-001"]');
+  await act(async () => remount({ ...helper, user_name: '另一位操作员' }));
+  assert.ok(!records.needsCode);
+  await act(async () => remount(helper));
+  assert.ok(records.needsCode);
+  await act(async () => records.confirm(code));
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].event_id, 'dl-test-001');
+  assert.equal(storage.length, 0);
+});

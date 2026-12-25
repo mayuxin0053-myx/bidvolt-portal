@@ -93,6 +93,28 @@ class RateLimitTests(unittest.TestCase):
         burst = expected["PORTAL_RESOLVE_BURST"]
         self.assertIn(f"limit_req zone=portal_resolve burst={burst} nodelay;", resolve)
 
+    def test_ops_certificate_and_write_limits(self):
+        services = compose_services("3090", {
+            "OPS_RESOLVE_CA_BUNDLE": "/run/ops-ca/ops.pem",
+            "OPS_RESOLVE_TOKEN": "mock-service-token",
+            "COMPOSE_PROFILES": "scraper",
+        })
+        backend = services["portal-backend"]
+        self.assertEqual(backend["environment"]["OPS_RESOLVE_CA_BUNDLE"], "/run/ops-ca/ops.pem")
+        self.assertEqual(backend["environment"]["OPS_RESOLVE_TOKEN"], "mock-service-token")
+        mount = next(v for v in backend["volumes"] if v["target"] == "/run/ops-ca")
+        self.assertTrue(mount["read_only"])
+        for service in ("portal-nginx", "portal-scraper"):
+            self.assertNotIn("OPS_RESOLVE_TOKEN", services[service]["environment"])
+            self.assertNotIn("OPS_INTERNAL_TOKEN", services[service]["environment"])
+        legacy = TEMPLATE.split("location ^~ /api/storage/ {", 1)[1].split("}", 1)[0]
+        self.assertIn("return 404;", legacy)
+        for path in ("/api/portal/purchase-inquiries", "/api/portal/download-records"):
+            block = TEMPLATE.split(path, 1)[1].split("}", 1)[0]
+            self.assertIn("limit_req zone=portal_write", block)
+            self.assertIn("client_max_body_size 64k;", block)
+            self.assertIn("proxy_no_cache 1;", block)
+
     def test_cloud_defaults(self):
         self.check_profile("cloud", {})
 

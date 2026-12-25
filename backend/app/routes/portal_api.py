@@ -29,6 +29,7 @@ from app.models import (
 )
 from app.routes.notices import _apply_keyword_filter
 from app.routes.unzip import _format_file_size, _get_owned_task as _get_owned_unzip_task
+from app.services.ops_client import ops_configured
 from app.utils.permissions import scope_query
 from app.utils.time_helpers import cn_now_naive, fmt_cn, fmt_cn_local
 
@@ -158,6 +159,7 @@ def api_portal_config():
         'ops_auth_url': PORTAL_CONFIG['ops_auth_url'],
         'ukey_daemon_url': PORTAL_CONFIG['ukey_daemon_url'],
         'onlyoffice_configured': bool(PREVIEW_CONFIG.get('onlyoffice_url')),
+        'download_recording_enabled': ops_configured(),
         'allow_public_notice_download_all': bool(current_app.config.get(
             'ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL',
             ALLOW_PUBLIC_NOTICE_DOWNLOAD_ALL,

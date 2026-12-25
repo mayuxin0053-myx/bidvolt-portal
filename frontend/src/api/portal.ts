@@ -29,7 +29,9 @@ export function fetchPortalConfig(): Promise<PortalConfig> {
 }
 
 export function fetchPortalSession(): Promise<PortalSessionResponse> {
-  return apiRequest<PortalSessionResponse>('/api/portal/session');
+  return apiRequest<PortalSessionResponse>('/api/portal/session', {
+    cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(4000),
+  });
 }
 
 export function loginPortal(payload: {

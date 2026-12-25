@@ -39,12 +39,6 @@ x-backend-env: &backend-common-env
   BIDVOLT_WORKBENCH_URL: "${BIDVOLT_WORKBENCH_URL:-}"
   BIDVOLT_OPS_AUTH_MODE: "${BIDVOLT_OPS_AUTH_MODE:-bidvolt_ops}"
   BIDVOLT_OPS_AUTH_URL: "${BIDVOLT_OPS_AUTH_URL:-}"
-  OPS_RESOLVE_URL: "${OPS_RESOLVE_URL:-}"
-  OPS_RESOLVE_BASE_URL: "${OPS_RESOLVE_BASE_URL:-}"
-  OPS_INTERNAL_TOKEN: "${OPS_INTERNAL_TOKEN:-}"
-  OPS_RESOLVE_TOKEN: "${OPS_RESOLVE_TOKEN:-}"
-  OPS_RECORDS_API_BASE: "${OPS_RECORDS_API_BASE:-}"
-  OPS_RESOLVE_TIMEOUT: "${OPS_RESOLVE_TIMEOUT:-5.0}"
   BIDVOLT_UKEY_DAEMON_URL: "${BIDVOLT_UKEY_DAEMON_URL:-http://127.0.0.1:58902/UTCDaemon/}"
   LOG_LEVEL: "${LOG_LEVEL:-INFO}"
   SCRAPER_INITIAL_START_DATE: "${SCRAPER_INITIAL_START_DATE:-2026-01-01}"
@@ -104,6 +98,14 @@ services:
     command: ["web"]
     environment:
       <<: *backend-common-env
+      # 运营平台凭据仅注入 Web 后端，CA 路径指向容器内的 PEM 文件。
+      OPS_RESOLVE_URL: "${OPS_RESOLVE_URL:-}"
+      OPS_RESOLVE_BASE_URL: "${OPS_RESOLVE_BASE_URL:-}"
+      OPS_INTERNAL_TOKEN: "${OPS_INTERNAL_TOKEN:-}"
+      OPS_RESOLVE_TOKEN: "${OPS_RESOLVE_TOKEN:-}"
+      OPS_RECORDS_API_BASE: "${OPS_RECORDS_API_BASE:-}"
+      OPS_RESOLVE_TIMEOUT: "${OPS_RESOLVE_TIMEOUT:-5.0}"
+      OPS_RESOLVE_CA_BUNDLE: "${OPS_RESOLVE_CA_BUNDLE:-}"
       # 红线：Web 容器强制禁用内置爬虫调度器
       ENABLE_SCRAPER: "0"
       GUNICORN_WORKERS: "${GUNICORN_WORKERS:-2}"
@@ -111,6 +113,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
+      - "${OPS_RESOLVE_CA_DIR:-./volumes/ops-ca}:/run/ops-ca:ro"
       - "${PORTAL_DATA_DIR:-./volumes/db}:/data/db"
       - "${PORTAL_DOWNLOADS_DIR:-./volumes/downloads}:/data/downloads"
       - "${PORTAL_CLIENT_PACKAGES_DIR:-./volumes/client_packages}:/data/client_packages:ro"

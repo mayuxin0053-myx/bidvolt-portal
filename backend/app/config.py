@@ -34,9 +34,9 @@ def _env_bool(name: str, default: bool) -> bool:
 
 def _normalize_resolve_base_url(raw: str) -> str:
     val = (raw or '').strip().rstrip('/')
-    suffix = '/internal/v1/workstations/resolve-by-account'
-    if val.endswith(suffix):
-        val = val[:-len(suffix)].rstrip('/')
+    for suffix in ('/internal/v1/workstations/resolve-by-account', '/internal/v1'):
+        if val.endswith(suffix):
+            return val[:-len(suffix)].rstrip('/')
     return val
 
 
@@ -373,13 +373,14 @@ PORTAL_CONFIG = {
     'ops_resolve_base_url': _normalize_resolve_base_url(
         os.environ.get('OPS_RESOLVE_BASE_URL')
         or os.environ.get('OPS_RESOLVE_URL')
+        or os.environ.get('OPS_RECORDS_API_BASE')
         or _portal_cfg.get('ops_resolve_base_url')
+        or _portal_cfg.get('ops_records_api_base')
         or ''
     ),
     'ops_resolve_token': (
         os.environ.get('OPS_RESOLVE_TOKEN')
         or os.environ.get('OPS_INTERNAL_TOKEN')
-        or _portal_cfg.get('ops_resolve_token')
         or ''
     ).strip(),
     'ops_records_api_base': (
@@ -387,7 +388,8 @@ PORTAL_CONFIG = {
         or _portal_cfg.get('ops_records_api_base')
         or ''
     ).strip().rstrip('/'),
-    'ops_resolve_timeout': float(
+    'ops_resolve_ca_bundle': os.environ.get('OPS_RESOLVE_CA_BUNDLE', '').strip(),
+    'ops_resolve_timeout': (
         os.environ.get('OPS_RESOLVE_TIMEOUT')
         or _portal_cfg.get('ops_resolve_timeout')
         or 5.0
