@@ -51,48 +51,72 @@
 .bvp-de-layout { display: grid; grid-template-columns: 264px minmax(0, 1fr); align-items: stretch; gap: 20px; transition: grid-template-columns .22s ease, gap .22s ease; }
 .bvp-de-layout:has(> .bvp-de-rail) { grid-template-columns: 38px minmax(0, 1fr); gap: 14px; }
 .bvp-de-promo, .bvp-de-rail {
-  --station-accent: #67e8d1;
-  --station-text: #f4fffd;
-  --station-muted: #a0c3be;
-  position: sticky;
-  top: 86px;
+  --station-accent: #74f2dc;
+  --station-text: #f7fffe;
+  --station-muted: #c2e5df;
   border-radius: 18px;
   background:
-    radial-gradient(ellipse 86% 42% at 50% 38%, #2480705c, transparent 74%),
-    linear-gradient(180deg, #081c1a, #040f0e);
-  border: 1px solid #67e8d133;
+    radial-gradient(ellipse 86% 44% at 50% 36%, rgba(154, 252, 234, 0.38) 0%, rgba(52, 184, 160, 0.22) 52%, transparent 80%),
+    radial-gradient(circle 220px at 86% 8%, rgba(132, 246, 225, 0.22), transparent 72%),
+    linear-gradient(168deg, #164b43 0%, #1a584f 38%, #113e38 75%, #0c2e2a 100%);
+  border: 1px solid rgba(136, 245, 226, 0.36);
   color: var(--station-text);
-  box-shadow: 0 16px 38px #0414122e;
+  box-shadow:
+    inset 0 1px 0 rgba(235, 255, 250, 0.24),
+    0 16px 38px rgba(6, 34, 30, 0.18);
   text-align: center;
 }
 .bvp-de-promo {
+  position: relative;
+  top: auto;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+  padding: 0;
+  overflow: clip;
+}
+.bvp-de-promo-inner {
+  position: sticky;
+  top: 86px;
+  flex: 1;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   align-items: stretch;
-  min-height: min(472px, calc(100svh - 104px));
-  max-height: min(700px, calc(100svh - 102px));
+  max-height: max(464px, calc(100svh - 102px));
   padding: 16px 18px 20px;
-  overflow: hidden;
 }
 .bvp-de-promo-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
 .bvp-de-promo-kicker { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: #bce6df; letter-spacing: .02em; white-space: nowrap; }
 .bvp-de-promo-kicker i { width: 6px; height: 6px; border-radius: 50%; background: var(--station-accent); box-shadow: 0 0 10px var(--station-accent); flex: none; }
 .bvp-de-promo .bvp-de-promo-toggle { display: inline-flex; align-items: center; justify-content: center; height: 28px; padding: 0 10px; gap: 3px; border: 1px solid #ffffff29; border-radius: 999px; background: #ffffff17; color: #c4dfdb; font-size: 12.5px; flex: none; }
-.bvp-de-rail { align-self: start; border-radius: 14px; }
+.bvp-de-rail { position: sticky; top: 86px; align-self: start; border-radius: 14px; }
 .bvp-de-rail .bvp-de-promo-toggle { display: inline-flex; align-items: center; justify-content: center; width: 100%; flex-direction: column; gap: 10px; padding: 16px 0; border: 0; border-radius: inherit; background: transparent; color: var(--station-text); font-size: 13.5px; font-weight: 600; }
 .bvp-de-rail svg { color: var(--station-accent); transform: rotate(180deg); }
 .bvp-de-rail span { writing-mode: vertical-rl; letter-spacing: .14em; }
 .bvp-de-layout .bvp-de-promo-toggle:hover { background: #ffffff24; }
 .bvp-de-promo-visual { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; margin: 4px 0; }
-.bvp-de-promo-stage { position: relative; width: calc(100% + 22px); height: clamp(146px, 22.5svh, 268px); margin: 0; background: radial-gradient(ellipse 50% 13% at 50% 63%, #73ffdf40, transparent); }
+.bvp-de-promo-stage {
+  position: relative;
+  width: calc(100% + 22px);
+  height: clamp(146px, 22.5svh, 268px);
+  margin: 0;
+  background:
+    radial-gradient(ellipse 68% 48% at 50% 48%, rgba(196, 255, 244, 0.28) 0%, rgba(86, 224, 198, 0.12) 56%, transparent 82%),
+    radial-gradient(ellipse 56% 15% at 50% 64%, rgba(178, 255, 240, 0.54), rgba(74, 226, 198, 0.18) 64%, transparent 88%);
+}
+.bvp-de-promo-stage canvas {
+  filter: brightness(1.13) contrast(1.04) drop-shadow(0 10px 22px rgba(4, 22, 19, 0.38));
+}
 .bvp-de-promo-stage :is(.bvx-captions, .bvx-guide, .bvx-lens, .bvx-tools) { display: none !important; }
-.bvp-de-model-hint { display: block; margin-top: 2px; font-size: 12.5px; color: #7da6a0; }
+.bvp-de-model-hint { display: block; margin-top: 2px; font-size: 12.5px; color: #b4ded7; }
 .bvp-de-promo-body { width: 100%; }
 .bvp-de-promo-copy { padding: 0; }
 .bvp-de-promo-copy h2 { margin: 0; font-size: 19.5px; line-height: 1.35; letter-spacing: 0; font-weight: 700; color: var(--station-text); }
 .bvp-de-promo-copy p { margin: 6px 0 0; color: var(--station-muted); font-size: 13.5px; }
-.bvp-de-perks { list-style: none; margin: 14px 0 0; padding: 11px 13px; border-radius: 12px; background: rgba(255, 255, 255, .038); border: 1px solid rgba(103, 232, 209, .14); display: grid; gap: 6.5px; text-align: left; font-size: 13px; color: #c8e6e1; }
+.bvp-de-perks { list-style: none; margin: 14px 0 0; padding: 11px 13px; border-radius: 12px; background: rgba(6, 28, 25, .28); border: 1px solid rgba(167, 252, 236, .22); display: grid; gap: 6.5px; text-align: left; font-size: 13px; color: #e4f9f5; }
 .bvp-de-perks li { display: flex; align-items: center; gap: 7px; line-height: 1.35; }
 .bvp-de-perks li::before { content: '✓'; color: var(--station-accent); font-weight: 700; font-size: 12px; flex: none; }
 .bvp-de-promo-actions { display: flex; flex-direction: column; align-items: center; width: 100%; margin-top: 16px; padding: 0; gap: 11px; }
@@ -254,7 +278,7 @@
 .bvp-de-empty { flex: 1; min-height: 280px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 32px; color: var(--de-muted); font-size: 14.5px; text-align: center; }.bvp-de-empty strong { color: var(--de-ink); font-size: 16.5px; }.bvp-de-empty button { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; min-height: 36px; padding: 0 15px; border: 1px solid var(--de-brand); border-radius: 8px; color: var(--de-brand); background: transparent; font-size: 14px; font-weight: 600; }.bvp-de-empty button:hover { color: var(--de-on-brand); background: var(--de-brand); }
 
 @media (min-width: 960px) and (max-height: 760px) {
-  .bvp-de-promo { top: 76px; max-height: calc(100svh - 90px); padding: 13px 15px 15px; }
+  .bvp-de-promo-inner { top: 76px; max-height: max(426px, calc(100svh - 90px)); padding: 13px 15px 15px; }
   .bvp-de-promo-stage { height: clamp(132px, 20svh, 192px); }
   .bvp-de-promo-copy h2 { font-size: 18px; }
   .bvp-de-promo-copy p { margin-top: 4px; font-size: 12.5px; }
@@ -263,6 +287,7 @@
   .bvp-de-buy { height: 39px; font-size: 14.5px; }
 }
 @media (min-width: 960px) and (max-height: 650px) {
+  .bvp-de-promo-inner { max-height: max(388px, calc(100svh - 88px)); }
   .bvp-de-model-hint { display: none; }
   .bvp-de-promo-stage { height: clamp(110px, 17.5svh, 140px); }
   .bvp-de-perks { margin-top: 8px; padding: 6px 10px; gap: 3px; font-size: 11.5px; }
@@ -278,7 +303,7 @@
 }
 @media (min-width: 960px) and (max-width: 1179px) {
   .bvp-de-layout { grid-template-columns: 228px minmax(0, 1fr); gap: 14px; }
-  .bvp-de-promo { padding-inline: 12px; }
+  .bvp-de-promo-inner { padding-inline: 12px; }
   .bvp-de-promo-copy h2 { font-size: 17px; }
   .bvp-de-perks { padding: 10px; font-size: 11.5px; }
   .bvp-de-env-hint { display: none; }
@@ -286,12 +311,12 @@
 @media (max-width: 959px) {
   .bvp-de-page { padding: 18px 0 32px; }
   .bvp-de-layout, .bvp-de-layout:has(> .bvp-de-rail) { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .bvp-de-promo, .bvp-de-rail { position: relative; top: 0; border-radius: 14px; }
+  .bvp-de-promo, .bvp-de-rail { position: relative; top: 0; height: auto; border-radius: 14px; }
   .bvp-de-rail .bvp-de-promo-toggle { flex-direction: row; padding: 11px; }
   .bvp-de-rail span { writing-mode: horizontal-tb; }
   .bvp-de-rail svg { transform: rotate(-90deg); }
   .bvp-de-promo { display: grid; grid-template-columns: 24% 1fr auto auto; align-items: center; min-height: 0; max-height: none; gap: 14px; padding: 10px 14px; }
-  .bvp-de-promo-head, .bvp-de-promo-visual, .bvp-de-promo-body { display: contents; }
+  .bvp-de-promo-inner, .bvp-de-promo-head, .bvp-de-promo-visual, .bvp-de-promo-body { display: contents; }
   .bvp-de-promo-kicker, .bvp-de-model-hint, .bvp-de-perks { display: none; }
   .bvp-de-promo .bvp-de-promo-toggle { grid-column: 4; grid-row: 1; align-self: start; }
   .bvp-de-promo .bvp-de-promo-toggle svg { transform: rotate(90deg); }

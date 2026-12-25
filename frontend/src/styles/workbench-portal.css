@@ -89,11 +89,11 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  color: #f4fffd;
+  color: #f7fffe;
   background:
-    radial-gradient(ellipse 64% 16% at 50% 60%, rgba(103, 232, 209, .3), transparent 72%),
-    radial-gradient(ellipse 58% 54% at 48% 6%, rgba(56, 178, 156, .17), transparent 68%),
-    linear-gradient(180deg, #061816 0%, #030c0b 100%);
+    radial-gradient(ellipse 68% 20% at 50% 60%, rgba(178, 255, 240, .48), rgba(74, 224, 196, .16) 62%, transparent 82%),
+    radial-gradient(ellipse 72% 52% at 50% 36%, rgba(142, 250, 228, .32), rgba(46, 172, 150, .18) 56%, transparent 80%),
+    linear-gradient(168deg, #164b43 0%, #19564d 38%, #103c36 76%, #0b2c28 100%);
 }
 .bvp-wb2-page[data-theme="dark"] .bvp-wb2-showcase { border-right: 1px solid rgba(103, 232, 209, .14); }
 .bvp-wb2-kicker {
@@ -116,6 +116,9 @@
   height: 228px;
   margin: 6px 0;
   overflow: hidden;
+}
+.bvp-wb2-stage canvas {
+  filter: brightness(1.13) contrast(1.04) drop-shadow(0 10px 22px rgba(4, 22, 19, .38));
 }
 .bvp-wb2-stage :is(.bvx-captions, .bvx-guide, .bvx-lens, .bvx-tools) { display: none !important; }
 .bvp-wb2-pitch h1 { margin: 0; color: #f5fffd; font-size: 23.5px; line-height: 1.35; font-weight: 700; letter-spacing: 0; }

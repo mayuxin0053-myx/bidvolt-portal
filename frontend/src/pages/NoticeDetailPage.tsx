@@ -10,6 +10,7 @@ import {
   fetchPortalNoticeDetail,
 } from '../api/portal';
 import { noticeDeadline, StationStage, useNoticeRail, type NoticeThemeProps } from '../components/NoticeControls';
+import { useFluidSlidingPill } from '../lib/fluidPhysics';
 import { smoothScrollToElement } from '../lib/smoothScroll';
 import type { PreviewTarget } from '../components/FilePreviewModal';
 import { ProtoIcon, TAG_CLASS_MAP } from '../components/ProtoIcons';
@@ -59,6 +60,10 @@ function DetailSidebar({ hasIntro, onOpenBuy }: {
 }) {
   const [collapsed, toggle] = useNoticeRail('bv.noticeDetail.railCollapsed');
   const [active, setActive] = useState('nd-sec-basic');
+  const { containerRef: chaptersRef, thumbRef: chaptersThumbRef } = useFluidSlidingPill<HTMLDivElement>(
+    'button[aria-current]',
+    `${active}-${collapsed}`,
+  );
   const sections = useMemo(() => [
     { id: 'nd-sec-basic', label: '项目概览' },
     ...(hasIntro ? [{ id: 'nd-sec-intro', label: '项目正文' }] : []),
@@ -130,7 +135,7 @@ function DetailSidebar({ hasIntro, onOpenBuy }: {
           </div>
           {toggleButton}
         </div>
-        <div className="bvp-nd-chapters">
+        <div ref={chaptersRef} className="bvp-nd-chapters bvp-lg-pill-track">
           {sections.map(({ id, label }, index) => (
             <button
               key={id}
@@ -144,6 +149,7 @@ function DetailSidebar({ hasIntro, onOpenBuy }: {
               <i className="bvp-nd-toc-arrow" aria-hidden="true">›</i>
             </button>
           ))}
+          <span className="bvp-lg-pill-thumb" ref={chaptersThumbRef} aria-hidden="true" />
         </div>
       </nav>
       <div className="bvp-nd-promo-card">

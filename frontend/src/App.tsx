@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { fetchPortalConfig } from './api/portal';
+import { initFluidRubberBand, initLiquidGlassPointer } from './lib/fluidPhysics';
 import { smoothScrollToTop } from './lib/smoothScroll';
 import { syncDownloadRecordsToStorage } from './api/storage';
 import {
@@ -22,6 +23,7 @@ import {
 import { BidbotGateModal, type BidbotGateMode } from './components/BidbotGateModal';
 import { FilePreviewModal, type PreviewTarget } from './components/FilePreviewModal';
 import { HandoffModal, type HandoffModalMode } from './components/HandoffModal';
+import { LiquidGlassFilterDefs } from './components/LiquidGlassFilterDefs';
 import { Navbar } from './components/Navbar';
 import { UKeyDownloadModal, type UKeyDownloadTarget } from './components/UKeyDownloadModal';
 import {
@@ -244,6 +246,16 @@ export const App: React.FC = () => {
   routeRef.current = route;
   const noticeIdRef = useRef<number | null>(noticeId);
   noticeIdRef.current = noticeId;
+  const activeViewTransitionRef = useRef<{ skipTransition?: () => void } | null>(null);
+
+  useEffect(() => {
+    const cleanGlass = initLiquidGlassPointer();
+    const cleanRubber = initFluidRubberBand();
+    return () => {
+      cleanGlass();
+      cleanRubber();
+    };
+  }, []);
 
   const navigate = useCallback(
     (nextRoute: PortalRoute, params?: { q?: string; noticeId?: number }) => {
@@ -271,21 +283,42 @@ export const App: React.FC = () => {
         window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
       };
 
-      // 优先使用现代浏览器 View Transitions API 实现类似苹果官网的跨模块丝滑叠化过渡
+      // 支持全链路中途随时打断：若上一次路由过渡尚未结束，立即无卡顿中断并接续新目标
+      if (activeViewTransitionRef.current?.skipTransition) {
+        try {
+          activeViewTransitionRef.current.skipTransition();
+        } catch {
+          // Ignore if already finished
+        }
+        activeViewTransitionRef.current = null;
+      }
+
       const docWithVT = document as Document & {
-        startViewTransition?: (cb: () => void) => { finished: Promise<void> };
+        startViewTransition?: (cb: () => void) => {
+          finished: Promise<void>;
+          skipTransition?: () => void;
+        };
       };
       const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const hasOpenDialog = Boolean(document.querySelector('dialog[open]'));
 
       if (!isSamePage && !prefersReduced && !hasOpenDialog && typeof docWithVT.startViewTransition === 'function') {
         window.history.pushState(null, '', `#${targetHash}`);
-        docWithVT.startViewTransition(() => {
+        document.documentElement.dataset.vtActive = 'true';
+        const vt = docWithVT.startViewTransition(() => {
           flushSync(() => {
             applyRouteChange();
           });
         });
+        activeViewTransitionRef.current = vt;
+        void vt.finished.finally(() => {
+          if (activeViewTransitionRef.current === vt) {
+            activeViewTransitionRef.current = null;
+            delete document.documentElement.dataset.vtActive;
+          }
+        });
       } else {
+        delete document.documentElement.dataset.vtActive;
         window.location.hash = targetHash;
         applyRouteChange();
       }
@@ -1035,6 +1068,7 @@ export const App: React.FC = () => {
       data-dark-header={darkHeader || undefined}
       data-notices-theme={isNoticesModule ? noticesTheme : undefined}
     >
+      <LiquidGlassFilterDefs activeRoute={route} />
       <Navbar
         currentRoute={route}
         darkHeader={darkHeader}

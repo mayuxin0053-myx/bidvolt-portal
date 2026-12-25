@@ -1,32 +1,870 @@
-/* Apple-inspired Fluid & Spring Motion System
-   Pure compositor-friendly (opacity / transform / scale / translate / clip-path) choreography. */
+/* Apple WWDC25 & bilalgursen/liquid-glass Pure Achromatic Optical Liquid Glass System
+   Core Optical Law:
+   - Real optical glass has ZERO intrinsic green/cyan/blue pigment.
+   - Light Mode glass = 100% pure colorless clear + pure white (#ffffff) specular rim + faint neutral inner shading & flank hairline.
+   - Dark Mode glass  = 100% neutral smoked crystal (rgb(34, 36, 40) / #282828) + pure white (#ffffff) 1px rim + neutral dark shadow (zero neon glow).
+   - Color seen through the glass comes strictly from live background refraction (circular meniscus 1 - sqrt(t*(2-t))).
+   - Sliding pills swell and clear into refracting water-droplet lenses while traveling (data-traveling="true"). */
 
 :root {
   --bv-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --bv-ease-fluid: cubic-bezier(0.32, 0.72, 0, 1);
+  /* Sampled second-order underdamped spring (mass=1, stiffness=380, damping=27) */
+  --bv-spring-bounce: linear(
+    0, 0.012, 0.049, 0.107, 0.181, 0.267, 0.36, 0.454, 0.546, 0.633,
+    0.712, 0.782, 0.842, 0.892, 0.932, 0.963, 0.986, 1.002, 1.013, 1.019,
+    1.022, 1.022, 1.02, 1.017, 1.014, 1.011, 1.008, 1.005, 1.003, 1.001, 1
+  );
+  /* Sampled critically-damped physical spring (mass=1, stiffness=320, damping=35.8) */
+  --bv-spring-crit: linear(
+    0, 0.015, 0.057, 0.121, 0.2, 0.288, 0.38, 0.471, 0.558, 0.638,
+    0.709, 0.77, 0.822, 0.865, 0.9, 0.928, 0.949, 0.965, 0.977, 0.985,
+    0.991, 0.995, 0.997, 0.999, 1
+  );
+}
+
+/* ── 1. Pure Achromatic Liquid Glass Surface: White Dome Sheen + 135° Pure White Bezel Shine ── */
+.bvp-lg-surface {
+  position: relative;
+  isolation: isolate;
+}
+
+/* Top reflection + cursor-following pure white specular sheen (bilalgursen faceFinish, zero color tint) */
+.bvp-lg-surface::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(
+      210px circle at var(--lg-x, 50%) var(--lg-y, 10%),
+      rgba(255, 255, 255, 0.54) 0%,
+      rgba(255, 255, 255, 0.14) 44%,
+      transparent 74%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.46) 0%,
+      rgba(255, 255, 255, 0.06) 34%,
+      transparent 64%,
+      rgba(255, 255, 255, 0.22) 100%
+    );
+}
+
+/* Pure White 135° Bezel Rim Shine (bilalgursen uBezelShine: lit upper-left & echoed lower-right, zero green/cyan) */
+.bvp-lg-surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.15px;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(255, 255, 255, 0.72) 22%,
+    rgba(255, 255, 255, 0.22) 47%,
+    rgba(255, 255, 255, 0.24) 55%,
+    rgba(255, 255, 255, 0.72) 80%,
+    rgba(255, 255, 255, 0.96) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.copilot-portal-shell[data-dark-header="true"] .bvp-lg-surface::before,
+.bvp-hv2-root:not([data-theme="light"]) .bvp-lg-surface::before {
+  background:
+    radial-gradient(
+      220px circle at var(--lg-x, 50%) var(--lg-y, 10%),
+      rgba(255, 255, 255, 0.18) 0%,
+      rgba(255, 255, 255, 0.05) 44%,
+      transparent 76%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.15) 0%,
+      rgba(255, 255, 255, 0.02) 34%,
+      transparent 66%,
+      rgba(255, 255, 255, 0.07) 100%
+    );
+}
+
+.copilot-portal-shell[data-dark-header="true"] .bvp-lg-surface::after,
+.bvp-hv2-root:not([data-theme="light"]) .bvp-lg-surface::after {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 255, 255, 0.42) 22%,
+    rgba(255, 255, 255, 0.13) 47%,
+    rgba(255, 255, 255, 0.14) 55%,
+    rgba(255, 255, 255, 0.44) 80%,
+    rgba(255, 255, 255, 0.64) 100%
+  );
+}
+
+.bvp-lg-surface > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ── 2. Top Floating Pure White / Neutral Crystal Liquid Glass Navbar ── */
+#copilot-app #copilot-header #copilot-nav-container {
+  border-radius: 999px;
+  padding: 0 9px 0 22px !important;
+  border: 0;
+  /* Pure colorless optical glass (matching bilalgursen tokens.light frostCenter #f9fafc -> frostEdge #e2e4e9):
+     zero green/blue pigment, subtle neutral silver-crystal edge density so the pure #ffffff 135° specular rim
+     and pure #ffffff active droplet pop cleanly even over a white page */
+  background: linear-gradient(
+    180deg,
+    rgba(232, 234, 239, 0.42) 0%,
+    rgba(250, 251, 253, 0.58) 24%,
+    rgba(252, 252, 254, 0.62) 52%,
+    rgba(248, 249, 252, 0.56) 78%,
+    rgba(228, 230, 236, 0.42) 100%
+  );
+  backdrop-filter: blur(12px) saturate(145%) brightness(1.05);
+  -webkit-backdrop-filter: blur(12px) saturate(145%) brightness(1.05);
+  /* Pure white inner specular meniscus + subtle neutral inner depth band + fine neutral flank hairline + soft Apple floating shadow */
+  box-shadow:
+    inset 0 1.8px 2.5px -0.5px #ffffff,
+    inset 0 -2px 3.5px -0.5px rgba(255, 255, 255, 0.92),
+    inset 0 6px 12px -6px rgba(0, 0, 0, 0.075),
+    inset 3px 0 8px -4px rgba(0, 0, 0, 0.05),
+    inset -3px 0 8px -4px rgba(0, 0, 0, 0.05),
+    0 0 0 0.5px rgba(0, 0, 0, 0.095),
+    0 8px 24px rgba(0, 0, 0, 0.08),
+    0 20px 44px -12px rgba(0, 0, 0, 0.065);
+}
+
+/* Dark Mode Navbar: Pure neutral smoked crystal (#26282c at 34%~48% alpha, ZERO green/cyan tint or neon outer glow!) */
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header #copilot-nav-container {
+  border: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(48, 50, 56, 0.32) 0%,
+    rgba(34, 36, 40, 0.46) 24%,
+    rgba(30, 32, 36, 0.50) 52%,
+    rgba(34, 36, 40, 0.46) 78%,
+    rgba(48, 50, 56, 0.30) 100%
+  );
+  backdrop-filter: blur(12px) saturate(145%) brightness(1.04);
+  -webkit-backdrop-filter: blur(12px) saturate(145%) brightness(1.04);
+  box-shadow:
+    inset 0 1.5px 2.5px -0.5px rgba(255, 255, 255, 0.42),
+    inset 0 -2px 4px -1px rgba(255, 255, 255, 0.16),
+    inset 0 6px 14px -5px rgba(0, 0, 0, 0.34),
+    0 0 0 0.75px rgba(0, 0, 0, 0.36),
+    0 12px 32px rgba(0, 0, 0, 0.40),
+    0 4px 12px rgba(0, 0, 0, 0.22);
+}
+
+/* Chromium Circular-Meniscus Optical Refraction */
+html[data-lg-refract="true"] #copilot-app #copilot-header #copilot-nav-container {
+  backdrop-filter: url(#bvp-lg-nav-refract) saturate(145%) brightness(1.06);
+  -webkit-backdrop-filter: url(#bvp-lg-nav-refract) saturate(145%) brightness(1.06);
+}
+html[data-lg-refract="true"] #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header #copilot-nav-container {
+  backdrop-filter: url(#bvp-lg-nav-refract) saturate(145%) brightness(1.04);
+  -webkit-backdrop-filter: url(#bvp-lg-nav-refract) saturate(145%) brightness(1.04);
+}
+
+@media (max-width: 980px) {
+  #copilot-app .copilot-portal-shell #copilot-header #copilot-nav-container {
+    border-radius: 22px;
+    padding: 5px 9px 6px 14px !important;
+  }
+}
+
+/* Pure Achromatic Typography & Controls Inside the Liquid Glass Navbar (removing all green/cyan overrides) */
+#copilot-app #copilot-header .bvp-nav-brand-sep {
+  background: rgba(0, 0, 0, 0.11);
+}
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .bvp-nav-brand-sep {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+#copilot-app #copilot-header .nav-links > li > a {
+  border-radius: 999px;
+  color: rgba(22, 24, 29, 0.74);
+  text-shadow: 0 1px 8px rgba(255, 255, 255, 0.65);
+}
+#copilot-app #copilot-header .nav-links > li > a:hover {
+  color: #111317;
+  background: rgba(0, 0, 0, 0.045);
+}
+#copilot-app #copilot-header .nav-links > li > a.active {
+  color: #111317 !important;
+  text-shadow: none;
+}
+
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-links > li > a {
+  color: rgba(245, 245, 247, 0.76);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.42);
+}
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-links > li > a:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.07);
+}
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-links > li > a.active {
+  color: #ffffff !important;
+}
+
+/* Neutral Recessed Glass Well for Theme Switch (matching bilalgursen tokens.well) */
+#copilot-app #copilot-header .bvp-nh-theme-switch--nav {
+  border-radius: 999px;
+  padding: 3px;
+  border: 0.5px solid rgba(0, 0, 0, 0.065);
+  background: rgba(0, 0, 0, 0.048);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.06),
+    0 1px 0 rgba(255, 255, 255, 0.72);
+}
+#copilot-app #copilot-header .bvp-nh-theme-switch--nav button {
+  border-radius: 999px;
+  color: rgba(24, 26, 31, 0.68);
+}
+#copilot-app #copilot-header .bvp-nh-theme-switch--nav button:hover {
+  color: #111317;
+}
+#copilot-app #copilot-header .bvp-nh-theme-switch--nav button[aria-pressed="true"] {
+  color: #111317 !important;
+}
+
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .bvp-nh-theme-switch--nav {
+  border-color: rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.30),
+    0 1px 0 rgba(255, 255, 255, 0.08);
+}
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .bvp-nh-theme-switch--nav button {
+  color: rgba(245, 245, 247, 0.70);
+}
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .bvp-nh-theme-switch--nav button:hover {
+  color: #ffffff;
+}
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .bvp-nh-theme-switch--nav button[aria-pressed="true"] {
+  color: #ffffff !important;
+}
+
+/* Right Actions & Concentric Inner Glass Capsule Button (Pure Colorless White / Smoked Glass) */
+#copilot-app #copilot-header .nav-right > .yiju-downloads,
+#copilot-app #copilot-header .user-dropdown-toggle,
+#copilot-app #copilot-header .nav-right > :is(a.bvp-nav-ghost-action, button.bvp-restore-assistant-btn) {
+  border-radius: 999px;
+}
+
+#copilot-app #copilot-header .nav-right > :is(a.bvp-nav-ghost-action, button.bvp-restore-assistant-btn) {
+  color: rgba(22, 24, 29, 0.78);
+}
+#copilot-app #copilot-header .nav-right > :is(a.bvp-nav-ghost-action, button.bvp-restore-assistant-btn):hover {
+  color: #111317;
+  background: rgba(0, 0, 0, 0.048);
+}
+
+#copilot-app #copilot-header .user-dropdown-toggle {
+  border: 0.5px solid rgba(0, 0, 0, 0.085);
+  background: rgba(255, 255, 255, 0.72);
+  color: #181a1f;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.95),
+    0 2px 6px rgba(0, 0, 0, 0.05);
+}
+#copilot-app #copilot-header .user-dropdown-toggle:hover {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(0, 0, 0, 0.14);
+}
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-toggle {
+  border-color: rgba(255, 255, 255, 0.20);
+  background: rgba(255, 255, 255, 0.10);
+  color: #f5f5f7 !important;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.24);
+}
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-toggle:hover {
+  background: rgba(255, 255, 255, 0.17);
+  border-color: rgba(255, 255, 255, 0.34);
+}
+
+#copilot-app #copilot-header .nav-right > .yiju-downloads {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.70) 100%);
+  border: 0.5px solid rgba(0, 0, 0, 0.09);
+  color: #15171c;
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.98),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.03),
+    0 2.5px 8px rgba(0, 0, 0, 0.06);
+}
+#copilot-app #copilot-header .nav-right > .yiju-downloads:hover {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.15);
+  color: #0d0f12;
+  box-shadow:
+    inset 0 1.5px 1.5px #ffffff,
+    0 4px 12px rgba(0, 0, 0, 0.09);
+}
+#copilot-app #copilot-header .nav-right > .yiju-downloads[aria-current="page"] {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.14);
+  color: #0d0f12;
+  box-shadow:
+    inset 0 1.5px 1.5px #ffffff,
+    0 3px 10px rgba(0, 0, 0, 0.10);
+}
+
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > .yiju-downloads {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.10) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1.4px 1.5px rgba(255, 255, 255, 0.34),
+    inset 0 -1.5px 3px rgba(0, 0, 0, 0.18),
+    0 4px 12px rgba(0, 0, 0, 0.24);
+}
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > .yiju-downloads:hover,
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > .yiju-downloads[aria-current="page"] {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.16) 100%);
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1.4px 1.5px rgba(255, 255, 255, 0.48),
+    0 6px 16px rgba(0, 0, 0, 0.32);
+}
+
+/* ── 3. Homepage Search Dock, Floating Notice Droplets & 3D Toolbar (100% Colorless Clear Glass) ── */
+.bvp-hv2-dock {
+  border: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(48, 50, 56, 0.30) 0%,
+    rgba(32, 34, 38, 0.42) 52%,
+    rgba(44, 46, 52, 0.32) 100%
+  );
+  backdrop-filter: blur(10px) saturate(145%) brightness(1.05);
+  -webkit-backdrop-filter: blur(10px) saturate(145%) brightness(1.05);
+  box-shadow:
+    inset 0 1.5px 2.5px -0.5px rgba(255, 255, 255, 0.40),
+    inset 0 -2px 4px -1px rgba(255, 255, 255, 0.14),
+    inset 0 5px 12px -4px rgba(0, 0, 0, 0.30),
+    0 0 0 0.75px rgba(0, 0, 0, 0.34),
+    0 18px 44px -8px rgba(0, 0, 0, 0.48);
+}
+
+.bvp-hv2-root[data-theme="light"] .bvp-hv2-dock {
+  border: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.44) 0%,
+    rgba(255, 255, 255, 0.62) 52%,
+    rgba(255, 255, 255, 0.42) 100%
+  );
+  backdrop-filter: blur(10px) saturate(145%) brightness(1.04);
+  -webkit-backdrop-filter: blur(10px) saturate(145%) brightness(1.04);
+  box-shadow:
+    inset 0 1.6px 2.5px -0.5px rgba(255, 255, 255, 0.98),
+    inset 0 -2px 4px -1px rgba(255, 255, 255, 0.80),
+    inset 0 5px 12px -5px rgba(0, 0, 0, 0.06),
+    0 0 0 0.5px rgba(0, 0, 0, 0.085),
+    0 14px 36px -6px rgba(0, 0, 0, 0.09);
+}
+
+html[data-lg-refract="true"] .bvp-hv2-dock {
+  backdrop-filter: url(#bvp-lg-dock-refract) saturate(145%) brightness(1.05);
+  -webkit-backdrop-filter: url(#bvp-lg-dock-refract) saturate(145%) brightness(1.05);
+}
+html[data-lg-refract="true"] .bvp-hv2-root[data-theme="light"] .bvp-hv2-dock {
+  backdrop-filter: url(#bvp-lg-dock-refract) saturate(145%) brightness(1.04);
+  -webkit-backdrop-filter: url(#bvp-lg-dock-refract) saturate(145%) brightness(1.04);
+}
+
+.bvp-hv2-root[data-theme="light"] .bvp-hv2-search {
+  background: rgba(255, 255, 255, 0.56);
+  border: 0.5px solid rgba(0, 0, 0, 0.07);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.04),
+    0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.bvp-hv2-root[data-theme="light"] .bvp-hv2-btn-video {
+  background: rgba(255, 255, 255, 0.72);
+  border: 0.5px solid rgba(0, 0, 0, 0.09);
+  color: #181a1f;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.95);
+}
+.bvp-hv2-root[data-theme="light"] .bvp-hv2-btn-video:hover {
+  background: #ffffff;
+}
+
+/* Left Globe Notice Capsules: Pure Colorless Clear Liquid Droplets (refracting the globe naturally) */
+.bvp-hv2-pill {
+  position: relative;
+  border: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.07) 52%,
+    rgba(255, 255, 255, 0.11) 100%
+  );
+  color: #f5f5f7;
+  backdrop-filter: blur(6px) saturate(145%) brightness(1.06);
+  -webkit-backdrop-filter: blur(6px) saturate(145%) brightness(1.06);
+  box-shadow:
+    inset 0 1.4px 2px -0.5px rgba(255, 255, 255, 0.46),
+    inset 0 -1.5px 3px -1px rgba(255, 255, 255, 0.16),
+    inset 0 4px 10px -4px rgba(0, 0, 0, 0.26),
+    0 0 0 0.5px rgba(0, 0, 0, 0.30),
+    0 10px 24px -4px rgba(0, 0, 0, 0.34);
+}
+.bvp-hv2-pill:hover {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.12) 52%,
+    rgba(255, 255, 255, 0.18) 100%
+  );
+}
+
+.bvp-hv2-root[data-theme="light"] .bvp-hv2-pill {
+  border: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.62) 0%,
+    rgba(255, 255, 255, 0.44) 52%,
+    rgba(255, 255, 255, 0.56) 100%
+  );
+  color: #181a1f;
+  backdrop-filter: blur(6px) saturate(145%) brightness(1.04);
+  -webkit-backdrop-filter: blur(6px) saturate(145%) brightness(1.04);
+  box-shadow:
+    inset 0 1.6px 2px -0.5px rgba(255, 255, 255, 0.98),
+    inset 0 -1.5px 3px -1px rgba(255, 255, 255, 0.78),
+    inset 0 4px 8px -4px rgba(0, 0, 0, 0.055),
+    0 0 0 0.5px rgba(0, 0, 0, 0.085),
+    0 8px 22px -6px rgba(0, 0, 0, 0.09);
+}
+.bvp-hv2-root[data-theme="light"] .bvp-hv2-pill:hover {
+  background: rgba(255, 255, 255, 0.80);
+}
+
+html[data-lg-refract="true"] :is(.bvp-hv2-pill, .bvp-hv2-stage .bvx-tools, #copilot-app .bvp-pv2-tabs) {
+  backdrop-filter: url(#bvp-lg-pill-refract) saturate(145%) brightness(1.05);
+  -webkit-backdrop-filter: url(#bvp-lg-pill-refract) saturate(145%) brightness(1.05);
+}
+html[data-lg-refract="true"] :is(.bvp-hv2-root[data-theme="light"] .bvp-hv2-pill, .bvp-hv2-root[data-theme="light"] .bvp-hv2-stage .bvx-tools, #copilot-app .bvp-pv2-root[data-theme="light"] .bvp-pv2-tabs) {
+  backdrop-filter: url(#bvp-lg-pill-refract) saturate(145%) brightness(1.04);
+  -webkit-backdrop-filter: url(#bvp-lg-pill-refract) saturate(145%) brightness(1.04);
+}
+
+.bvp-hv2-root:not(.is-single-focus) :is(.bvp-hv2-left-wing, .bvp-hv2-right-wing) {
+  will-change: auto;
+}
+
+.bvp-hv2-stage .bvx-tools {
+  border-radius: 999px;
+  border: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(32, 34, 38, 0.34));
+  box-shadow:
+    inset 0 1.4px 2px rgba(255, 255, 255, 0.44),
+    inset 0 -1.5px 3px rgba(255, 255, 255, 0.14),
+    0 0 0 0.5px rgba(0, 0, 0, 0.30),
+    0 12px 28px rgba(0, 0, 0, 0.36);
+}
+
+/* ── 4. Pure White / Clear Traveling Liquid Droplet Thumb (.bvp-lg-pill-thumb) ── */
+.bvp-lg-pill-track {
+  position: relative;
+  isolation: isolate;
+}
+
+.bvp-lg-pill-track > :not(.bvp-lg-pill-thumb) {
+  position: relative;
+  z-index: 1;
+}
+
+.bvp-lg-pill-thumb {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  opacity: 0;
+  pointer-events: none;
+  transform-origin: center center;
+  will-change: transform, width, height;
+  border-radius: 999px;
+  transition:
+    background 0.22s var(--bv-ease-fluid),
+    box-shadow 0.22s var(--bv-ease-fluid),
+    backdrop-filter 0.18s ease,
+    opacity 0.18s ease;
+}
+
+/* Pure White 135° Specular Rim on Every Sliding Droplet (ZERO color tint) */
+.bvp-lg-pill-thumb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.05px;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(255, 255, 255, 0.46) 38%,
+    rgba(255, 255, 255, 0.22) 60%,
+    rgba(255, 255, 255, 0.90) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+/* Traveling / Pressed State (ported from bilalgursen/liquid-glass GlassLens):
+   While moving between tabs, the frosted white pill clears into a transparent refracting water-droplet lens! */
+#copilot-app .bvp-lg-pill-thumb[data-traveling="true"] {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.12) 52%,
+    rgba(255, 255, 255, 0.24) 100%
+  ) !important;
+  backdrop-filter: blur(2px) saturate(155%) brightness(1.06);
+  -webkit-backdrop-filter: blur(2px) saturate(155%) brightness(1.06);
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.95),
+    inset 0 -2px 4px rgba(255, 255, 255, 0.55),
+    inset 0 4px 10px -4px rgba(0, 0, 0, 0.12),
+    0 0 0 0.5px rgba(0, 0, 0, 0.12),
+    0 8px 20px -3px rgba(0, 0, 0, 0.18) !important;
+}
+
+html[data-lg-refract="true"] #copilot-app .bvp-lg-pill-thumb[data-traveling="true"] {
+  backdrop-filter: url(#bvp-lg-lens-refract) saturate(155%) brightness(1.06);
+  -webkit-backdrop-filter: url(#bvp-lg-lens-refract) saturate(155%) brightness(1.06);
+}
+
+/* 1) Navbar Resting Active Droplet: Pure Luminous White (Light) / Neutral Clear White (Dark) */
+#copilot-app #copilot-header .nav-links > .bvp-lg-pill-thumb {
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffffff 0%, rgba(255, 255, 255, 0.92) 100%);
+  box-shadow:
+    inset 0 1.5px 2px #ffffff,
+    inset 0 -1px 2px rgba(0, 0, 0, 0.03),
+    0 0 0 0.5px rgba(0, 0, 0, 0.075),
+    0 3px 10px rgba(0, 0, 0, 0.095),
+    0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-links > .bvp-lg-pill-thumb {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.12) 100%);
+  box-shadow:
+    inset 0 1.4px 2px rgba(255, 255, 255, 0.42),
+    inset 0 -1.5px 3px rgba(0, 0, 0, 0.16),
+    0 0 0 0.5px rgba(0, 0, 0, 0.28),
+    0 4px 12px rgba(0, 0, 0, 0.30);
+}
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-links > .bvp-lg-pill-thumb::after {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.68) 0%,
+    rgba(255, 255, 255, 0.24) 42%,
+    rgba(255, 255, 255, 0.14) 60%,
+    rgba(255, 255, 255, 0.52) 100%
+  );
+}
+
+#copilot-app #copilot-header .nav-links.bvp-lg-pill-track > li > a.active {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* 2) Theme Switch Resting Active Droplet: Pure White (Light) / Neutral Clear White (Dark) */
+#copilot-app .bvp-nh-theme-switch > .bvp-lg-pill-thumb {
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffffff 0%, rgba(255, 255, 255, 0.88) 100%);
+  box-shadow:
+    inset 0 1.5px 1.5px #ffffff,
+    0 0 0 0.5px rgba(0, 0, 0, 0.065),
+    0 2px 6px rgba(0, 0, 0, 0.09);
+}
+
+#copilot-app .copilot-portal-shell[data-dark-header="true"] .bvp-nh-theme-switch > .bvp-lg-pill-thumb {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.13) 100%);
+  box-shadow:
+    inset 0 1.4px 2px rgba(255, 255, 255, 0.42),
+    0 3px 9px rgba(0, 0, 0, 0.30);
+}
+#copilot-app .copilot-portal-shell[data-dark-header="true"] .bvp-nh-theme-switch > .bvp-lg-pill-thumb::after {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.66) 0%,
+    rgba(255, 255, 255, 0.22) 45%,
+    rgba(255, 255, 255, 0.50) 100%
+  );
+}
+
+#copilot-app .bvp-nh-theme-switch.bvp-lg-pill-track button[aria-pressed="true"] {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* 3) Product Page 01~04 Unified Pure Colorless Liquid Glass Segmented Trough & White Droplet */
+#copilot-app .bvp-pv2-tabs {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  padding: 5px;
+  gap: 4px;
+  border-radius: 999px;
+  border: 0;
+  background: linear-gradient(180deg, rgba(44, 46, 52, 0.38), rgba(28, 30, 34, 0.46));
+  backdrop-filter: blur(10px) saturate(145%);
+  -webkit-backdrop-filter: blur(10px) saturate(145%);
+  box-shadow:
+    inset 0 1.5px 2.5px rgba(255, 255, 255, 0.34),
+    inset 0 -1.5px 3px rgba(255, 255, 255, 0.12),
+    inset 0 4px 10px -4px rgba(0, 0, 0, 0.30),
+    0 0 0 0.75px rgba(0, 0, 0, 0.34),
+    0 12px 28px -6px rgba(0, 0, 0, 0.38);
+}
+
+#copilot-app .bvp-pv2-root[data-theme="light"] .bvp-pv2-tabs {
+  background: linear-gradient(180deg, rgba(230, 232, 238, 0.52), rgba(244, 245, 249, 0.64));
+  box-shadow:
+    inset 0 1.5px 3px rgba(0, 0, 0, 0.05),
+    inset 0 -1.5px 2px rgba(255, 255, 255, 0.96),
+    0 0 0 0.5px rgba(0, 0, 0, 0.085),
+    0 10px 24px -6px rgba(0, 0, 0, 0.075);
+}
+
+#copilot-app .bvp-pv2-tabs button {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: rgba(245, 245, 247, 0.74) !important;
+}
+#copilot-app .bvp-pv2-tabs button[aria-selected="true"] {
+  color: #ffffff !important;
+}
+#copilot-app .bvp-pv2-root[data-theme="light"] .bvp-pv2-tabs button {
+  color: rgba(22, 24, 29, 0.68) !important;
+}
+#copilot-app .bvp-pv2-root[data-theme="light"] .bvp-pv2-tabs button[aria-selected="true"] {
+  color: #111317 !important;
+}
+
+#copilot-app .bvp-pv2-tabs button:hover:not([aria-selected="true"]) {
+  background: rgba(255, 255, 255, 0.07) !important;
+  color: #ffffff !important;
+}
+#copilot-app .bvp-pv2-root[data-theme="light"] .bvp-pv2-tabs button:hover:not([aria-selected="true"]) {
+  background: rgba(0, 0, 0, 0.045) !important;
+  color: #111317 !important;
+}
+
+@media (max-width: 700px) {
+  #copilot-app .bvp-pv2-tabs {
+    width: 100%;
+    border-radius: 20px;
+  }
+}
+
+#copilot-app .bvp-pv2-tabs > .bvp-lg-pill-thumb {
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.13) 100%);
+  box-shadow:
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.44),
+    inset 0 -1.5px 3px rgba(0, 0, 0, 0.18),
+    0 4px 14px -2px rgba(0, 0, 0, 0.32);
+}
+#copilot-app .bvp-pv2-tabs > .bvp-lg-pill-thumb::after {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.68) 0%,
+    rgba(255, 255, 255, 0.24) 44%,
+    rgba(255, 255, 255, 0.52) 100%
+  );
+}
+
+#copilot-app .bvp-pv2-root[data-theme="light"] .bvp-pv2-tabs > .bvp-lg-pill-thumb {
+  background: linear-gradient(180deg, #ffffff 0%, rgba(255, 255, 255, 0.88) 100%);
+  box-shadow:
+    inset 0 1.6px 2px #ffffff,
+    0 0 0 0.5px rgba(0, 0, 0, 0.07),
+    0 3px 10px -1px rgba(0, 0, 0, 0.09);
+}
+#copilot-app .bvp-pv2-root[data-theme="light"] .bvp-pv2-tabs > .bvp-lg-pill-thumb::after {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(255, 255, 255, 0.45) 45%,
+    rgba(255, 255, 255, 0.92) 100%
+  );
+}
+
+#copilot-app .bvp-pv2-tabs.bvp-lg-pill-track button[aria-selected="true"] {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* 4) Product Page Plan Switch & Face Switch Pure White / Neutral Glass Droplets */
+#copilot-app .bvp-pv2-arch-head .bvp-pv2-switch {
+  background: rgba(255, 255, 255, 0.07) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+#copilot-app .bvp-pv2-root[data-theme="light"] .bvp-pv2-arch-head .bvp-pv2-switch {
+  background: rgba(0, 0, 0, 0.05) !important;
+  border-color: rgba(0, 0, 0, 0.08) !important;
+}
+
+#copilot-app .bvp-pv2-arch-head .bvp-pv2-switch > .bvp-lg-pill-thumb {
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.14) 100%);
+  box-shadow:
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.46),
+    0 4px 12px rgba(0, 0, 0, 0.28);
+}
+#copilot-app .bvp-pv2-arch-head .bvp-pv2-switch button[aria-pressed="true"] {
+  color: #ffffff !important;
+}
+
+#copilot-app .bvp-pv2-root[data-theme="light"] .bvp-pv2-arch-head .bvp-pv2-switch > .bvp-lg-pill-thumb {
+  background: linear-gradient(180deg, #ffffff 0%, rgba(255, 255, 255, 0.90) 100%);
+  box-shadow:
+    inset 0 1.5px 2px #ffffff,
+    0 0 0 0.5px rgba(0, 0, 0, 0.07),
+    0 3px 10px rgba(0, 0, 0, 0.09);
+}
+#copilot-app .bvp-pv2-root[data-theme="light"] .bvp-pv2-arch-head .bvp-pv2-switch button[aria-pressed="true"] {
+  color: #111317 !important;
+}
+
+#copilot-app .bvp-pv2-pro-meta-row .bvp-pv2-switch > .bvp-lg-pill-thumb {
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffffff 0%, rgba(255, 255, 255, 0.90) 100%);
+  box-shadow:
+    inset 0 1.5px 2px #ffffff,
+    0 3px 10px rgba(0, 0, 0, 0.22);
+}
+
+#copilot-app .bvp-pv2-face-switch > .bvp-lg-pill-thumb {
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffffff 0%, rgba(255, 255, 255, 0.92) 100%);
+  box-shadow:
+    inset 0 1.4px 1.5px #ffffff,
+    0 0 0 0.5px rgba(0, 0, 0, 0.07),
+    0 2px 7px rgba(0, 0, 0, 0.10);
+}
+
+#copilot-app .bvp-pv2-pro-canopy .bvp-pv2-face-switch > .bvp-lg-pill-thumb,
+#copilot-app .bvp-pv2-root:not([data-theme="light"]) .bvp-pv2-pod--mini .bvp-pv2-face-switch > .bvp-lg-pill-thumb {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.30) 0%, rgba(255, 255, 255, 0.18) 100%);
+  box-shadow:
+    inset 0 1.4px 2px rgba(255, 255, 255, 0.52),
+    0 2px 8px rgba(0, 0, 0, 0.24);
+}
+
+#copilot-app :is(.bvp-pv2-switch, .bvp-pv2-face-switch).bvp-lg-pill-track button[aria-pressed="true"] {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* 5) Download Extract Filter Row Sliding Droplet */
+.bvp-de-filter-row > .bvp-lg-pill-thumb {
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffffff 0%, rgba(255, 255, 255, 0.90) 100%);
+  box-shadow:
+    inset 0 1.5px 2px #ffffff,
+    0 0 0 0.5px rgba(0, 0, 0, 0.09),
+    0 3px 9px rgba(0, 0, 0, 0.09);
+}
+.bvp-de-page[data-theme="dark"] .bvp-de-filter-row > .bvp-lg-pill-thumb {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.13) 100%);
+  box-shadow:
+    inset 0 1.4px 2px rgba(255, 255, 255, 0.42),
+    0 3px 10px rgba(0, 0, 0, 0.30);
+}
+.bvp-de-filter-row.bvp-lg-pill-track button.is-active {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: #111317 !important;
+}
+.bvp-de-page[data-theme="dark"] .bvp-de-filter-row.bvp-lg-pill-track button.is-active {
+  color: #ffffff !important;
+}
+
+/* 6) Notice Detail Vertical Chapter Stepper Pure White / Neutral Glass Pill */
+.bvp-nd-chapters > .bvp-lg-pill-thumb {
+  border-radius: 11px;
+  background: linear-gradient(180deg, #ffffff 0%, rgba(255, 255, 255, 0.88) 100%);
+  box-shadow:
+    inset 0 1.5px 2px #ffffff,
+    0 0 0 0.5px rgba(0, 0, 0, 0.08),
+    0 3px 10px -2px rgba(0, 0, 0, 0.09);
+}
+
+.bvp-nd-page[data-theme="dark"] .bvp-nd-chapters > .bvp-lg-pill-thumb {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.10) 100%);
+  box-shadow:
+    inset 0 1.4px 2px rgba(255, 255, 255, 0.34),
+    0 0 0 0.5px rgba(255, 255, 255, 0.18),
+    0 4px 12px rgba(0, 0, 0, 0.28);
+}
+
+.bvp-nd-chapters.bvp-lg-pill-track button[aria-current] {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Accessibility Fallback */
+@media (prefers-reduced-transparency: reduce) {
+  #copilot-app #copilot-header #copilot-nav-container {
+    background: rgba(255, 255, 255, 0.96) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header #copilot-nav-container {
+    background: rgba(24, 26, 30, 0.96) !important;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* ── 1. Cross-Module View Transitions (macOS / Apple.com persistent floating navbar + stage morph) ── */
-  #copilot-app #copilot-header {
+  /* ── Cross-Module Interruptible View Transitions ──
+     Scoped strictly to active transitions (html[data-vt-active="true"]) so no permanent Backdrop Root
+     ever blocks Liquid Glass backdrop-filter during normal scrolling or dropdown open. */
+  html[data-vt-active="true"] #copilot-app #copilot-header #copilot-nav-container {
     view-transition-name: bvp-floating-navbar;
   }
 
-  #copilot-app main {
+  html[data-vt-active="true"] #copilot-app main {
     view-transition-name: bvp-page-stage;
   }
 
   ::view-transition-group(bvp-floating-navbar) {
-    animation-duration: 0.32s;
-    animation-timing-function: var(--bv-ease-fluid);
+    animation-duration: 0.30s;
+    animation-timing-function: var(--bv-spring-crit, var(--bv-ease-fluid));
   }
 
   ::view-transition-old(bvp-page-stage) {
-    animation: 0.22s var(--bv-ease-fluid) both bvpViewStageOut;
+    animation: 0.18s var(--bv-ease-fluid) both bvpViewStageOut;
   }
 
   ::view-transition-new(bvp-page-stage) {
-    animation: 0.42s var(--bv-ease-spring) both bvpViewStageIn;
+    animation: 0.44s var(--bv-spring-crit, var(--bv-ease-spring)) both bvpViewStageIn;
   }
 
   @keyframes bvpViewStageOut {
@@ -36,14 +874,14 @@
     }
     to {
       opacity: 0;
-      transform: translate3d(0, -6px, 0) scale(0.994);
+      transform: translate3d(0, -5px, 0) scale(0.995);
     }
   }
 
   @keyframes bvpViewStageIn {
     from {
       opacity: 0;
-      transform: translate3d(0, 12px, 0) scale(0.994);
+      transform: translate3d(0, 11px, 0) scale(0.995);
     }
     to {
       opacity: 1;
@@ -51,48 +889,62 @@
     }
   }
 
-  /* Fallback & direct-entry spring stage reveal */
-  #copilot-app :is(.bvp-nh-page, .bvp-nd-page, .bvp-de-page, .bvp-sp-page, .bvp-wb2-page) {
-    animation: bvpDirectPageEnter 0.42s var(--bv-ease-spring);
-  }
-
-  @keyframes bvpDirectPageEnter {
-    from {
-      opacity: 0.01;
-      translate: 0 10px;
-    }
-    to {
-      opacity: 1;
-      translate: 0 0;
-    }
-  }
-
-  /* ── 2. Floating Glass Navbar, Theme Switch & User Menu Spring Choreography ── */
+  /* ── Tactile Physical Spring Swell & Press (bilalgursen GlassButton swell/press feel) ── */
   #copilot-app .copilot-portal-shell {
-    transition: background-color 0.36s var(--bv-ease-fluid), color 0.28s var(--bv-ease-fluid);
+    transition:
+      background-color 0.36s var(--bv-ease-fluid),
+      color 0.28s var(--bv-ease-fluid);
   }
 
   #copilot-app #copilot-header #copilot-nav-container {
     transition:
       background 0.32s var(--bv-ease-fluid),
-      border-color 0.32s var(--bv-ease-fluid),
       box-shadow 0.32s var(--bv-ease-fluid);
   }
 
-  #copilot-app #copilot-header .nav-links > li > a,
-  #copilot-app #copilot-header .bvp-nh-theme-switch--nav button,
-  #copilot-app #copilot-header .nav-right > .yiju-downloads,
-  #copilot-app #copilot-header .user-dropdown-toggle {
+  #copilot-app :is(
+    #copilot-header .nav-links > li > a,
+    #copilot-header .bvp-nh-theme-switch--nav button,
+    #copilot-header .nav-right > .yiju-downloads,
+    #copilot-header .user-dropdown-toggle,
+    .bvp-hv2-dock-ctas button,
+    .bvp-hv2-pill,
+    .bvp-pv2-tabs button,
+    .bvp-pv2-act-nav button,
+    .bvp-pv2-hero-cta > button,
+    .bvp-pv2-switch button,
+    .bvp-pv2-face-switch button,
+    .bvp-pv2-zoom-btn,
+    .bvp-pv2-buy,
+    .bvp-nh-cta .bvp-nh-buy,
+    .bvp-nh-results button,
+    .bvp-nd-page .bvp-nd-btn,
+    .bvp-nd-chapters button,
+    .bvp-nd-promo-card .bvp-nd-promo-buy,
+    .bvp-de-buy,
+    .bvp-de-filter-row button,
+    .bvp-de-detail-btn,
+    .bvp-de-bid-btn,
+    .bvp-sp-primary,
+    .bvp-wb2-page .bvp-wbl-submit
+  ) {
     transition:
-      color 0.24s var(--bv-ease-fluid),
-      background 0.26s var(--bv-ease-fluid),
-      background-color 0.26s var(--bv-ease-fluid),
-      border-color 0.26s var(--bv-ease-fluid),
+      color 0.20s var(--bv-ease-fluid),
+      background 0.24s var(--bv-ease-fluid),
+      background-color 0.24s var(--bv-ease-fluid),
+      border-color 0.24s var(--bv-ease-fluid),
       box-shadow 0.26s var(--bv-ease-fluid),
-      scale 0.22s var(--bv-ease-spring);
+      translate 0.36s var(--bv-spring-bounce, var(--bv-ease-spring)),
+      scale 0.36s var(--bv-spring-bounce, var(--bv-ease-spring));
   }
 
-  /* Tactile Apple spring press feedback on interactive pills & CTAs */
+  #copilot-app :is(
+    #copilot-header .nav-right > .yiju-downloads,
+    .bvp-hv2-pill
+  ):hover {
+    scale: 1.032;
+  }
+
   #copilot-app :is(
     #copilot-header .nav-links > li > a,
     #copilot-header .bvp-nh-theme-switch--nav button,
@@ -118,42 +970,49 @@
     .bvp-sp-primary,
     .bvp-wb2-page .bvp-wbl-submit
   ):active:not(:disabled) {
-    scale: 0.972;
+    scale: 0.964;
   }
 
-  /* Hover micro-elevation on primary CTAs & notice pills */
-  .bvp-hv2-pill {
-    transition:
-      border-color 0.26s var(--bv-ease-fluid),
-      background 0.26s var(--bv-ease-fluid),
-      box-shadow 0.28s var(--bv-ease-fluid),
-      translate 0.30s var(--bv-ease-spring),
-      scale 0.22s var(--bv-ease-spring);
-  }
   .bvp-hv2-pill:hover {
-    translate: -3px -1px;
+    translate: -4px -1.5px;
   }
 
-  /* User dropdown menu fluid popover */
+  /* User dropdown menu pure colorless Liquid Glass popover */
   #copilot-app #copilot-header .user-dropdown .dropdown-arrow svg {
-    transition: transform 0.26s var(--bv-ease-spring);
+    transition: transform 0.34s var(--bv-spring-bounce, var(--bv-ease-spring));
   }
   #copilot-app #copilot-header .user-dropdown.open .dropdown-arrow svg {
     transform: rotate(180deg);
   }
+
   #copilot-app #copilot-header .user-dropdown-menu {
     display: block;
     visibility: hidden;
     opacity: 0;
     pointer-events: none;
     transform-origin: top right;
+    border-radius: 20px;
+    border: 0.5px solid rgba(0, 0, 0, 0.085);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.68));
+    backdrop-filter: blur(16px) saturate(145%);
+    -webkit-backdrop-filter: blur(16px) saturate(145%);
+    box-shadow:
+      inset 0 1.5px 2px rgba(255, 255, 255, 0.98),
+      0 20px 48px -6px rgba(0, 0, 0, 0.14);
     translate: 0 -8px;
-    scale: 0.965;
+    scale: 0.955;
     transition:
-      opacity 0.22s var(--bv-ease-fluid),
-      translate 0.26s var(--bv-ease-spring),
-      scale 0.26s var(--bv-ease-spring),
-      visibility 0s linear 0.26s;
+      opacity 0.20s var(--bv-ease-fluid),
+      translate 0.36s var(--bv-spring-bounce, var(--bv-ease-spring)),
+      scale 0.36s var(--bv-spring-bounce, var(--bv-ease-spring)),
+      visibility 0s linear 0.36s;
+  }
+  #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .user-dropdown-menu {
+    border-color: rgba(255, 255, 255, 0.18);
+    background: linear-gradient(180deg, rgba(40, 42, 46, 0.76), rgba(28, 30, 34, 0.82));
+    box-shadow:
+      inset 0 1.4px 2px rgba(255, 255, 255, 0.32),
+      0 24px 54px -6px rgba(0, 0, 0, 0.56);
   }
   #copilot-app #copilot-header .user-dropdown.open .user-dropdown-menu {
     visibility: visible;
@@ -162,33 +1021,22 @@
     translate: 0 0;
     scale: 1;
     transition:
-      opacity 0.22s var(--bv-ease-fluid),
-      translate 0.28s var(--bv-ease-spring),
-      scale 0.28s var(--bv-ease-spring),
+      opacity 0.20s var(--bv-ease-fluid),
+      translate 0.38s var(--bv-spring-bounce, var(--bv-ease-spring)),
+      scale 0.38s var(--bv-spring-bounce, var(--bv-ease-spring)),
       visibility 0s linear 0s;
   }
 
-  /* ── 3. Homepage 3D Stage Floating Controls & Theme Cross-Dissolve ── */
-  .bvp-hv2-viewport,
-  .bvp-hv2-dock,
-  .bvp-hv2-footer {
-    transition:
-      background 0.36s var(--bv-ease-fluid),
-      background-color 0.36s var(--bv-ease-fluid),
-      border-color 0.32s var(--bv-ease-fluid),
-      box-shadow 0.36s var(--bv-ease-fluid),
-      color 0.28s var(--bv-ease-fluid);
-  }
-
+  /* ── Homepage 3D Stage Floating Controls ── */
   .bvp-hv2-stage .bvx-tools:not([hidden]) {
-    animation: bvpFloatingToolsIn 0.38s var(--bv-ease-spring) both;
+    animation: bvpFloatingToolsIn 0.42s var(--bv-spring-bounce, var(--bv-ease-spring)) both;
   }
 
   @keyframes bvpFloatingToolsIn {
     from {
       opacity: 0;
       translate: 0 -8px;
-      scale: 0.95;
+      scale: 0.94;
     }
     to {
       opacity: 1;
@@ -202,29 +1050,16 @@
       background-color 0.22s var(--bv-ease-fluid),
       border-color 0.22s var(--bv-ease-fluid),
       box-shadow 0.24s var(--bv-ease-fluid),
-      scale 0.26s var(--bv-ease-spring),
+      scale 0.34s var(--bv-spring-bounce, var(--bv-ease-spring)),
       opacity 0.26s var(--bv-ease-fluid);
   }
   .bvp-hv2-stage .bvx-viewer button.bvx-lens:hover {
-    scale: 1.08;
+    scale: 1.1;
   }
 
-  /* ── 4. Product Flagship Page: Tab Cross-Zoom, Step Caption & Scroll-Reveal ── */
-  #copilot-app .bvp-pv2-tabs button,
-  #copilot-app .bvp-pv2-switch button,
-  #copilot-app .bvp-pv2-face-switch button,
-  #copilot-app .bvp-pv2-act-nav button {
-    transition:
-      color 0.24s var(--bv-ease-fluid),
-      background 0.28s var(--bv-ease-fluid),
-      background-color 0.28s var(--bv-ease-fluid),
-      border-color 0.28s var(--bv-ease-fluid),
-      box-shadow 0.28s var(--bv-ease-fluid),
-      scale 0.22s var(--bv-ease-spring);
-  }
-
+  /* ── Product Flagship Page: Interruptible Cross-Zoom, Cards & Scroll-Reveal ── */
   #copilot-app .bvp-pv2-step-desc {
-    animation: bvpStepDescReveal 0.32s var(--bv-ease-spring) both;
+    animation: bvpStepDescReveal 0.34s var(--bv-spring-crit, var(--bv-ease-spring)) both;
   }
 
   @keyframes bvpStepDescReveal {
@@ -239,55 +1074,47 @@
   }
 
   #copilot-app .bvp-pv2-shot img {
-    transform: scale(1.016);
+    transform: scale(1.018);
     transition:
       opacity 0.42s var(--bv-ease-fluid),
-      transform 0.56s var(--bv-ease-spring);
+      transform 0.62s var(--bv-spring-crit, var(--bv-ease-spring));
   }
-
   #copilot-app .bvp-pv2-shot img[aria-hidden="false"] {
     transform: scale(1);
   }
 
-  #copilot-app .bvp-pv2-pod {
+  #copilot-app .bvp-pv2-pod,
+  .bvp-sp-grid article {
     transition:
-      transform 0.38s var(--bv-ease-spring),
+      translate 0.42s var(--bv-spring-bounce, var(--bv-ease-spring)),
       box-shadow 0.38s var(--bv-ease-fluid),
-      border-color 0.32s var(--bv-ease-fluid),
+      border-color 0.30s var(--bv-ease-fluid),
       background 0.36s var(--bv-ease-fluid);
   }
-  #copilot-app .bvp-pv2-pod:hover {
-    transform: translate3d(0, -3px, 0);
+  #copilot-app .bvp-pv2-pod:hover,
+  .bvp-sp-grid article:hover {
+    translate: 0 -4px;
   }
 
-  /* Scroll-triggered Apple section reveal on Acts 02 & 03 */
   #copilot-app .bvp-pv2-act.will-reveal .bvp-pv2-container {
     opacity: 0;
     translate: 0 26px;
     transition:
-      opacity 0.68s var(--bv-ease-spring),
-      translate 0.72s var(--bv-ease-spring);
+      opacity 0.66s var(--bv-spring-crit, var(--bv-ease-spring)),
+      translate 0.72s var(--bv-spring-crit, var(--bv-ease-spring));
   }
   #copilot-app .bvp-pv2-act.is-inview .bvp-pv2-container {
     opacity: 1;
     translate: 0 0;
   }
 
-  /* Product lightbox entrance */
-  #copilot-app .bvp-pv2-lightbox-backdrop {
-    animation: bvpBackdropFadeIn 0.24s var(--bv-ease-fluid) both;
-  }
-  #copilot-app .bvp-pv2-lightbox {
-    animation: bvpAppleSheetIn 0.36s var(--bv-ease-spring) both;
-  }
-
-  /* ── 5. Sidebar Collapse/Expand, Drawer & Accordion Fluidity ── */
+  /* ── Sidebar Collapse/Expand, Drawer & Accordion Spring ── */
   .bvp-nh-body,
   .bvp-nd-body,
   .bvp-de-layout {
     transition:
-      grid-template-columns 0.42s var(--bv-ease-fluid),
-      gap 0.42s var(--bv-ease-fluid);
+      grid-template-columns 0.46s var(--bv-spring-crit, var(--bv-ease-fluid)),
+      gap 0.46s var(--bv-spring-crit, var(--bv-ease-fluid));
   }
 
   .bvp-nh-promo,
@@ -296,7 +1123,7 @@
   .bvp-nd-rail,
   .bvp-de-promo,
   .bvp-de-rail {
-    animation: bvpSidebarSwapIn 0.32s var(--bv-ease-spring) both;
+    animation: bvpSidebarSwapIn 0.36s var(--bv-spring-crit, var(--bv-ease-spring)) both;
   }
 
   @keyframes bvpSidebarSwapIn {
@@ -311,7 +1138,7 @@
   }
 
   .bvp-de-file-drawer {
-    animation: bvpDrawerExpand 0.30s var(--bv-ease-spring) both;
+    animation: bvpDrawerExpand 0.34s var(--bv-spring-bounce, var(--bv-ease-spring)) both;
     transform-origin: top center;
   }
 
@@ -319,7 +1146,7 @@
     from {
       opacity: 0;
       translate: 0 -6px;
-      scale: 0.992;
+      scale: 0.99;
     }
     to {
       opacity: 1;
@@ -329,41 +1156,93 @@
   }
 
   .bvp-sp-faq button + div {
-    transition: grid-template-rows 0.36s var(--bv-ease-fluid);
+    transition: grid-template-rows 0.40s var(--bv-spring-crit, var(--bv-ease-fluid));
   }
   .bvp-sp-faq button + div p {
     opacity: 0;
     translate: 0 -4px;
     transition:
       opacity 0.26s var(--bv-ease-fluid),
-      translate 0.32s var(--bv-ease-spring);
+      translate 0.36s var(--bv-spring-crit, var(--bv-ease-spring));
   }
   .bvp-sp-faq button + div[aria-hidden='false'] p {
     opacity: 1;
     translate: 0 0;
   }
 
-  /* ── 6. Global Modals, Precheck Sheets & Floating Toasts ── */
+  /* ── Top-Layer Dialogs & Sheets via Modern Baseline @starting-style + allow-discrete ── */
+  dialog.bvx-buy,
+  dialog.bvx-dialog,
+  dialog.bvp-handoff {
+    opacity: 0;
+    translate: 0 14px;
+    scale: 0.955;
+    transition:
+      opacity 0.24s var(--bv-ease-fluid),
+      translate 0.42s var(--bv-spring-bounce, var(--bv-ease-spring)),
+      scale 0.42s var(--bv-spring-bounce, var(--bv-ease-spring)),
+      overlay 0.32s allow-discrete,
+      display 0.32s allow-discrete;
+  }
+
   dialog.bvx-buy[open],
   dialog.bvx-dialog[open],
-  dialog.bvp-handoff[open],
-  #bv261-ukey-modal-overlay .download-precheck,
-  #bv261-bidbot-gate-overlay .bv261-modal {
-    animation: bvpAppleSheetIn 0.34s var(--bv-ease-spring) both;
+  dialog.bvp-handoff[open] {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+
+  @starting-style {
+    dialog.bvx-buy[open],
+    dialog.bvx-dialog[open],
+    dialog.bvp-handoff[open] {
+      opacity: 0;
+      translate: 0 14px;
+      scale: 0.955;
+    }
+  }
+
+  dialog.bvx-buy::backdrop,
+  dialog.bvx-dialog::backdrop,
+  dialog.bvp-handoff::backdrop {
+    opacity: 0;
+    transition:
+      opacity 0.24s var(--bv-ease-fluid),
+      overlay 0.28s allow-discrete,
+      display 0.28s allow-discrete;
   }
 
   dialog.bvx-buy[open]::backdrop,
   dialog.bvx-dialog[open]::backdrop,
-  dialog.bvp-handoff[open]::backdrop,
+  dialog.bvp-handoff[open]::backdrop {
+    opacity: 1;
+  }
+
+  @starting-style {
+    dialog.bvx-buy[open]::backdrop,
+    dialog.bvx-dialog[open]::backdrop,
+    dialog.bvp-handoff[open]::backdrop {
+      opacity: 0;
+    }
+  }
+
+  #copilot-app .bvp-pv2-lightbox-backdrop,
   #bv261-ukey-modal-overlay,
   #bv261-bidbot-gate-overlay {
     animation: bvpBackdropFadeIn 0.24s var(--bv-ease-fluid) both;
   }
 
+  #copilot-app .bvp-pv2-lightbox,
+  #bv261-ukey-modal-overlay .download-precheck,
+  #bv261-bidbot-gate-overlay .bv261-modal {
+    animation: bvpAppleSheetIn 0.42s var(--bv-spring-bounce, var(--bv-ease-spring)) both;
+  }
+
   .bvp-portal-toast,
   .bvp-handoff-toast,
   #bvp-send-bid-stack .bvp-send-bid-card {
-    animation: bvpToastPopIn 0.34s var(--bv-ease-spring) both;
+    animation: bvpToastPopIn 0.40s var(--bv-spring-bounce, var(--bv-ease-spring)) both;
   }
 
   @keyframes bvpBackdropFadeIn {
@@ -374,8 +1253,8 @@
   @keyframes bvpAppleSheetIn {
     from {
       opacity: 0;
-      translate: 0 12px;
-      scale: 0.965;
+      translate: 0 14px;
+      scale: 0.955;
     }
     to {
       opacity: 1;
@@ -387,8 +1266,8 @@
   @keyframes bvpToastPopIn {
     from {
       opacity: 0;
-      translate: 0 10px;
-      scale: 0.97;
+      translate: 0 12px;
+      scale: 0.96;
     }
     to {
       opacity: 1;

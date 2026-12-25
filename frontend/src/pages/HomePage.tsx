@@ -269,7 +269,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           <HomeDocStream inactive={isSingleFocus} onOpenProduct={() => onNavigate('product')} />
         </div>
 
-        <div className="bvp-hv2-dock">
+        <div className="bvp-hv2-dock bvp-lg-surface">
           <form className="bvp-hv2-search" role="search" onSubmit={handleSearch}>
             <ProtoIcon name="search" size={19} />
             <input name="q" type="search" aria-label="搜索标讯" placeholder="搜索项目编号或关键词"

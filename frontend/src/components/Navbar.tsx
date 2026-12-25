@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { fetchSettlementMobile } from '../api/ukey';
 import lightLockup from '../assets/yiju-lockup-light.svg';
 import lockup from '../assets/yiju-lockup.svg';
+import { useFluidSlidingPill } from '../lib/fluidPhysics';
 import type { WorkbenchSession } from '../lib/workbenchSession';
 import type { BidbotBridgeStatus, PortalRoute } from '../types/api';
 import { ThemeSwitch } from './NoticeControls';
@@ -76,6 +77,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, []);
 
   const activeNav = currentRoute === 'notice_detail' ? 'notices' : currentRoute;
+  const { containerRef: navLinksRef, thumbRef: navThumbRef } = useFluidSlidingPill<HTMLUListElement>(
+    'a.active',
+    activeNav,
+  );
   const hasAssistantIdentity = bidbotStatus.reachable && bidbotStatus.running &&
     bidbotStatus.configured && bidbotStatus.local_ready;
   const wbUsername = workbenchSession?.authenticated ? (workbenchSession.user?.username || '') : '';
@@ -101,7 +106,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header id="copilot-header">
       <nav>
-        <div className="container" id="copilot-nav-container">
+        <div className="container bvp-lg-surface" id="copilot-nav-container">
           <div className="bvp-nav-left">
             <a
               href="#home"
@@ -118,7 +123,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </a>
           </div>
 
-          <ul className="nav-links">
+          <ul className="nav-links bvp-lg-pill-track" ref={navLinksRef}>
             {NAV_TABS.map((tab) => {
               const isActive = tab.route === activeNav;
               return (
@@ -143,6 +148,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </li>
               );
             })}
+            <span className="bvp-lg-pill-thumb" ref={navThumbRef} aria-hidden="true" />
           </ul>
 
           <div className="nav-right">

@@ -31,7 +31,7 @@ function StationPromo({ onOpenBuy, onOpenVideo }: Pick<NoticesPageProps, 'onOpen
   return (
     <aside className={collapsed ? 'bvp-nh-rail' : 'bvp-nh-promo'} aria-label="弈举工作站">
       {collapsed ? toggleButton : (
-        <>
+        <div className="bvp-nh-promo-inner">
           <div className="bvp-nh-promo-head">
             <span className="bvp-nh-promo-kicker"><i aria-hidden="true" />企业内网编标中枢</span>
             {toggleButton}
@@ -60,7 +60,7 @@ function StationPromo({ onOpenBuy, onOpenVideo }: Pick<NoticesPageProps, 'onOpen
               观看演示
             </button>
           </div>
-        </>
+        </div>
       )}
     </aside>
   );
