@@ -270,6 +270,48 @@ test('四条单标齐全时旧助手禁发，新助手一次传齐全部来源�
   assert.equal(sends[0].archive_ids.length, 8);
 });
 
+for (const [route, download, bid, detail] of [
+  ['home', '[data-bvh="download"]', '[data-bvh="bid"]', '[data-bvh="detail"]'],
+  ['notices', '.bv260-btn--dl', '.bv260-btn--bid', '.bv260-btn--detail'],
+]) {
+  test(route + ' 获取截止时禁用下载和投标，不拉取分标或弹窗，仍可查看详情', async t => {
+    const { get, click, list } = await mount(t, { route, summary: { ended: true } });
+    for (const selector of [download, bid]) {
+      assert.equal(get(selector).disabled, true);
+      assert.match(get(selector).title, /获取文件已截止/);
+      await click(selector);
+      assert.equal(list('/api/notices/199/lots').length, 0);
+      assert.equal(list('/signing/check').length, 0);
+      assert.equal(get('.lot-select-dialog, .download-precheck'), null);
+    }
+    assert.equal(get(detail).disabled, false);
+    await click(detail);
+    assert.ok(get('#btn-back-notices'));
+  });
+
+  test(route + ' 获取中下载和投标均可正常进入选标', async t => {
+    const { get, click } = await mount(t, { route, summary: { ended: false } });
+    for (const selector of [download, bid]) {
+      assert.equal(get(selector).disabled, false);
+      await click(selector);
+      assert.ok(get('.lot-select-dialog'));
+      await click('.lot-select-dialog header button');
+    }
+  });
+}
+
+test('公告已过获取截止时间，已下载页仍能用本机原包发起送标', async t => {
+  const task = { ...singles[0], notice_type_name: '招标公告', ended: true, bid_doc_sell_end: '2020-01-01 17:00' };
+  const { get, click, posted } = await mount(t, { route: 'download_extract', tasks: [task] });
+  assert.equal(get('.bv260-btn--bid').disabled, false);
+  await click('.bv260-btn--bid');
+  const sends = posted('/workbench/send-bid');
+  assert.equal(sends.length, 1);
+  assert.equal(sends[0].local_task_id, task.task_id);
+  assert.deepEqual(sends[0].archive_ids, task.archives.map(a => a.archive_id));
+  assert.equal(get('.lot-select-dialog, .download-precheck'), null);
+});
+
 test('下载记录展示联合结果，单击去投标带齐同一条记录下 8 个原包', async t => {
   const { click, get, posted } = await mount(t, { route: 'download_extract', tasks: [joint] });
   const row = get('[data-local-task-id="all"]');

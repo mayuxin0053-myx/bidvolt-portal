@@ -926,12 +926,15 @@
         errorBox.style.marginTop='8px';
       }
     }
-    const plans=form.querySelector('.bvx-plans fieldset');
+    const plans=form.querySelector('.bvx-plans');
+    const fieldset=plans.querySelector('fieldset');
     const syncPlans=()=>{
-      plans.disabled=form.elements.model.value!=='pro';
-      if (plans.disabled) form.elements.plan.value='api';
+      const isPro=form.elements.model.value==='pro';
+      plans.style.display=isPro?'':'none';
+      fieldset.disabled=!isPro;
+      if (!isPro) fieldset.querySelector('input[value="api"]').checked=true;
     };
-    form.elements.plan.value=plan==='local'?'local':'api';
+    if (plan==='local') fieldset.querySelector('input[value="local"]').checked=true;
     syncPlans();
     form.querySelector('.bvx-choices').addEventListener('change',syncPlans);
     form.addEventListener('input',e=>{

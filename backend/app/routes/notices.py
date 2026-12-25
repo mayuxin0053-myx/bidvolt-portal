@@ -1,14 +1,12 @@
 """公告路由"""
 
-from datetime import datetime
-
 from flask import Blueprint, render_template, request, jsonify
 from flask_login import login_required
-from sqlalchemy import exists, or_
+from sqlalchemy import String, cast, exists, or_
 
 from app.models import Notice, NoticeLot
 from app.config import PREVIEW_CONFIG
-from app.utils.time_helpers import fmt_cn
+from app.utils.time_helpers import cn_now_naive, fmt_cn_local
 
 bp = Blueprint('notices', __name__)
 
@@ -19,7 +17,7 @@ def _apply_keyword_filter(query, keyword):
         return query
     return query.filter(or_(
         Notice.project_code.contains(keyword),
-        Notice.notice_id.contains(keyword),
+        cast(Notice.notice_id, String).contains(keyword),
         Notice.project_name.contains(keyword),
         exists().where(
             NoticeLot.notice_id == Notice.id,
@@ -47,10 +45,11 @@ def notices():
         query = query.filter_by(notice_type_name=notice_type)
     if purchase_type:
         query = query.filter_by(purchase_type=purchase_type)
+    now = cn_now_naive()
     if status == 'ongoing':
-        query = query.filter(Notice.bid_doc_sell_end >= datetime.utcnow())
+        query = query.filter(Notice.bid_doc_sell_end >= now)
     elif status == 'ended':
-        query = query.filter(Notice.bid_doc_sell_end < datetime.utcnow())
+        query = query.filter(Notice.bid_doc_sell_end < now)
     query = _apply_keyword_filter(query, keyword)
 
     pagination = query.order_by(Notice.publish_time.desc()).paginate(
@@ -63,7 +62,7 @@ def notices():
                            purchase_type=purchase_type,
                            status=status,
                            keyword=keyword,
-                           now=datetime.utcnow())
+                           now=now)
 
 
 @bp.route('/api/notices')
@@ -85,7 +84,7 @@ def api_notices():
         query = query.filter_by(notice_type_name=notice_type)
     if purchase_type:
         query = query.filter_by(purchase_type=purchase_type)
-    now = datetime.utcnow()
+    now = cn_now_naive()
     if status == 'ongoing':
         query = query.filter(Notice.bid_doc_sell_end >= now)
     elif status == 'ended':
@@ -105,8 +104,8 @@ def api_notices():
             'publish_org_name': n.publish_org_name or '-',
             'purchase_type': n.purchase_type or '-',
             'ended': ended,
-            'publish_time': fmt_cn(n.publish_time, '%Y-%m-%d'),
-            'bid_doc_sell_end': fmt_cn(n.bid_doc_sell_end, '%Y-%m-%d'),
+            'publish_time': fmt_cn_local(n.publish_time, '%Y-%m-%d'),
+            'bid_doc_sell_end': fmt_cn_local(n.bid_doc_sell_end, '%Y-%m-%d'),
         })
     return jsonify({
         'items': items,
@@ -123,4 +122,4 @@ def notice_detail(notice_id):
     notice = Notice.query.filter_by(notice_id=notice_id).first_or_404()
     return render_template('notice_detail.html', notice=notice,
                            onlyoffice_url=PREVIEW_CONFIG['onlyoffice_url'],
-                           now=datetime.utcnow())
+                           now=cn_now_naive())

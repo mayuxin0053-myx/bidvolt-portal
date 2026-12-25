@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import lightLockup from '../assets/yiju-lockup-light.svg';
 import { fetchPortalNotices, fetchPortalStats } from '../api/portal';
+import { parseNoticeTime } from '../lib/noticeTime';
 import type { NoticeSummary, PortalRoute, PortalStats } from '../types/api';
 
 interface HomePageProps {
@@ -22,11 +23,28 @@ const FOOTER_NAV: Array<[PortalRoute, string]> = [
   ['workbench', '弈举投标工作台'],
 ];
 
+async function fetchHomeNotices(): Promise<NoticeSummary[]> {
+  const notices = new Map<number, NoticeSummary>();
+  for (const query of [
+    { page: 1, per_page: 3, status: 'ongoing', notice_type: '招标公告' },
+    { page: 1, per_page: 6, status: 'ongoing' },
+    { page: 1, per_page: 6 },
+  ]) {
+    const { items } = await fetchPortalNotices(query);
+    for (const n of items) {
+      if (!notices.has(n.notice_id)) notices.set(n.notice_id, n);
+      if (notices.size === 3) return [...notices.values()];
+    }
+  }
+  return [...notices.values()];
+}
+
 function formatCountdown(n: NoticeSummary): string {
-  const time = Date.parse(String(n.open_bid_time || '').replace(' ', 'T'));
-  if (!Number.isFinite(time)) return '开标时间待定';
+  const time = parseNoticeTime(n.open_bid_time);
   const minutes = Math.ceil((time - Date.now()) / 60000);
-  if (n.ended || minutes <= 0) return '已开标';
+  if (minutes <= 0) return '已开标';
+  if (n.ended) return '获取已截止';
+  if (!Number.isFinite(time)) return '开标时间待定';
   const days = minutes >= 1440 ? `${Math.floor(minutes / 1440)} 天 ` : '';
   return `距开标 ${days}${Math.floor(minutes / 60) % 24} 小时 ${minutes % 60} 分`;
 }
@@ -41,7 +59,6 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [query, setQuery] = useState('');
   const [stats, setStats] = useState<PortalStats | null>(null);
   const [notices, setNotices] = useState<NoticeSummary[]>([]);
-  const [totalNotices, setTotalNotices] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [, setTick] = useState(0);
 
@@ -53,17 +70,12 @@ export const HomePage: React.FC<HomePageProps> = ({
     setLoading(true);
     Promise.all([
       fetchPortalStats(),
-      fetchPortalNotices({ page: 1, per_page: 6 }),
+      fetchHomeNotices(),
     ])
       .then(([st, list]) => {
         if (!active) return;
         setStats(st);
-        const bidOnly = (list.items || []).filter(
-          (n) => !n.notice_type_name || n.notice_type_name === '招标公告',
-        );
-        const top3 = (bidOnly.length > 0 ? bidOnly : list.items || []).slice(0, 3);
-        setNotices(top3);
-        setTotalNotices(list.total || st.notice_count || top3.length);
+        setNotices(list);
       })
       .catch(() => {
         if (!active) return;
@@ -119,7 +131,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   };
 
   const statItems: Array<[number, string]> = [
-    [stats?.notice_count ?? totalNotices, '条国网招标公告'],
+    [stats?.notice_count ?? 0, '条国网招标公告'],
     [stats?.lot_count ?? 0, '个分标'],
     [stats?.package_count ?? 0, '个标包'],
     [stats?.active_notice_count ?? 0, '条进行中'],
@@ -224,7 +236,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               data-value="notices"
               onClick={() => onNavigate('notices')}
             >
-              查看全部标讯（共 {totalNotices || stats?.notice_count || 0} 条） →
+              查看全部标讯（共 {stats?.notice_count ?? 0} 条） →
             </button>
           </div>
 
@@ -266,7 +278,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                     type="button"
                     data-bvh="download"
                     data-value={String(idx)}
-                    onClick={() => onTriggerDownload(n)}
+                    disabled={n.ended}
+                    title={n.ended ? '该项目获取文件已截止' : undefined}
+                    onClick={() => {
+                      if (n.ended) return;
+                      onTriggerDownload(n);
+                    }}
                   >
                     免费下载并解压
                   </button>
@@ -274,7 +291,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                     type="button"
                     data-bvh="bid"
                     data-value={String(idx)}
-                    onClick={() => onTriggerBid(n)}
+                    disabled={n.ended}
+                    title={n.ended ? '该项目获取文件已截止' : undefined}
+                    onClick={() => {
+                      if (n.ended) return;
+                      onTriggerBid(n);
+                    }}
                   >
                     去投标
                   </button>
