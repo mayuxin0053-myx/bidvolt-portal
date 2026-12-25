@@ -345,6 +345,7 @@ export interface BidbotBridgeStatus {
     multi_lot_download?: boolean;
     multi_lot_send_bid?: boolean;
     send_bid_dedupe_hint?: boolean;
+    portal_credit_code?: boolean;
   };
   reachable: boolean;
   running: boolean;

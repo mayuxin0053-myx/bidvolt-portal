@@ -1,12 +1,13 @@
 # 弈举投标助手本机下载与送标接口
 
-## v1.1.2 与官网协作
+## v1.1.3 与官网协作
 
 官网沿用本机环回接口。下列接口也接受在路径前加 `/api` 的同名请求。接口的来源校验、桥接请求头和本机文件访问限制保持一致。
 
 | 请求 | 输入和响应 |
 | --- | --- |
-| `GET /status` | 运行版本和 `capabilities`，含 `multi_lot_download`、`multi_lot_send_bid`、`send_bid_dedupe_hint`。官网对多选操作检查实际运行版本。 |
+| `GET /status` | 运行版本和 `capabilities`，含 `multi_lot_download`、`multi_lot_send_bid`、`send_bid_dedupe_hint`、`portal_credit_code`。默认响应仅含脱敏 `credit_code_masked`，不含完整信用代码。 |
+| `GET /portal/credit-code` | 仅限受信官网 Origin 且携带 `X-BidVolt-Bridge: 1`，响应带 `Cache-Control: no-store`。对本地配置信用代码做去空白转大写及 18 位 GB 32100 校验，合法时返回完整 `credit_code` 及企业身份快照，不合法或未配置时返回 `null`。 |
 | `POST /tasks` | 单分标沿用项目编号、分标名和可选标包信息。联合下载提交 `lots` 数组，每项包含 `lot_code`、非空 `lot_name` 及可选的 `lot_id`、`package_count` 和 `packages`。按规范化编号与名称保序去重。 |
 | `GET /tasks`、`GET /tasks/{id}` | 同一任务返回 `lots`、`archives`、进度和错误摘要。原包摘要含分标归属、原件 SHA-256 和内容指纹，助手内部用归档目录与 `stored_filename` 解析原件。 |
 | `POST /workbench/send-bid` | 单条任务可用 `local_task_id`。跨任务传入 `source_task_ids` 和完整的 `archive_ids`，也可由原包标识反查来源。官网附上 `notice_id` 与所选 `lots` 用于交叉核验。返回 `job_id`、`status`、`reused`，复用时另有 `reuse_reason`，取值为 `in_progress` 或 `already_submitted`。 |

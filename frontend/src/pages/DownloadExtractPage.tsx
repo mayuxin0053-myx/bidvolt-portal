@@ -5,6 +5,7 @@ import {
   isNewerVersion,
   localFailure,
   openLocalFolder,
+  supportsPortalCreditCode,
 } from '../api/ukey';
 import { NO_LOTS, supportsMultiLot, UPGRADE_DOWNLOAD } from '../lib/lotSelection';
 import type { useDownloadRecords } from '../lib/useDownloadRecords';
@@ -270,7 +271,10 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
           }}>
           <div>
             <strong>{bidbotStatus.enterprise_name} · 下载记录待登记</strong>
-            <div>补填后将向运营平台登记本页下载结果。浏览器不保存完整代码，跳过不影响下载和投标。</div>
+            <div>
+              补填后将向运营平台登记本页下载结果。浏览器不保存完整代码，跳过不影响下载和投标。
+              {!supportsPortalCreditCode(bidbotStatus) && '升级弈举投标助手至 v1.1.3 可自动完成登记，无需手动填写。'}
+            </div>
           </div>
           <div className="bvp-tools-controls">
             <input name="credit_code" type="text" autoComplete="off" spellCheck={false} required maxLength={18}

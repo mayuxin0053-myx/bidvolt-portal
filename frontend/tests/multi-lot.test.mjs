@@ -120,8 +120,8 @@ test('精确匹配先联合后单条，拒绝遗漏、超集、错公告、未�
   assert.equal(pick([singles[0], ...singles.slice(1, 3), { ...singles[3], notice_id: 200 }]).missing, 1);
 });
 
-test('助手按运行版本及能力判断，兜底为 1.1.2，拒绝早期版本和明确关闭的能力', () => {
-  assert.equal(fallbackInstaller.filename, 'BidCopilot_Setup_1.1.2.exe');
+test('助手按运行版本及能力判断，兜底为 1.1.3，拒绝早期版本和明确关闭的能力', () => {
+  assert.equal(fallbackInstaller.filename, 'BidCopilot_Setup_1.1.3.exe');
   const supports = (version, flag) => supportsMultiLot({
     running: true, reachable: true, version, capabilities: { multi_lot_download: flag },
   }, 'multi_lot_download');

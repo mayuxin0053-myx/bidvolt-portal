@@ -309,7 +309,7 @@ def _load_version_cfg() -> dict[str, str]:
     defaults = {
         "app_name_en": "BidCopilot",
         "app_name_cn": "弈举投标助手",
-        "version": "1.1.2",
+        "version": "1.1.3",
         "publisher": "南京东弈未来科技有限公司",
         "copyright": "Copyright (C) 2026 南京东弈未来科技有限公司",
         "description": "弈举投标助手",
