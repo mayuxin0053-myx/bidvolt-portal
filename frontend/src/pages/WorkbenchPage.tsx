@@ -11,7 +11,6 @@ import {
   buildWorkbenchDirectPathUrl,
   buildWorkbenchFallbackLoginUrl,
   buildWorkbenchSsoUrl,
-  normalizeWorkbenchOrigin,
   openWorkbenchTab,
   rememberWorkbenchOrigin,
   type WorkbenchSession,
@@ -59,7 +58,6 @@ export interface WorkbenchLoginFormProps {
 }
 
 export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
-  initialWorkbenchUrl = '',
   submitLabel = '登录',
   disabled = false,
   onLoginSuccess,
@@ -78,9 +76,16 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
   const [candidates, setCandidates] = useState<WorkstationCandidate[]>([]);
   const [selectedUrl, setSelectedUrl] = useState('');
 
-  // 底部极小折叠「自定义工作站地址」
-  const [showCustomBox, setShowCustomBox] = useState(false);
-  const [customUrl, setCustomUrl] = useState(initialWorkbenchUrl);
+  // 输入账密后自动匹配写入企业工作站地址（只读回显，非手动自定义地址；查址仅传 username/company_name，绝不发送密码）
+  const [autoResolving, setAutoResolving] = useState(false);
+  const [autoResolvedStation, setAutoResolvedStation] = useState<{
+    name: string;
+    workbench_url: string;
+    key: string;
+  } | null>(null);
+  const [autoResolveHint, setAutoResolveHint] = useState<'idle' | 'ambiguous' | 'not_found' | 'error'>('idle');
+  const resolveCacheRef = useRef<Map<string, WorkstationCandidate[]>>(new Map());
+  const resolveSeqRef = useRef(0);
 
   // 无助手 / LNA 拒绝时的兜底面板（清空密码，仅预填账号跳工作台）
   const [fallbackStation, setFallbackStation] = useState<{
@@ -93,7 +98,6 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
     account?: string;
     password?: string;
     company?: string;
-    custom?: string;
   }>({});
   const [formNotice, setFormNotice] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -117,10 +121,119 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
   };
 
   const resetResolveContext = () => {
+    resolveSeqRef.current++;
+    setAutoResolving(false);
+    setAutoResolvedStation(null);
+    setAutoResolveHint('idle');
     setCandidates([]);
     setSelectedUrl('');
     setFallbackStation(null);
   };
+
+  const applyResolvedList = (list: WorkstationCandidate[], cacheKey: string) => {
+    if (list.length === 0) {
+      setAutoResolvedStation(null);
+      setCandidates([]);
+      setSelectedUrl('');
+      setAutoResolveHint('not_found');
+      return;
+    }
+    resolveCacheRef.current.set(cacheKey, list);
+    setAutoResolveHint('idle');
+    if (list.length === 1) {
+      setCandidates([]);
+      setSelectedUrl(list[0].workbench_url);
+      setAutoResolvedStation({
+        name: list[0].name,
+        workbench_url: list[0].workbench_url,
+        key: cacheKey,
+      });
+      return;
+    }
+    setCandidates(list);
+    setSelectedUrl((prev) => {
+      const nextUrl = list.some((ws) => ws.workbench_url === prev) ? prev : list[0].workbench_url;
+      const picked = list.find((ws) => ws.workbench_url === nextUrl) || list[0];
+      setAutoResolvedStation({
+        name: picked.name,
+        workbench_url: picked.workbench_url,
+        key: cacheKey,
+      });
+      return nextUrl;
+    });
+  };
+
+  // 当用户输入账号与密码后，自动只读查询并写入对应的企业内网工作站地址（仅发送 username，绝不发送密码）
+  useEffect(() => {
+    const cleanAccount = account.trim();
+    const hasPassword = password.trim().length > 0;
+    const cleanCompany = showCompanyField ? companyName.trim() : '';
+
+    if (!cleanAccount || !hasPassword || (showCompanyField && !cleanCompany)) {
+      setAutoResolving(false);
+      return undefined;
+    }
+
+    const cacheKey = `${cleanAccount}::${cleanCompany}`;
+    if (autoResolvedStation?.key === cacheKey) {
+      setAutoResolving(false);
+      return undefined;
+    }
+
+    const cached = resolveCacheRef.current.get(cacheKey);
+    if (cached) {
+      setAutoResolving(false);
+      applyResolvedList(cached, cacheKey);
+      return undefined;
+    }
+
+    const seq = ++resolveSeqRef.current;
+    setAutoResolving(true);
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const resolved = await resolveWorkstationByAccount(
+            cleanAccount,
+            showCompanyField ? cleanCompany : undefined,
+          );
+          if (seq !== resolveSeqRef.current) return;
+          applyResolvedList(resolved.workstations || [], cacheKey);
+        } catch (err) {
+          if (seq !== resolveSeqRef.current) return;
+          if (err instanceof ResolveWorkstationError) {
+            if (err.status === 409 && err.code === 'ACCOUNT_AMBIGUOUS') {
+              setShowCompanyField(true);
+              setCandidates([]);
+              setSelectedUrl('');
+              setAutoResolvedStation(null);
+              setAutoResolveHint('ambiguous');
+              setFormNotice({
+                type: 'info',
+                text: '该账号在多家企业存在重名，请输入所在企业全称以自动匹配工作站地址',
+              });
+            } else if (err.status === 404 || err.code === 'WORKSTATION_UNAVAILABLE') {
+              setAutoResolvedStation(null);
+              setAutoResolveHint('not_found');
+            } else {
+              setAutoResolvedStation(null);
+              setAutoResolveHint('error');
+            }
+          } else {
+            setAutoResolvedStation(null);
+            setAutoResolveHint('error');
+          }
+        } finally {
+          if (seq === resolveSeqRef.current) {
+            setAutoResolving(false);
+          }
+        }
+      })();
+    }, 360);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [account, password, companyName, showCompanyField, autoResolvedStation?.key]);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -137,14 +250,6 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
       errs.company = '请输入所在企业全称';
     }
 
-    let customOrigin = '';
-    if (showCustomBox && customUrl.trim()) {
-      customOrigin = normalizeWorkbenchOrigin(customUrl);
-      if (!customOrigin) {
-        errs.custom = '请输入有效的 http:// 或 https:// 工作站 origin 地址（不含路径与参数）';
-      }
-    }
-
     setFieldErrors(errs);
     if (Object.keys(errs).length > 0) return;
 
@@ -152,17 +257,19 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
     setFallbackStation(null);
     setSubmitting(true);
 
+    const cacheKey = `${cleanAccount}::${showCompanyField ? cleanCompany : ''}`;
+
     try {
       let targetUrl = '';
       let targetName = '';
 
-      if (customOrigin) {
-        targetUrl = customOrigin;
-        targetName = customOrigin;
-      } else if (candidates.length > 1 && selectedUrl) {
+      if (candidates.length > 1 && selectedUrl) {
         const picked = candidates.find((c) => c.workbench_url === selectedUrl);
         targetUrl = selectedUrl;
         targetName = picked?.name || selectedUrl;
+      } else if (autoResolvedStation && autoResolvedStation.key === cacheKey) {
+        targetUrl = autoResolvedStation.workbench_url;
+        targetName = autoResolvedStation.name;
       } else {
         // 第 1 步：仅传 username（及重名展开后的 company_name）到同源官网后端查址，严禁上传密码！
         const resolved = await resolveWorkstationByAccount(
@@ -170,6 +277,7 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
           showCompanyField ? cleanCompany : undefined,
         );
         const list = resolved.workstations || [];
+        applyResolvedList(list, cacheKey);
         if (list.length === 0) {
           setFormNotice({
             type: 'error',
@@ -179,11 +287,9 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
         }
         if (list.length > 1) {
           // 多台在线工作站：原地列出名称与地址供用户点选，选定前绝不发送密码！
-          setCandidates(list);
-          setSelectedUrl(list[0].workbench_url);
           setFormNotice({
             type: 'info',
-            text: `检测到 ${list.length} 台在线工作站，请选择要连接的工作站后再次点击「${submitLabel}」`,
+            text: `检测到 ${list.length} 台在线工作站，已自动写入默认地址；确认所选工作站后请再次点击「${submitLabel}」`,
           });
           return;
         }
@@ -282,6 +388,41 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
     ? buildWorkbenchFallbackLoginUrl(fallbackStation.workbench_url, fallbackStation.username)
     : '';
 
+  const selectedCandidate = candidates.length > 1
+    ? candidates.find((ws) => ws.workbench_url === selectedUrl) || candidates[0]
+    : null;
+  const displayedWorkstationUrl = selectedCandidate?.workbench_url
+    || autoResolvedStation?.workbench_url
+    || fallbackStation?.workbench_url
+    || '';
+  const matchedStationName = selectedCandidate?.name
+    || autoResolvedStation?.name
+    || fallbackStation?.name
+    || '';
+
+  let addressStatusState: 'idle' | 'resolving' | 'matched' | 'pending' | 'warn' = 'idle';
+  let addressStatusLabel = '自动匹配写入';
+  let addressPlaceholder = '输入账号与密码后自动匹配写入';
+
+  if (displayedWorkstationUrl) {
+    addressStatusState = 'matched';
+    addressStatusLabel = matchedStationName && matchedStationName !== displayedWorkstationUrl
+      ? `✓ 已自动写入 · ${matchedStationName}`
+      : '✓ 已自动写入';
+  } else if (autoResolving) {
+    addressStatusState = 'resolving';
+    addressStatusLabel = '正在自动匹配…';
+    addressPlaceholder = '正在根据账号匹配企业内网工作站…';
+  } else if (autoResolveHint === 'ambiguous') {
+    addressStatusState = 'pending';
+    addressStatusLabel = '待补充企业名称';
+    addressPlaceholder = '输入企业全称后自动匹配写入';
+  } else if (autoResolveHint === 'not_found') {
+    addressStatusState = 'warn';
+    addressStatusLabel = '未查到在线工作站';
+    addressPlaceholder = '请核对账号或确认企业工作站在线';
+  }
+
   return (
     <form noValidate onSubmit={(e) => void handleSubmit(e)}>
       <div className="bvp-wbl-login-field">
@@ -365,6 +506,30 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
         {fieldErrors.password && <div className="bvp-wbl-error" role="alert">{fieldErrors.password}</div>}
       </div>
 
+      <div className="bvp-wbl-login-field bvp-wbl-auto-address-field">
+        <div className="bvp-wbl-label-row">
+          <label className="bvp-wbl-login-label" htmlFor="bvp-login-workstation-url">工作站地址</label>
+          <span className={`bvp-wbl-auto-tag is-${addressStatusState}`} aria-live="polite">
+            {addressStatusLabel}
+          </span>
+        </div>
+        <div
+          className={`bvp-wbl-login-input-wrap is-readonly${displayedWorkstationUrl ? ' is-matched' : ''}`}
+          data-auto-workstation-box={addressStatusState}
+        >
+          <span className="bvp-wbl-fi">{icon('M3 5h18v10H3zM7 19h10M12 15v4M7 10h.01M10 10h.01')}</span>
+          <input
+            id="bvp-login-workstation-url"
+            name="workstation_url"
+            type="text"
+            readOnly
+            aria-readonly="true"
+            value={displayedWorkstationUrl}
+            placeholder={addressPlaceholder}
+          />
+        </div>
+      </div>
+
       {/* 多台工作站选择列表（选定前绝不向工作站发密） */}
       {candidates.length > 1 && (
         <div
@@ -386,7 +551,14 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
                     type="radio"
                     name="workstation_choice"
                     checked={checked}
-                    onChange={() => setSelectedUrl(ws.workbench_url)}
+                    onChange={() => {
+                      setSelectedUrl(ws.workbench_url);
+                      setAutoResolvedStation((prev) => ({
+                        name: ws.name,
+                        workbench_url: ws.workbench_url,
+                        key: prev?.key || `${account.trim()}::${showCompanyField ? companyName.trim() : ''}`,
+                      }));
+                    }}
                   />
                   <span className="bvp-wbl-candidate-name">{ws.name}</span>
                   <span className="bvp-wbl-candidate-url">
@@ -457,45 +629,6 @@ export const WorkbenchLoginForm: React.FC<WorkbenchLoginFormProps> = ({
           {submitting ? '正在连接…' : submitLabel}
         </button>
       )}
-
-      {/* 底部极小折叠「自定义工作站地址」 */}
-      <div className="bvp-wbl-custom-toggle">
-        <button
-          type="button"
-          data-toggle-custom-url="true"
-          onClick={() => {
-            setShowCustomBox((v) => !v);
-            setFieldErrors((prev) => ({ ...prev, custom: undefined }));
-          }}
-          className="bvp-wbl-custom-toggle-button"
-        >
-          {showCustomBox ? '收起自定义工作站地址' : '自定义工作站地址'}
-        </button>
-      </div>
-
-      {showCustomBox && (
-        <div className="bvp-wbl-login-field bvp-wbl-custom-field">
-          <label className="bvp-wbl-login-label" htmlFor="bvp-login-custom-box">
-            自定义工作站地址（跳过云查址）
-          </label>
-          <div className="bvp-wbl-login-input-wrap">
-            <span className="bvp-wbl-fi">{icon('M3 4h18v13H3zM8 21h8M12 17v4')}</span>
-            <input
-              id="bvp-login-custom-box"
-              name="box"
-              type="text"
-              autoComplete="off"
-              placeholder="例如 http://192.168.10.88 或 http://192.168.10.88:8000"
-              value={customUrl}
-              onChange={(e) => {
-                setCustomUrl(e.target.value);
-                if (fieldErrors.custom) setFieldErrors((prev) => ({ ...prev, custom: undefined }));
-              }}
-            />
-          </div>
-          {fieldErrors.custom && <div className="bvp-wbl-error" role="alert">{fieldErrors.custom}</div>}
-        </div>
-      )}
     </form>
   );
 };
@@ -539,7 +672,7 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
             <div className="bvp-wb2-stage" ref={stageRef} aria-label="Mini 与 Pro 工作站 3D 模型" />
             <div className="bvp-wb2-pitch">
               <h1>连接企业内网工作站</h1>
-              <p>局域网直连认证 · 原包静默直传 · 底价不出内网</p>
+              <p>输入账密自动匹配地址 · 原包静默直传 · 底价不出内网</p>
             </div>
             <div className="bvp-wb2-convert">
               <span>企业尚未部署工作站？</span>
@@ -607,7 +740,7 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
                 />
               </div>
             )}
-            <p className="bvp-wb2-trust">密码仅由本机助手在局域网直连认证，绝不上传云端</p>
+            <p className="bvp-wb2-trust">输入账密自动写入工作站地址 · 密码仅局域网直连认证，绝不上传云端</p>
           </div>
         </section>
       </div>

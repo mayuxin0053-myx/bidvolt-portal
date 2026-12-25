@@ -181,9 +181,8 @@
   --station-muted: #c2e5df;
   border-radius: 18px;
   background:
-    radial-gradient(ellipse 86% 44% at 50% 36%, rgba(154, 252, 234, 0.38) 0%, rgba(52, 184, 160, 0.22) 52%, transparent 80%),
-    radial-gradient(circle 220px at 86% 8%, rgba(132, 246, 225, 0.22), transparent 72%),
-    linear-gradient(168deg, #164b43 0%, #1a584f 38%, #113e38 75%, #0c2e2a 100%);
+    radial-gradient(circle 220px at 86% 88px, rgba(132, 246, 225, 0.22), transparent 72%),
+    linear-gradient(168deg, #164b43 0%, #1a584f 36%, #13443d 74%, #0e332e 100%);
   border: 1px solid rgba(136, 245, 226, 0.36);
   color: var(--station-text);
   box-shadow:
@@ -194,13 +193,14 @@
 .bvp-nh-promo {
   position: relative;
   top: auto;
+  align-self: stretch;
   display: flex;
   flex-direction: column;
-  height: 100%;
-  min-height: 0;
+  height: auto;
+  min-height: 100%;
   max-height: none;
   padding: 0;
-  overflow: clip;
+  overflow: visible;
 }
 .bvp-nh-promo-inner {
   position: sticky;
@@ -210,7 +210,7 @@
   flex-direction: column;
   justify-content: space-between;
   align-items: stretch;
-  max-height: max(468px, calc(100svh - 102px));
+  max-height: clamp(480px, calc(100svh - 102px), 860px);
   padding: 16px 18px 20px;
 }
 .bvp-nh-promo-head {

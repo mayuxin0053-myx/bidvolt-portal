@@ -1,7 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import React, { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import { fetchPortalConfig } from './api/portal';
-import { initFluidRubberBand, initLiquidGlassPointer } from './lib/fluidPhysics';
+import { initFluidRubberBand, initLiquidGlassPointer, initLiquidGlassScrollEdge } from './lib/fluidPhysics';
 import { smoothScrollToTop } from './lib/smoothScroll';
 import { syncDownloadRecordsToStorage } from './api/storage';
 import {
@@ -246,14 +245,16 @@ export const App: React.FC = () => {
   routeRef.current = route;
   const noticeIdRef = useRef<number | null>(noticeId);
   noticeIdRef.current = noticeId;
-  const activeViewTransitionRef = useRef<{ skipTransition?: () => void } | null>(null);
+  const activeStageAnimRef = useRef<Animation | null>(null);
 
   useEffect(() => {
     const cleanGlass = initLiquidGlassPointer();
     const cleanRubber = initFluidRubberBand();
+    const cleanScrollEdge = initLiquidGlassScrollEdge();
     return () => {
       cleanGlass();
       cleanRubber();
+      cleanScrollEdge();
     };
   }, []);
 
@@ -283,42 +284,45 @@ export const App: React.FC = () => {
         window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
       };
 
-      // 支持全链路中途随时打断：若上一次路由过渡尚未结束，立即无卡顿中断并接续新目标
-      if (activeViewTransitionRef.current?.skipTransition) {
-        try {
-          activeViewTransitionRef.current.skipTransition();
-        } catch {
-          // Ignore if already finished
-        }
-        activeViewTransitionRef.current = null;
+      // 中心页面切换采用零阻塞并发渲染 + 纯透明度柔和淡入（无回弹、无大图层 transform 重分配、无 flushSync 主线程卡顿），
+      // 仅保留顶部导航栏水滴胶囊的 120fps 欠阻尼弹性回弹动效。
+      if (activeStageAnimRef.current) {
+        activeStageAnimRef.current.cancel();
+        activeStageAnimRef.current = null;
       }
 
-      const docWithVT = document as Document & {
-        startViewTransition?: (cb: () => void) => {
-          finished: Promise<void>;
-          skipTransition?: () => void;
-        };
-      };
       const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const hasOpenDialog = Boolean(document.querySelector('dialog[open]'));
 
-      if (!isSamePage && !prefersReduced && !hasOpenDialog && typeof docWithVT.startViewTransition === 'function') {
+      if (!isSamePage && !prefersReduced && !hasOpenDialog) {
         window.history.pushState(null, '', `#${targetHash}`);
-        document.documentElement.dataset.vtActive = 'true';
-        const vt = docWithVT.startViewTransition(() => {
-          flushSync(() => {
-            applyRouteChange();
-          });
+        startTransition(() => {
+          applyRouteChange();
         });
-        activeViewTransitionRef.current = vt;
-        void vt.finished.finally(() => {
-          if (activeViewTransitionRef.current === vt) {
-            activeViewTransitionRef.current = null;
-            delete document.documentElement.dataset.vtActive;
+        window.requestAnimationFrame(() => {
+          const stageEl = document.querySelector<HTMLElement>('#copilot-app main');
+          if (stageEl && typeof stageEl.animate === 'function') {
+            const anim = stageEl.animate(
+              [
+                { opacity: 0.42 },
+                { opacity: 1 },
+              ],
+              {
+                duration: 170,
+                easing: 'cubic-bezier(0.25, 0.1, 0.25, 1)',
+              },
+            );
+            activeStageAnimRef.current = anim;
+            const clear = () => {
+              if (activeStageAnimRef.current === anim) {
+                activeStageAnimRef.current = null;
+              }
+            };
+            anim.onfinish = clear;
+            anim.oncancel = clear;
           }
         });
       } else {
-        delete document.documentElement.dataset.vtActive;
         window.location.hash = targetHash;
         applyRouteChange();
       }

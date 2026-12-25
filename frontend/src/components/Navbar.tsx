@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { fetchSettlementMobile } from '../api/ukey';
 import lightLockup from '../assets/yiju-lockup-light.svg';
 import lockup from '../assets/yiju-lockup.svg';
-import { useFluidSlidingPill } from '../lib/fluidPhysics';
+import { NAV_ELASTIC_PILL_SPRING, useFluidSlidingPill } from '../lib/fluidPhysics';
 import type { WorkbenchSession } from '../lib/workbenchSession';
 import type { BidbotBridgeStatus, PortalRoute } from '../types/api';
 import { ThemeSwitch } from './NoticeControls';
@@ -80,6 +80,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   const { containerRef: navLinksRef, thumbRef: navThumbRef } = useFluidSlidingPill<HTMLUListElement>(
     'a.active',
     activeNav,
+    NAV_ELASTIC_PILL_SPRING,
+    { itemSelector: 'a[data-nav]', magneticPull: 0.14, liquidDroplet: true },
   );
   const hasAssistantIdentity = bidbotStatus.reachable && bidbotStatus.running &&
     bidbotStatus.configured && bidbotStatus.local_ready;

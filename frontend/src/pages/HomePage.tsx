@@ -24,13 +24,16 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [query, setQuery] = useState('');
   const [zoomedSlot, setZoomedSlot] = useState<'mini' | 'pro' | null>(null);
   const [returningSlot, setReturningSlot] = useState<'mini' | 'pro' | null>(null);
+  const [hoveredSlot, setHoveredSlot] = useState<'mini' | 'pro' | null>(null);
   const [guideHidden, setGuideHidden] = useState(false);
   const [notices, setNotices] = useState<NoticeSummary[]>([]);
   const [totalNotices, setTotalNotices] = useState<number>(0);
   const [loading, setLoading] = useState(true);
 
+  const stageRef = useRef<HTMLDivElement>(null);
   const miniStageRef = useRef<HTMLDivElement>(null);
   const proStageRef = useRef<HTMLDivElement>(null);
+  const enterZoomRef = useRef<(slot: 'mini' | 'pro') => void>(() => {});
   const zoomedSlotRef = useRef<'mini' | 'pro' | null>(null);
   const returnTimerRef = useRef<number | null>(null);
   const isSingleFocus = zoomedSlot !== null;
@@ -80,12 +83,13 @@ export const HomePage: React.FC<HomePageProps> = ({
     };
 
     try {
+      // 独立挂载单机模式（mini / pro），画布内永不绘制另一台隐藏副机及其接触阴影，从根源杜绝缩放往返时的阴影团块闪现
       miniHandle = window.BVBox3D?.mount?.(miniStage, {
-        initialModel: 'both',
+        initialModel: 'mini',
         theme: 'dark',
       });
       proHandle = window.BVBox3D?.mount?.(proStage, {
-        initialModel: 'both',
+        initialModel: 'pro',
         theme: 'dark',
       });
     } catch {
@@ -94,51 +98,62 @@ export const HomePage: React.FC<HomePageProps> = ({
     }
 
     let syncing = false;
-    const syncFocus = () => {
-      if (syncing) return;
-      const mFocus = miniStage.dataset.focus || 'both';
-      const pFocus = proStage.dataset.focus || 'both';
 
-      // 若键盘快捷键在左槽切到了 pro 或在右槽切到了 mini，自动转交对应槽位
-      if (mFocus === 'pro' && typeof miniHandle === 'object' && typeof proHandle === 'object') {
+    const resetHandleZoomKeepPose = (slot: 'mini' | 'pro') => {
+      const h = slot === 'mini' ? miniHandle : proHandle;
+      if (typeof h === 'object' && h?.setModel) {
         syncing = true;
-        miniHandle?.setModel?.('both');
-        proHandle?.setModel?.('pro');
-        syncing = false;
-      } else if (pFocus === 'mini' && typeof miniHandle === 'object' && typeof proHandle === 'object') {
-        syncing = true;
-        proHandle?.setModel?.('both');
-        miniHandle?.setModel?.('mini');
+        h.setModel('both');
+        h.setModel(slot);
         syncing = false;
       }
+    };
 
-      const finalM = miniStage.dataset.focus || 'both';
-      const finalP = proStage.dataset.focus || 'both';
-      const nextZoomed: 'mini' | 'pro' | null =
-        finalM === 'mini' ? 'mini' : finalP === 'pro' ? 'pro' : null;
+    const enterZoom = (slot: 'mini' | 'pro') => {
+      if (zoomedSlotRef.current === slot) return;
+      if (returnTimerRef.current !== null) {
+        window.clearTimeout(returnTimerRef.current);
+        returnTimerRef.current = null;
+      }
+      resetHandleZoomKeepPose(slot);
+      setReturningSlot(null);
+      setGuideHidden(true);
+      setHoveredSlot(null);
+      zoomedSlotRef.current = slot;
+      setZoomedSlot(slot);
+    };
+    enterZoomRef.current = enterZoom;
 
-      if (nextZoomed !== null) {
-        if (returnTimerRef.current !== null) {
-          window.clearTimeout(returnTimerRef.current);
-          returnTimerRef.current = null;
-        }
+    const exitZoom = () => {
+      const prev = zoomedSlotRef.current;
+      if (!prev) return;
+      resetHandleZoomKeepPose(prev);
+      zoomedSlotRef.current = null;
+      setZoomedSlot(null);
+      setReturningSlot(prev);
+      if (returnTimerRef.current !== null) {
+        window.clearTimeout(returnTimerRef.current);
+      }
+      returnTimerRef.current = window.setTimeout(() => {
+        returnTimerRef.current = null;
         setReturningSlot(null);
-        zoomedSlotRef.current = nextZoomed;
-        setZoomedSlot(nextZoomed);
-      } else {
-        const prev = zoomedSlotRef.current;
-        zoomedSlotRef.current = null;
-        setZoomedSlot(null);
-        if (prev) {
-          setReturningSlot(prev);
-          if (returnTimerRef.current !== null) {
-            window.clearTimeout(returnTimerRef.current);
-          }
-          returnTimerRef.current = window.setTimeout(() => {
-            returnTimerRef.current = null;
-            setReturningSlot(null);
-          }, 580);
-        }
+      }, 540);
+    };
+
+    const syncFocus = () => {
+      if (syncing) return;
+      const mFocus = miniStage.dataset.focus || 'mini';
+      const pFocus = proStage.dataset.focus || 'pro';
+
+      // 在单机聚焦态下点击「← 返回双机对比」、双击或按 Esc 时，BVBox3D 会将 data-focus 置为 both；
+      // 立即拦截回退双机布局并同步锁回单机，不让画布绘制任何一帧副机重影或阴影团块
+      if (mFocus !== 'mini') {
+        resetHandleZoomKeepPose('mini');
+        if (zoomedSlotRef.current === 'mini') exitZoom();
+      }
+      if (pFocus !== 'pro') {
+        resetHandleZoomKeepPose('pro');
+        if (zoomedSlotRef.current === 'pro') exitZoom();
       }
 
       if (miniStage.dataset.guideVisible === 'false' || proStage.dataset.guideVisible === 'false') {
@@ -146,57 +161,132 @@ export const HomePage: React.FC<HomePageProps> = ({
       }
     };
 
-    const bindSlotWheel = (
+    const bindSlotInteractions = (
       stageEl: HTMLDivElement,
       slotKey: 'mini' | 'pro',
-      getHandle: () => BoxMountHandle,
     ) => {
       let zoomOutAccum = 0;
       const onWheelCapture = (e: WheelEvent) => {
         if (!e.deltaY) return;
-        const currentFocus = stageEl.dataset.focus || 'both';
-        if (currentFocus === 'both') {
-          // 页面已向下滚动（如停留在页脚）时，优先放行自然向上滚动回顶，避免滚轮被 3D 画布劫持
-          if (window.scrollY > 4) {
+        if (zoomedSlotRef.current === null) {
+          // 双机对比态：若页面已下滚或用户向下滚轮浏览页脚，放行页面滚动并阻断 3D 画布内部缩放劫持
+          if (window.scrollY > 4 || e.deltaY > 0) {
             e.stopPropagation();
             return;
           }
-          // 双机态下对某台机器向上滚轮放大时，直接丝滑切入该机型单机聚焦态，杜绝单侧画布在半边遮罩内局部胀大被切边
           if (e.deltaY < -5) {
-            const h = getHandle();
-            if (typeof h === 'object' && h?.setModel) {
-              e.preventDefault();
-              e.stopPropagation();
-              zoomOutAccum = 0;
-              h.setModel(slotKey);
-            }
+            e.preventDefault();
+            e.stopPropagation();
+            zoomOutAccum = 0;
+            enterZoom(slotKey);
           }
           return;
         }
-        if (currentFocus === slotKey) {
+        if (zoomedSlotRef.current === slotKey) {
           const currentZoom = Number(stageEl.dataset.zoom || '1');
           if (e.deltaY > 0 && currentZoom <= 1.03) {
             zoomOutAccum += e.deltaY;
             if (zoomOutAccum >= 44) {
-              const h = getHandle();
-              if (typeof h === 'object' && h?.setModel) {
-                e.preventDefault();
-                e.stopPropagation();
-                zoomOutAccum = 0;
-                h.setModel('both');
-              }
+              e.preventDefault();
+              e.stopPropagation();
+              zoomOutAccum = 0;
+              exitZoom();
             }
           } else {
             zoomOutAccum = 0;
           }
         }
       };
+
+      const onDblClickCapture = (e: MouseEvent) => {
+        if ((e.target as HTMLElement | null)?.closest?.('button')) return;
+        if (zoomedSlotRef.current === null) {
+          e.preventDefault();
+          e.stopPropagation();
+          enterZoom(slotKey);
+        } else if (zoomedSlotRef.current === slotKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          exitZoom();
+        }
+      };
+
+      const onKeyDownCapture = (e: KeyboardEvent) => {
+        if (e.key === 'Enter' && zoomedSlotRef.current === null) {
+          e.preventDefault();
+          e.stopPropagation();
+          enterZoom(slotKey);
+        } else if ((e.key === '1' || e.key === '2') && zoomedSlotRef.current !== null) {
+          e.preventDefault();
+          e.stopPropagation();
+          enterZoom(e.key === '1' ? 'mini' : 'pro');
+        }
+      };
+
       stageEl.addEventListener('wheel', onWheelCapture, { capture: true, passive: false });
-      return () => stageEl.removeEventListener('wheel', onWheelCapture, { capture: true });
+      stageEl.addEventListener('dblclick', onDblClickCapture, { capture: true });
+      stageEl.addEventListener('keydown', onKeyDownCapture, { capture: true });
+      return () => {
+        stageEl.removeEventListener('wheel', onWheelCapture, { capture: true });
+        stageEl.removeEventListener('dblclick', onDblClickCapture, { capture: true });
+        stageEl.removeEventListener('keydown', onKeyDownCapture, { capture: true });
+      };
     };
 
-    const unbindMiniWheel = bindSlotWheel(miniStage, 'mini', () => miniHandle);
-    const unbindProWheel = bindSlotWheel(proStage, 'pro', () => proHandle);
+    const unbindMiniWheel = bindSlotInteractions(miniStage, 'mini');
+    const unbindProWheel = bindSlotInteractions(proStage, 'pro');
+
+    const stageEl = stageRef.current;
+    const resolveHalf = (clientX: number): 'mini' | 'pro' => {
+      if (!stageEl) return 'pro';
+      const rect = stageEl.getBoundingClientRect();
+      return clientX < rect.left + rect.width * 0.435 ? 'mini' : 'pro';
+    };
+    const onStagePointerMove = (e: PointerEvent) => {
+      if (!stageEl || zoomedSlotRef.current !== null) return;
+      if (e.buttons !== 0) {
+        setGuideHidden(true);
+        return;
+      }
+      const half = resolveHalf(e.clientX);
+      if (stageEl.dataset.activeHalf !== half) {
+        stageEl.dataset.activeHalf = half;
+      }
+      setHoveredSlot(half);
+    };
+    const onStagePointerLeave = () => {
+      setHoveredSlot(null);
+    };
+    const onStagePointerDownCapture = (e: PointerEvent) => {
+      if (!stageEl || zoomedSlotRef.current !== null) return;
+      if ((e.target as HTMLElement | null)?.closest?.('button')) return;
+      const half = resolveHalf(e.clientX);
+      if (stageEl.dataset.activeHalf !== half) {
+        stageEl.dataset.activeHalf = half;
+        const targetStage = half === 'mini' ? miniStage : proStage;
+        const otherStage = half === 'mini' ? proStage : miniStage;
+        if (e.target instanceof Node && otherStage.contains(e.target)) {
+          const targetScene = targetStage.querySelector('.bvx-scene');
+          if (targetScene) {
+            e.stopPropagation();
+            targetScene.dispatchEvent(new PointerEvent('pointerdown', {
+              bubbles: true,
+              cancelable: true,
+              clientX: e.clientX,
+              clientY: e.clientY,
+              pointerId: e.pointerId,
+              pointerType: e.pointerType,
+              isPrimary: e.isPrimary,
+              button: e.button,
+              buttons: e.buttons,
+            }));
+          }
+        }
+      }
+    };
+    stageEl?.addEventListener('pointermove', onStagePointerMove, { passive: true });
+    stageEl?.addEventListener('pointerleave', onStagePointerLeave, { passive: true });
+    stageEl?.addEventListener('pointerdown', onStagePointerDownCapture, { capture: true });
 
     const observer = new MutationObserver(syncFocus);
     observer.observe(miniStage, { attributes: true, attributeFilter: ['data-focus', 'data-guide-visible'] });
@@ -208,6 +298,9 @@ export const HomePage: React.FC<HomePageProps> = ({
         window.clearTimeout(returnTimerRef.current);
         returnTimerRef.current = null;
       }
+      stageEl?.removeEventListener('pointermove', onStagePointerMove);
+      stageEl?.removeEventListener('pointerleave', onStagePointerLeave);
+      stageEl?.removeEventListener('pointerdown', onStagePointerDownCapture, { capture: true });
       unbindMiniWheel();
       unbindProWheel();
       observer.disconnect();
@@ -244,7 +337,13 @@ export const HomePage: React.FC<HomePageProps> = ({
           />
           <div className="bvp-hv2-center-core">
             <div className="bvp-hv2-floor-glow" aria-hidden="true" />
-            <div className="bvp-hv2-stage" data-zoomed={zoomedSlot || 'none'} data-returning={returningSlot || 'none'}>
+            <div
+              className="bvp-hv2-stage"
+              ref={stageRef}
+              data-active-half="pro"
+              data-zoomed={zoomedSlot || 'none'}
+              data-returning={returningSlot || 'none'}
+            >
               <div
                 className={`bvp-hv2-slot${zoomedSlot === 'mini' ? ' is-zoomed' : returningSlot === 'mini' ? ' is-returning' : zoomedSlot === 'pro' ? ' is-backgrounded' : ''}`}
                 data-slot="mini"
@@ -255,6 +354,40 @@ export const HomePage: React.FC<HomePageProps> = ({
                 data-slot="pro"
                 ref={proStageRef}
               />
+              <div className={`bvp-hv2-ext-overlays${isSingleFocus || returningSlot ? ' is-hidden' : ''}`}>
+                <button
+                  type="button"
+                  className={`bvp-hv2-ext-lens is-mini${hoveredSlot === 'mini' ? ' is-visible' : ''}`}
+                  aria-label="放大查看 Mini"
+                  title="放大查看 Mini"
+                  onClick={() => enterZoomRef.current('mini')}
+                >
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+                    <circle cx="10" cy="10" r="7" />
+                    <path d="M15 15l6 6M7 10h6m-3-3v6" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className={`bvp-hv2-ext-lens is-pro${hoveredSlot === 'pro' ? ' is-visible' : ''}`}
+                  aria-label="放大查看 Pro"
+                  title="放大查看 Pro"
+                  onClick={() => enterZoomRef.current('pro')}
+                >
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+                    <circle cx="10" cy="10" r="7" />
+                    <path d="M15 15l6 6M7 10h6m-3-3v6" />
+                  </svg>
+                </button>
+                <button type="button" className="bvp-hv2-ext-caption is-mini" onClick={() => enterZoomRef.current('mini')}>
+                  <span>弈举投标工作站 Mini</span>
+                  <small>12 × 12 × 4 cm</small>
+                </button>
+                <button type="button" className="bvp-hv2-ext-caption is-pro" onClick={() => enterZoomRef.current('pro')}>
+                  <span>弈举投标工作站 Pro</span>
+                  <small>18 × 18 × 10 cm</small>
+                </button>
+              </div>
               <div
                 className={`bvp-hv2-stage-guide${guideHidden || isSingleFocus ? ' is-hidden' : ''}`}
                 aria-hidden="true"

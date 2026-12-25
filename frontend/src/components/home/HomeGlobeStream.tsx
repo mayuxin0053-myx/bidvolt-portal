@@ -9,23 +9,11 @@ interface Props {
   onNavigate: (route: PortalRoute, params?: { q?: string; noticeId?: number }) => void;
 }
 
-const suggestions = [
-  { label: '482613 国网信通招标', keyword: '482613' },
-  { label: '输变电变电设备', keyword: '输变电' },
-  { label: '江苏配网物资', keyword: '配网' },
+const SHOWCASE_NOTICES = [
+  '电力变电站继电保护项目',
+  '通信数据中心建设项目',
+  '能源行业框架采购项目',
 ];
-
-function compactTitle(notice: NoticeSummary) {
-  const code = notice.project_code?.trim() || '';
-  const prefix = code.length <= 10 ? code : '';
-  const name = (notice.project_name || '')
-    .replace(/国家电网有限公司|国家电网/g, '国网')
-    .replace(/20\d{2}年|第[一二三四五六七八九十百零\d]+(批|次)/g, '')
-    .replace(/(公开)?(招标采购|竞争性谈判采购|询价采购|采购项目|招标项目|项目|采购)|省电力有限公司|招标公告/g, '')
-    .replace(/[（）()\s·—-]+/g, '');
-  return [prefix, (name || notice.purchase_type || '国网招标').slice(0, prefix ? 8 : 11)]
-    .filter(Boolean).join(' ');
-}
 
 // Stable points on the visible hemisphere, generated just once, even while typing.
 function makeStars() {
@@ -91,7 +79,7 @@ const Globe = memo(function Globe() {
   );
 });
 
-export function HomeGlobeStream({ notices, total, loading, onNavigate, inactive }: Props) {
+export function HomeGlobeStream({ total, onNavigate, inactive }: Props) {
   return (
     <div className="bvp-hv2-left-wing" inert={inactive}>
       <Globe />
@@ -110,18 +98,12 @@ export function HomeGlobeStream({ notices, total, loading, onNavigate, inactive 
           </g>
         ))}
       </svg>
-      <div className="bvp-hv2-notices" aria-busy={loading}>
-        {suggestions.map(({ label, keyword }, i) => {
-          const item = notices[i];
-          return (
-            <button key={keyword} type="button" className="bvp-hv2-pill"
-              title={item?.project_name || '搜索' + keyword} disabled={loading}
-              onClick={() => item ? onNavigate('notice_detail', { noticeId: item.notice_id })
-                : onNavigate('notices', { q: keyword })}>
-              <span>{loading ? '正在加载标讯…' : item ? compactTitle(item) : label}</span>
-            </button>
-          );
-        })}
+      <div className="bvp-hv2-notices">
+        {SHOWCASE_NOTICES.map((label) => (
+          <div key={label} className="bvp-hv2-pill bvp-hv2-pill--static">
+            <span>{label}</span>
+          </div>
+        ))}
         <button type="button" className="bvp-hv2-all" onClick={() => onNavigate('notices')}>
           查看全部标讯{total > 0 && '（' + total + '）'} →
         </button>
