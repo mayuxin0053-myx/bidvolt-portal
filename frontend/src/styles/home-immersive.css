@@ -591,169 +591,221 @@
   height: clamp(296px, min(41vw, calc(100svh - 274px)), 760px);
   container-type: size;
 }
-@property --hv2-mini-cut-a {
-  syntax: '<percentage>';
-  inherits: true;
-  initial-value: 36.6%;
-}
-@property --hv2-mini-cut-b {
-  syntax: '<percentage>';
-  inherits: true;
-  initial-value: 43.6%;
-}
-@property --hv2-pro-cut-a {
-  syntax: '<percentage>';
-  inherits: true;
-  initial-value: 45.8%;
-}
-@property --hv2-pro-cut-b {
-  syntax: '<percentage>';
-  inherits: true;
-  initial-value: 53.8%;
-}
-
 .bvp-hv2-slot {
   position: absolute;
   inset: 0;
   overflow: visible;
-  will-change: opacity, transform, clip-path;
   transition:
-    opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.22s,
-    transform 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.18s,
-    clip-path 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.10s,
+    transform 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.bvp-hv2-stage[data-zoomed="none"][data-active-half="mini"] .bvp-hv2-slot[data-slot="pro"] {
+  pointer-events: none;
+}
+.bvp-hv2-stage[data-zoomed="none"]:not([data-active-half="mini"]) .bvp-hv2-slot[data-slot="mini"] {
+  pointer-events: none;
 }
 .bvp-hv2-slot[data-slot="mini"].is-backgrounded {
   opacity: 0;
-  transform: translate3d(-22px, 0, 0) scale(0.95);
+  transform: translate3d(-24px, 0, 0) scale(0.95);
   pointer-events: none;
   transition:
-    opacity 0.32s cubic-bezier(0.32, 0.72, 0, 1),
-    transform 0.42s cubic-bezier(0.32, 0.72, 0, 1),
-    clip-path 0.42s cubic-bezier(0.32, 0.72, 0, 1);
+    opacity 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.40s cubic-bezier(0.32, 0.72, 0, 1);
 }
 .bvp-hv2-slot[data-slot="pro"].is-backgrounded {
   opacity: 0;
-  transform: translate3d(22px, 0, 0) scale(0.95);
+  transform: translate3d(24px, 0, 0) scale(0.95);
   pointer-events: none;
   transition:
-    opacity 0.32s cubic-bezier(0.32, 0.72, 0, 1),
-    transform 0.42s cubic-bezier(0.32, 0.72, 0, 1),
-    clip-path 0.42s cubic-bezier(0.32, 0.72, 0, 1);
+    opacity 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.40s cubic-bezier(0.32, 0.72, 0, 1);
 }
-.bvp-hv2-slot:not(.is-zoomed) .bvx-guide {
-  display: none !important;
-}
-.bvp-hv2-slot[data-slot="mini"] [data-device="pro"],
-.bvp-hv2-slot[data-slot="pro"] [data-device="mini"] {
+.bvp-hv2-slot :is(.bvx-guide, .bvx-captions, button.bvx-lens) {
   display: none !important;
 }
 .bvp-hv2-slot .bvx-scene {
   aspect-ratio: auto;
   height: 100%;
-  -webkit-mask-image: linear-gradient(180deg, transparent 1%, #000 10%, #000 94%, transparent 100%);
-  mask-image: linear-gradient(180deg, transparent 1%, #000 10%, #000 94%, transparent 100%);
 }
-/* Dual-slot constant-buffer GPU viewport:
-   Neither .bvp-hv2-slot nor .bvx-viewer ever mutates layout width/height on zoom/return,
-   so ResizeObserver never clears <canvas>. Pure GPU transform + @property mask sweep eliminate
-   all vertical seam slicing and frame stutter on both zoom-in and return-to-both. */
+/* Pure Single-Machine Isolated Slots (initialModel: 'mini' & 'pro'):
+   1) Each <canvas> renders ONLY its own 3D hardware centered at 50% — zero hidden 2nd machine or ghost contactShadow.
+   2) A fixed, static radial elliptical mask tightly trims the outer ambient halo cloud (#51988840) and never sweeps,
+      eliminating 100% of background shadow blobs during both zoom-in and return-to-dual transitions. */
 .bvp-hv2-slot[data-slot="mini"] {
   z-index: 12;
-  --hv2-mini-cut-a: 36.6%;
-  --hv2-mini-cut-b: 43.6%;
-  clip-path: inset(-26% 52% -26% -20%);
 }
 .bvp-hv2-slot[data-slot="pro"] {
   z-index: 13;
-  --hv2-pro-cut-a: 45.8%;
-  --hv2-pro-cut-b: 53.8%;
-  clip-path: inset(-26% -20% -26% 38.2%);
 }
 .bvp-hv2-slot[data-slot="mini"] .bvx-viewer {
   position: absolute;
-  width: 118cqw;
-  height: 138cqh;
+  width: 146cqw;
+  height: 92cqh;
   left: 50%;
   top: 50%;
-  transform: translate3d(-46.6%, -51.5%, 0) scale(1);
+  transform: translate3d(-66.5%, -42.8%, 0) scale(0.415);
   will-change: transform;
-  transition: transform 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .bvp-hv2-slot[data-slot="pro"] .bvx-viewer {
   position: absolute;
-  width: 102cqw;
-  height: 119cqh;
+  width: 146cqw;
+  height: 96cqh;
   left: 50%;
   top: 50%;
-  transform: translate3d(-57.35%, -49.5%, 0) scale(1);
+  transform: translate3d(-37.67%, -50.6%, 0) scale(0.635);
   will-change: transform;
-  transition: transform 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.bvp-hv2-slot[data-slot="mini"] canvas {
-  -webkit-mask-image: linear-gradient(90deg, #000 var(--hv2-mini-cut-a), transparent var(--hv2-mini-cut-b));
-  mask-image: linear-gradient(90deg, #000 var(--hv2-mini-cut-a), transparent var(--hv2-mini-cut-b));
-  transition:
-    --hv2-mini-cut-a 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-    --hv2-mini-cut-b 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.bvp-hv2-slot[data-slot="pro"] canvas {
-  -webkit-mask-image: linear-gradient(90deg, transparent var(--hv2-pro-cut-a), #000 var(--hv2-pro-cut-b));
-  mask-image: linear-gradient(90deg, transparent var(--hv2-pro-cut-a), #000 var(--hv2-pro-cut-b));
-  transition:
-    --hv2-pro-cut-a 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-    --hv2-pro-cut-b 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+.bvp-hv2-slot canvas {
+  border-radius: 0 !important;
+  -webkit-mask-image: radial-gradient(
+    ellipse 54% 51% at 50% 50%,
+    #000 76%,
+    rgba(0, 0, 0, 0.52) 89%,
+    transparent 99%
+  );
+  mask-image: radial-gradient(
+    ellipse 54% 51% at 50% 50%,
+    #000 76%,
+    rgba(0, 0, 0, 0.52) 89%,
+    transparent 99%
+  );
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
 }
 .bvp-hv2-slot.is-zoomed,
 .bvp-hv2-slot.is-returning {
   z-index: 25;
   opacity: 1;
+  pointer-events: auto !important;
   transform: translate3d(0, 0, 0) scale(1);
-  clip-path: inset(-26% -20% -26% -20%);
   transition:
-    opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.56s cubic-bezier(0.22, 1, 0.36, 1),
-    clip-path 0.36s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.bvp-hv2-slot[data-slot="mini"].is-zoomed {
-  --hv2-mini-cut-a: 104%;
-  --hv2-mini-cut-b: 114%;
-}
-.bvp-hv2-slot[data-slot="pro"].is-zoomed {
-  --hv2-pro-cut-a: -14%;
-  --hv2-pro-cut-b: -4%;
+    opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .bvp-hv2-slot[data-slot="mini"].is-zoomed .bvx-viewer {
-  transform: translate3d(-50%, -50%, 0) scale(0.85);
+  transform: translate3d(-50%, -48%, 0) scale(0.92);
 }
 .bvp-hv2-slot[data-slot="pro"].is-zoomed .bvx-viewer {
-  transform: translate3d(-50%, -50%, 0) scale(0.96);
+  transform: translate3d(-50%, -48.5%, 0) scale(0.96);
 }
-/* On return to dual comparison, keep full unclipped stage while model glides back,
-   and delay closing the center cross-fade mask by 230ms so it never slices the retreating chassis. */
-.bvp-hv2-slot[data-slot="mini"].is-returning canvas {
-  transition:
-    --hv2-mini-cut-a 0.30s cubic-bezier(0.22, 1, 0.36, 1) 0.23s,
-    --hv2-mini-cut-b 0.30s cubic-bezier(0.22, 1, 0.36, 1) 0.23s;
+.bvp-hv2-slot:not(.is-zoomed) .bvx-tools {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
-.bvp-hv2-slot[data-slot="pro"].is-returning canvas {
-  transition:
-    --hv2-pro-cut-a 0.30s cubic-bezier(0.22, 1, 0.36, 1) 0.23s,
-    --hv2-pro-cut-b 0.30s cubic-bezier(0.22, 1, 0.36, 1) 0.23s;
+.bvp-hv2-slot.is-zoomed .bvx-tools {
+  top: 5.5%;
+  right: 17.5%;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
 }
-.bvp-hv2-slot .bvx-captions {
-  transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.24s;
+
+/* Crisp 1x Stage Captions & Hover Magnifying Lens Buttons */
+.bvp-hv2-ext-overlays {
+  position: absolute;
+  inset: 0;
+  z-index: 18;
+  pointer-events: none;
+  transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1) 0.14s;
 }
-.bvp-hv2-slot:is(.is-zoomed, .is-returning) .bvx-captions {
+.bvp-hv2-ext-overlays.is-hidden {
   opacity: 0;
-  transition: opacity 0.18s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: opacity 0.16s cubic-bezier(0.32, 0.72, 0, 1);
 }
-.bvp-hv2-stage .bvx-viewer button.bvx-lens { top: 28%; }
-.bvp-hv2-slot[data-slot="mini"] .bvx-viewer button.bvx-lens[data-device="mini"] {
-  top: 43%;
-  left: calc(39% - 32px);
+.bvp-hv2-ext-caption {
+  position: absolute;
+  top: 71.2%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: zoom-in;
+  padding: 2px 8px;
 }
-.bvp-hv2-slot[data-slot="mini"] .bvx-tools { top: 18%; right: 3%; }
-.bvp-hv2-slot[data-slot="pro"] .bvx-tools { top: 16.5%; right: 2%; }
+.bvp-hv2-ext-caption.is-mini {
+  left: 24.5%;
+}
+.bvp-hv2-ext-caption.is-pro {
+  left: 68%;
+}
+.bvp-hv2-ext-caption span {
+  color: #f3fffd;
+  font-size: clamp(13px, 1.15vw, 17px);
+  font-weight: 550;
+  letter-spacing: 0.05em;
+  line-height: 1.4;
+  text-shadow: 0 1px 12px rgba(0, 17, 15, 0.4);
+}
+.bvp-hv2-ext-caption small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: #a0bfbc;
+}
+.bvp-hv2-root[data-theme="light"] .bvp-hv2-ext-caption span {
+  color: #3e5e59;
+  font-weight: 600;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+.bvp-hv2-root[data-theme="light"] .bvp-hv2-ext-caption small {
+  color: #6c8883;
+}
+.bvp-hv2-ext-lens {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(16, 39, 38, 0.56);
+  color: #f4fffe;
+  border: 1px solid rgba(218, 255, 249, 0.22);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+}
+.bvp-hv2-ext-lens.is-mini {
+  top: 41%;
+  left: calc(38.5% - 17px);
+}
+.bvp-hv2-ext-lens.is-pro {
+  top: 25%;
+  left: calc(86.5% - 17px);
+}
+.bvp-hv2-ext-lens.is-visible,
+.bvp-hv2-ext-lens:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+.bvp-hv2-ext-lens:hover {
+  background: rgba(40, 81, 79, 0.85);
+  transform: scale(1.08);
+}
+.bvp-hv2-root[data-theme="light"] .bvp-hv2-ext-lens {
+  background: rgba(255, 255, 255, 0.88);
+  color: #0c4b43;
+  border-color: rgba(15, 118, 110, 0.22);
+  box-shadow: 0 6px 18px rgba(10, 46, 42, 0.10);
+}
+.bvp-hv2-root[data-theme="light"] .bvp-hv2-ext-lens:hover {
+  background: #dff3ee;
+  color: #083d36;
+}
 .bvp-hv2-stage .bvx-scene canvas:focus-visible {
   outline: none;
 }
@@ -858,7 +910,7 @@
 .bvp-hv2-pill {
   display: inline-flex;
   align-items: center;
-  max-width: min(244px, 90%);
+  max-width: min(268px, 94%);
   height: 38px;
   gap: 8px;
   padding: 0 16px;
@@ -871,6 +923,10 @@
   font-size: 14px;
   font-weight: 500;
   transition: border-color .2s, background .2s;
+}
+.bvp-hv2-pill--static {
+  cursor: default;
+  user-select: none;
 }
 .bvp-hv2-pill::before {
   content: "";
@@ -896,18 +952,18 @@
 
 /* The beam extends behind the Pro model. Only the document stack is clickable. */
 .bvp-hv2-beam {
-  width: 62%;
-  height: 34%;
-  left: -35%;
-  top: 34%;
+  width: 66%;
+  height: 36%;
+  left: -34%;
+  top: 29%;
   filter: drop-shadow(0 0 6px #a4fff4);
   background: radial-gradient(ellipse, #83ebe32e, transparent 72%);
 }
 .bvp-hv2-docs {
   position: absolute;
-  top: 47%;
-  left: -4%;
-  width: min(98%, 476px);
+  top: 39.5%;
+  left: -0.5%;
+  width: min(104%, 522px);
   aspect-ratio: 1.16;
   transform: translateY(-50%);
   perspective: 1080px;
@@ -918,7 +974,7 @@
   position: absolute;
   display: flex;
   flex-direction: column;
-  width: 43%;
+  width: 44.5%;
   aspect-ratio: 1 / 1.38;
   padding: 6% 3.2% 3.2%;
   background: linear-gradient(155deg, #ecfaf7f2, #bee0dab8);

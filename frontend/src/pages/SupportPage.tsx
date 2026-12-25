@@ -20,12 +20,12 @@ const STEPS = [
 
 const FAQ_ITEMS: Array<[string, string]> = [
   ['为什么下载招标文件前需要先安装「弈举投标助手」？', '网页负责检索公告，桌面助手负责在本机拉取原包并自动逐层解压到指定目录。首次安装启动并完成配置后，即可从网页一键发起下载，查标与下载无需部署工作站。'],
-  ['解压后的招标文件保存在哪里，如何修改保存目录？', '进入「下载招标文件并解压」页，顶部状态条会显示当前保存目录，点击「打开文件目录」可直接查看。需要更换路径时，点击「助手设置」重新选择目录并保存即可。'],
+  ['解压后的招标文件保存在哪里，如何修改保存目录？', '进入「获取招标文件」页，顶部状态条会显示当前保存目录，点击目录胶囊可直接打开查看。需要更换路径时，点击「助手设置」重新选择目录并保存即可。'],
   ['下载过程中提示「连接中断」或失败该如何处理？', '请确认网络正常、助手正在运行且磁盘空间充足，在下载清单中点击状态旁的红色刷新图标即可重新下载。若仍失败，请将项目编号与提示发给技术顾问。'],
-  ['点击「去投标」时，工作站内网地址从哪里获取？', '请向企业网络管理员或部署顾问获取工作站局域网访问地址。电脑接入企业内网后，填入包含 http:// 或 https:// 及端口号的完整地址即可连接。'],
+  ['登录工作台或点击「去投标」时，需要手动填写工作站地址吗？', '无需手动填写。工作站上架配网后会自动完成企业绑定，电脑接入企业局域网后只需输入工作台账号与密码，系统即会自动匹配并写入对应的内网工作站地址。'],
   ['弈举投标工作台的登录账号和密码如何获取或重置？', '首次使用请向企业工作台管理员申请账号与初始密码。忘记密码时联系企业管理员重置即可，无需重装桌面助手。'],
   ['弈举投标工作站 Mini 版与 Pro 版如何选择？', '按截标高峰期并发写标数与资料库体量选择。小型团队推荐 Mini 版（32GB/6TB，10~15 份并发），多项目并行或大型团队推荐 Pro 版（64GB/30TB，30~40 份并发），可在「产品介绍」查看详细对比。'],
-  ['企业要求大模型推理也不能出内网，支持本地部署模型吗？', '支持。Mini 与 Pro 均默认将资料与标书私有存储在企业内网。若涉密或高合规场景要求大模型推理也完全不出内网，可选购 Pro（本地模型版），在企业内网本地部署私有算力模型，欢迎联系专属顾问定制方案。'],
+  ['企业要求大模型推理也不能出内网，支持本地部署模型吗？', '支持。Mini 与 Pro 工作站均默认将资料与标书私有存储在企业内网。若涉密或高合规场景要求大模型推理也完全不出内网，可按需额外部署独立的本地算力服务器（与 Mini / Pro 型号无关），欢迎联系专属顾问定制方案。'],
 ];
 
 const CARD_ICONS = [
@@ -58,9 +58,12 @@ export const SupportPage: React.FC<SupportPageProps> = ({
   };
 
   const renderCardTitle = (idx: number, label: string, step?: string) => (
-    <div className="bvp-sp-heading">
-      <CardIcon index={idx} />
-      <div>{step && <small>步骤 0{idx + 1} · {step}</small>}<h2>{label}</h2></div>
+    <div className={step ? 'bvp-sp-heading is-step-card' : 'bvp-sp-heading'}>
+      <div className="bvp-sp-heading-main">
+        <span className="bvp-sp-icon-box" aria-hidden="true"><CardIcon index={idx} /></span>
+        <h2>{label}</h2>
+      </div>
+      {step && <span className="bvp-sp-step-tag">0{idx + 1} · {step}</span>}
     </div>
   );
 
@@ -73,9 +76,9 @@ export const SupportPage: React.FC<SupportPageProps> = ({
         </section>
 
         <div className="bvp-sp-grid">
-          <article>{renderCardTitle(0, '安装弈举投标助手', '桌面端')}<ul><li>支持 Win10 / 11（64 位）一键安装</li><li>常驻系统托盘，自动响应网页下载</li><li>升级自动保留本地配置与下载记录</li></ul><div className="bvp-sp-actions"><button type="button" className="bvp-sp-primary" data-action="install" onClick={onInstallOrConfigureBidbot}>{hasUpgrade ? '下载新版弈举投标助手' : '下载弈举投标助手'}</button><small>{latestPublishedVersion ? `当前推荐 v${latestPublishedVersion} · Windows` : 'Windows'}</small></div></article>
-          <article>{renderCardTitle(1, '下载与查找招标文件', '自动解压')}<ul><li>标讯大厅免费检索公告与标包门槛</li><li>嵌套压缩包与附件自动逐层解压</li><li>支持打开目录、改路径与断网重试</li></ul><div className="bvp-sp-actions"><button type="button" className="bvp-sp-primary" data-action="downloads" onClick={() => onNavigate('download_extract')}>查看已下载招标文件</button><button type="button" className="bvp-sp-link" onClick={() => onNavigate('notices')}>前往国网标讯大厅</button></div></article>
-          <article>{renderCardTitle(2, '登录弈举投标工作台', '企业内网')}<ul><li>企业资料私有存储在内网工作站</li><li>局域网输入工作站地址与账号登录</li><li>点「去投标」自动将项目带入工作台</li></ul><div className="bvp-sp-actions"><button type="button" className="bvp-sp-primary" data-action="work" onClick={() => onNavigate('workbench')}>登录弈举投标工作台</button><small>企业局域网直连</small></div></article>
+          <article>{renderCardTitle(0, '安装弈举投标助手', '桌面端')}<ul><li>支持 Win10 / 11（64 位）一键安装</li><li>常驻系统托盘，自动响应网页下载</li><li>升级自动保留本地配置与下载记录</li></ul><div className="bvp-sp-actions"><button type="button" className="bvp-sp-primary" data-action="install" onClick={onInstallOrConfigureBidbot}>{hasUpgrade ? '下载新版弈举投标助手' : '下载弈举投标助手'}</button><small>{latestPublishedVersion ? `当前推荐 v${latestPublishedVersion} · Windows` : 'Windows 64 位客户端'}</small></div></article>
+          <article>{renderCardTitle(1, '下载与查找招标文件', '自动解压')}<ul><li>标讯大厅免费检索公告与标包门槛</li><li>嵌套压缩包与附件自动逐层解压</li><li>支持打开目录、改路径与断网重试</li></ul><div className="bvp-sp-actions"><button type="button" className="bvp-sp-primary is-tonal" data-action="downloads" onClick={() => onNavigate('download_extract')}>查看已下载招标文件</button><button type="button" className="bvp-sp-link" onClick={() => onNavigate('notices')}>前往标讯大厅 →</button></div></article>
+          <article>{renderCardTitle(2, '登录弈举投标工作台', '企业内网')}<ul><li>企业资料私有存储在内网工作站</li><li>输入账号密码自动匹配工作站地址</li><li>点「去投标」自动将项目带入工作台</li></ul><div className="bvp-sp-actions"><button type="button" className="bvp-sp-primary is-tonal" data-action="work" onClick={() => onNavigate('workbench')}>登录弈举投标工作台</button><small>企业局域网安全直连</small></div></article>
         </div>
 
         <section className="bvp-sp-contact">

@@ -13,6 +13,7 @@ function buildCapsuleDisplacementDataUrl(
   radiusPx: number,
   bezelPx: number,
   normalizeForObjectBBox = false,
+  domeStrength = 0,
 ): string {
   if (typeof document === 'undefined') return '';
   const scale = 0.5;
@@ -71,15 +72,23 @@ function buildCapsuleDisplacementDataUrl(
       let red = 128;
       let green = 128;
 
-      if (inward > -1.2 && inward < bezel) {
-        const t = Math.min(1, Math.max(0, inward / bezel));
-        // Exact circular meniscus cross-section from bilalgursen/liquid-glass (tabProfile / Glisse bezel):
-        // 1 - sqrt(t * (2 - t)) produces infinite slope right at the outer 1-4px glass rim and 0 in the core.
-        const mag = 1 - Math.sqrt(t * (2 - t));
-        const dx = -nx * mag * aspectX;
-        const dy = -ny * mag;
-        red = Math.max(1, Math.min(254, Math.round(128 + 126 * dx)));
-        green = Math.max(1, Math.min(254, Math.round(128 + 126 * dy)));
+      if (inward > -1.4 && (inward < bezel || domeStrength > 0)) {
+        let dx = 0;
+        let dy = 0;
+        if (inward < bezel) {
+          const t = Math.min(1, Math.max(0, inward / bezel));
+          // Circular meniscus cross-section (1 - sqrt(t * (2 - t))): infinite tangent slope at outer glass lip
+          const mag = 1 - Math.sqrt(t * (2 - t));
+          dx -= nx * mag * aspectX;
+          dy -= ny * mag;
+        }
+        if (domeStrength > 0 && inward > 0) {
+          // 3D convex water-droplet magnifying dome inside traveling interactive glass lenses
+          dx -= (x / Math.max(1, hx)) * domeStrength * aspectX;
+          dy -= (y / Math.max(1, hy)) * domeStrength;
+        }
+        red = Math.max(1, Math.min(254, Math.round(128 + 126 * Math.max(-1, Math.min(1, dx)))));
+        green = Math.max(1, Math.min(254, Math.round(128 + 126 * Math.max(-1, Math.min(1, dy)))));
       }
 
       data[ptr] = red;
@@ -166,22 +175,22 @@ export const LiquidGlassFilterDefs: React.FC<{ activeRoute?: string }> = ({ acti
   }, [activeRoute]);
 
   const navMapUrl = useMemo(
-    () => buildCapsuleDisplacementDataUrl(navBox.w, navBox.h, navBox.radius, 19, false),
+    () => buildCapsuleDisplacementDataUrl(navBox.w, navBox.h, navBox.radius, 22, false, 0.045),
     [navBox.w, navBox.h, navBox.radius],
   );
 
   const dockMapUrl = useMemo(
-    () => buildCapsuleDisplacementDataUrl(dockBox.w, dockBox.h, dockBox.radius, 18, false),
+    () => buildCapsuleDisplacementDataUrl(dockBox.w, dockBox.h, dockBox.radius, 21, false, 0.05),
     [dockBox.w, dockBox.h, dockBox.radius],
   );
 
   const pillMapUrl = useMemo(
-    () => buildCapsuleDisplacementDataUrl(210, 40, 20, 14, true),
+    () => buildCapsuleDisplacementDataUrl(210, 40, 20, 16, true, 0.08),
     [],
   );
 
   const clearLensMapUrl = useMemo(
-    () => buildCapsuleDisplacementDataUrl(120, 42, 21, 18, true),
+    () => buildCapsuleDisplacementDataUrl(124, 42, 21, 21, true, 0.22),
     [],
   );
 
@@ -214,7 +223,7 @@ export const LiquidGlassFilterDefs: React.FC<{ activeRoute?: string }> = ({ acti
             height={navBox.h + 48}
             colorInterpolationFilters="sRGB"
           >
-            <feGaussianBlur in="SourceGraphic" stdDeviation="5.5" edgeMode="duplicate" result="blurredBg" />
+            <feGaussianBlur in="SourceGraphic" stdDeviation="3.8" edgeMode="duplicate" result="blurredBg" />
             <feImage
               href={navMapUrl}
               x="0"
@@ -224,13 +233,13 @@ export const LiquidGlassFilterDefs: React.FC<{ activeRoute?: string }> = ({ acti
               preserveAspectRatio="none"
               result="navLens"
             />
-            <feDisplacementMap in="blurredBg" in2="navLens" scale="34" xChannelSelector="R" yChannelSelector="G" result="rDisp" />
+            <feDisplacementMap in="blurredBg" in2="navLens" scale="41" xChannelSelector="R" yChannelSelector="G" result="rDisp" />
             <feColorMatrix in="rDisp" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="rCh" />
 
-            <feDisplacementMap in="blurredBg" in2="navLens" scale="29" xChannelSelector="R" yChannelSelector="G" result="gDisp" />
+            <feDisplacementMap in="blurredBg" in2="navLens" scale="34" xChannelSelector="R" yChannelSelector="G" result="gDisp" />
             <feColorMatrix in="gDisp" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="gCh" />
 
-            <feDisplacementMap in="blurredBg" in2="navLens" scale="24" xChannelSelector="R" yChannelSelector="G" result="bDisp" />
+            <feDisplacementMap in="blurredBg" in2="navLens" scale="27" xChannelSelector="R" yChannelSelector="G" result="bDisp" />
             <feColorMatrix in="bDisp" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="bCh" />
 
             <feBlend in="rCh" in2="gCh" mode="screen" result="rgCh" />
@@ -250,7 +259,7 @@ export const LiquidGlassFilterDefs: React.FC<{ activeRoute?: string }> = ({ acti
             height={dockBox.h + 44}
             colorInterpolationFilters="sRGB"
           >
-            <feGaussianBlur in="SourceGraphic" stdDeviation="5" edgeMode="duplicate" result="blurredDockBg" />
+            <feGaussianBlur in="SourceGraphic" stdDeviation="3.6" edgeMode="duplicate" result="blurredDockBg" />
             <feImage
               href={dockMapUrl}
               x="0"
@@ -260,13 +269,13 @@ export const LiquidGlassFilterDefs: React.FC<{ activeRoute?: string }> = ({ acti
               preserveAspectRatio="none"
               result="dockLens"
             />
-            <feDisplacementMap in="blurredDockBg" in2="dockLens" scale="32" xChannelSelector="R" yChannelSelector="G" result="drDisp" />
+            <feDisplacementMap in="blurredDockBg" in2="dockLens" scale="38" xChannelSelector="R" yChannelSelector="G" result="drDisp" />
             <feColorMatrix in="drDisp" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="drCh" />
 
-            <feDisplacementMap in="blurredDockBg" in2="dockLens" scale="27" xChannelSelector="R" yChannelSelector="G" result="dgDisp" />
+            <feDisplacementMap in="blurredDockBg" in2="dockLens" scale="31" xChannelSelector="R" yChannelSelector="G" result="dgDisp" />
             <feColorMatrix in="dgDisp" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="dgCh" />
 
-            <feDisplacementMap in="blurredDockBg" in2="dockLens" scale="22" xChannelSelector="R" yChannelSelector="G" result="dbDisp" />
+            <feDisplacementMap in="blurredDockBg" in2="dockLens" scale="24" xChannelSelector="R" yChannelSelector="G" result="dbDisp" />
             <feColorMatrix in="dbDisp" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="dbCh" />
 
             <feBlend in="drCh" in2="dgCh" mode="screen" result="drgCh" />
@@ -322,7 +331,7 @@ export const LiquidGlassFilterDefs: React.FC<{ activeRoute?: string }> = ({ acti
             height="172%"
             colorInterpolationFilters="sRGB"
           >
-            <feGaussianBlur in="SourceGraphic" stdDeviation="0.004 0.018" edgeMode="duplicate" result="lensBlur" />
+            <feGaussianBlur in="SourceGraphic" stdDeviation="0.0025 0.011" edgeMode="duplicate" result="lensBlur" />
             <feImage
               href={clearLensMapUrl}
               x="0"
@@ -332,13 +341,13 @@ export const LiquidGlassFilterDefs: React.FC<{ activeRoute?: string }> = ({ acti
               preserveAspectRatio="none"
               result="dropLens"
             />
-            <feDisplacementMap in="lensBlur" in2="dropLens" scale="0.096" xChannelSelector="R" yChannelSelector="G" result="lrDisp" />
+            <feDisplacementMap in="lensBlur" in2="dropLens" scale="0.138" xChannelSelector="R" yChannelSelector="G" result="lrDisp" />
             <feColorMatrix in="lrDisp" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="lrCh" />
 
-            <feDisplacementMap in="lensBlur" in2="dropLens" scale="0.080" xChannelSelector="R" yChannelSelector="G" result="lgDisp" />
+            <feDisplacementMap in="lensBlur" in2="dropLens" scale="0.108" xChannelSelector="R" yChannelSelector="G" result="lgDisp" />
             <feColorMatrix in="lgDisp" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="lgCh" />
 
-            <feDisplacementMap in="lensBlur" in2="dropLens" scale="0.064" xChannelSelector="R" yChannelSelector="G" result="lbDisp" />
+            <feDisplacementMap in="lensBlur" in2="dropLens" scale="0.080" xChannelSelector="R" yChannelSelector="G" result="lbDisp" />
             <feColorMatrix in="lbDisp" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="lbCh" />
 
             <feBlend in="lrCh" in2="lgCh" mode="screen" result="lrgCh" />

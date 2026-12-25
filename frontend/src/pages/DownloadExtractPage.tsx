@@ -187,7 +187,7 @@ export const DownloadExtractPage: React.FC<DownloadExtractPageProps> = ({
               </div>
               <div className="bvp-de-promo-visual">
                 <StationStage className="bvp-de-promo-stage" />
-                <span className="bvp-de-model-hint">Mini 10-15份并发 · Pro 本地私有模型</span>
+                <span className="bvp-de-model-hint">Mini 10~15 份并发 · Pro 30~40 份并发</span>
               </div>
               <div className="bvp-de-promo-body">
                 <div className="bvp-de-promo-copy">

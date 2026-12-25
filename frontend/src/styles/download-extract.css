@@ -56,9 +56,8 @@
   --station-muted: #c2e5df;
   border-radius: 18px;
   background:
-    radial-gradient(ellipse 86% 44% at 50% 36%, rgba(154, 252, 234, 0.38) 0%, rgba(52, 184, 160, 0.22) 52%, transparent 80%),
-    radial-gradient(circle 220px at 86% 8%, rgba(132, 246, 225, 0.22), transparent 72%),
-    linear-gradient(168deg, #164b43 0%, #1a584f 38%, #113e38 75%, #0c2e2a 100%);
+    radial-gradient(circle 220px at 86% 88px, rgba(132, 246, 225, 0.22), transparent 72%),
+    linear-gradient(168deg, #164b43 0%, #1a584f 36%, #13443d 74%, #0e332e 100%);
   border: 1px solid rgba(136, 245, 226, 0.36);
   color: var(--station-text);
   box-shadow:
@@ -69,13 +68,14 @@
 .bvp-de-promo {
   position: relative;
   top: auto;
+  align-self: stretch;
   display: flex;
   flex-direction: column;
-  height: 100%;
-  min-height: 0;
+  height: auto;
+  min-height: 100%;
   max-height: none;
   padding: 0;
-  overflow: clip;
+  overflow: visible;
 }
 .bvp-de-promo-inner {
   position: sticky;
@@ -85,7 +85,7 @@
   flex-direction: column;
   justify-content: space-between;
   align-items: stretch;
-  max-height: max(464px, calc(100svh - 102px));
+  max-height: clamp(480px, calc(100svh - 102px), 860px);
   padding: 16px 18px 20px;
 }
 .bvp-de-promo-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
@@ -97,12 +97,24 @@
 .bvp-de-rail svg { color: var(--station-accent); transform: rotate(180deg); }
 .bvp-de-rail span { writing-mode: vertical-rl; letter-spacing: .14em; }
 .bvp-de-layout .bvp-de-promo-toggle:hover { background: #ffffff24; }
-.bvp-de-promo-visual { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; margin: 4px 0; }
+.bvp-de-promo-visual {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin: 4px 0;
+  border-radius: 16px;
+  background: radial-gradient(ellipse 88% 70% at 50% 46%, rgba(154, 252, 234, 0.30) 0%, rgba(52, 184, 160, 0.14) 56%, transparent 82%);
+}
 .bvp-de-promo-stage {
   position: relative;
   width: calc(100% + 22px);
   height: clamp(146px, 22.5svh, 268px);
   margin: 0;
+  border-radius: 14px;
+  overflow: hidden;
   background:
     radial-gradient(ellipse 68% 48% at 50% 48%, rgba(196, 255, 244, 0.28) 0%, rgba(86, 224, 198, 0.12) 56%, transparent 82%),
     radial-gradient(ellipse 56% 15% at 50% 64%, rgba(178, 255, 240, 0.54), rgba(74, 226, 198, 0.18) 64%, transparent 88%);
@@ -125,7 +137,7 @@
 .bvp-de-video { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; color: var(--station-muted); background: transparent; font-size: 13.5px; }
 .bvp-de-video:hover { color: var(--station-text); }
 
-.bvp-de-content { min-width: 0; display: flex; flex-direction: column; }
+.bvp-de-content { min-width: 0; align-self: stretch; display: flex; flex-direction: column; }
 .bvp-de-list-card { flex: 1; display: flex; flex-direction: column; background: var(--de-surface); border: 1px solid var(--de-line); border-radius: 18px; box-shadow: var(--de-shadow); overflow: hidden; }
 .bvp-de-page .bvp-de-env-bar.bvp-tools-workbar {
   display: flex;

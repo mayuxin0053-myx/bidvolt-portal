@@ -38,7 +38,7 @@ function StationPromo({ onOpenBuy, onOpenVideo }: Pick<NoticesPageProps, 'onOpen
           </div>
           <div className="bvp-nh-promo-visual">
             <StationStage className="bvp-nh-promo-stage" />
-            <span className="bvp-nh-model-hint">Mini 10-15份并发 · Pro 本地私有模型</span>
+            <span className="bvp-nh-model-hint">Mini 10~15 份并发 · Pro 30~40 份并发</span>
           </div>
           <div className="bvp-nh-promo-body">
             <div className="bvp-nh-pitch">

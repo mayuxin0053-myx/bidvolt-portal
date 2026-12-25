@@ -548,12 +548,12 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
     '统一多旗舰大模型 API 即开即用',
   ];
   const proChecklist = [
-    local ? '定制本地推理算力 / 30TB+ 海量存储' : proStorage + '（支持定制算力）',
-    '支持 30~40 份+ 标书高并发智能编审',
-    `${proSize} 立式静音工作站`,
-    '包含 Mini 全部编审与★废标核验能力',
-    local ? '已选纯内网本地私有大模型部署（免外网 API）' : '可选纯内网本地私有大模型部署',
-    '支持物理隔网，底价与推理不出内网',
+    proStorage,
+    '支持 30~40 份标书高并发智能编审',
+    `${proSize} 立式静音工作站，即插即用`,
+    '包含 Mini 全部编审与★废标红线核验能力',
+    '统一多旗舰大模型 API 即开即用',
+    '支持按需额外部署独立本地算力服务器',
     '专属技术顾问一对一上架配网支持',
   ];
 
@@ -746,7 +746,7 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
                   <li><TinyLockIcon />商务底价核算</li>
                   <li><TinyLockIcon />★废标红线核验</li>
                 </ul>
-                <div className="bvp-pv2-vault-foot">{local ? '纯内网本地私有算力大模型 · 零外网连接' : '资料与底价留存内网 · TLS 加密调用统一多模型 API'}</div>
+                <div className="bvp-pv2-vault-foot">{local ? '额外部署独立本地算力服务器 · 零外网连接' : '资料与底价留存内网 · TLS 加密调用统一多模型 API'}</div>
               </div>
             </article>
           </div>
@@ -785,12 +785,12 @@ export const ProductPage: React.FC<ProductPageProps> = ({ theme, onNavigate, onO
               <article className="bvp-pv2-pod bvp-pv2-pod--pro is-featured" data-device="pro">
                 <div className="bvp-pv2-pro-canopy">
                   <DevicePreview id="pro" flagshipBadge="主推旗舰" />
-                  <div className="bvp-pv2-pro-meta-row">
-                    <div className="bvp-pv2-capacity-num"><strong>{local ? '30~40+' : '30~40'}</strong><span>份并发</span></div>
-                    {renderPlanSwitch()}
+                  <div className="bvp-pv2-capacity-hero bvp-pv2-pro-capacity-hero">
+                    <div className="bvp-pv2-capacity-num"><strong>30~40</strong><span>份并发</span></div>
+                    <p>官方 API 版 · 中大型团队高并发协同</p>
                   </div>
-                  <button type="button" className="bvp-pv2-buy bvp-pv2-buy--pro" data-buy="pro" onClick={() => onOpenBuy('pro', plan)}>
-                    <span className="bvp-pv2-pro-buy-pill">选购 Pro 旗舰版{local ? ' · 本地模型' : ''}</span>
+                  <button type="button" className="bvp-pv2-buy bvp-pv2-buy--pro" data-buy="pro" onClick={() => onOpenBuy('pro')}>
+                    <span className="bvp-pv2-pro-buy-pill">选购 Pro 旗舰版</span>
                     <span className="bvp-pv2-pro-buy-disc" aria-hidden="true"><UpRightArrow /></span>
                   </button>
                 </div>

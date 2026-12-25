@@ -23,13 +23,13 @@
   );
 }
 
-/* ── 1. Pure Achromatic Liquid Glass Surface: White Dome Sheen + 135° Pure White Bezel Shine ── */
+/* ── 1. Pure Achromatic iOS 26 Liquid Glass Surface (liquid-glass-design: GlassEffectContainer + .interactive()) ── */
 .bvp-lg-surface {
   position: relative;
   isolation: isolate;
 }
 
-/* Top reflection + cursor-following pure white specular sheen (bilalgursen faceFinish, zero color tint) */
+/* Interactive cursor-following dome reflection + bottom internal caustic bounce (zero color tint) */
 .bvp-lg-surface::before {
   content: "";
   position: absolute;
@@ -39,37 +39,37 @@
   z-index: 0;
   background:
     radial-gradient(
-      210px circle at var(--lg-x, 50%) var(--lg-y, 10%),
-      rgba(255, 255, 255, 0.54) 0%,
-      rgba(255, 255, 255, 0.14) 44%,
+      240px circle at var(--lg-x, 50%) var(--lg-y, 8%),
+      rgba(255, 255, 255, 0.52) 0%,
+      rgba(255, 255, 255, 0.15) 42%,
       transparent 74%
     ),
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.46) 0%,
-      rgba(255, 255, 255, 0.06) 34%,
-      transparent 64%,
-      rgba(255, 255, 255, 0.22) 100%
+      rgba(255, 255, 255, 0.36) 0%,
+      rgba(255, 255, 255, 0.04) 30%,
+      transparent 68%,
+      rgba(255, 255, 255, 0.24) 100%
     );
 }
 
-/* Pure White 135° Bezel Rim Shine (bilalgursen uBezelShine: lit upper-left & echoed lower-right, zero green/cyan) */
+/* Pure White 135° Fresnel Specular Bezel Rim (crisp 1.25px curved glass thickness highlight) */
 .bvp-lg-surface::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1.15px;
+  padding: 1.25px;
   pointer-events: none;
   z-index: 2;
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.98) 0%,
-    rgba(255, 255, 255, 0.72) 22%,
-    rgba(255, 255, 255, 0.22) 47%,
-    rgba(255, 255, 255, 0.24) 55%,
-    rgba(255, 255, 255, 0.72) 80%,
-    rgba(255, 255, 255, 0.96) 100%
+    rgba(255, 255, 255, 1) 0%,
+    rgba(255, 255, 255, 0.78) 20%,
+    rgba(255, 255, 255, 0.18) 46%,
+    rgba(255, 255, 255, 0.20) 56%,
+    rgba(255, 255, 255, 0.78) 82%,
+    rgba(255, 255, 255, 0.98) 100%
   );
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,
@@ -85,17 +85,17 @@
 .bvp-hv2-root:not([data-theme="light"]) .bvp-lg-surface::before {
   background:
     radial-gradient(
-      220px circle at var(--lg-x, 50%) var(--lg-y, 10%),
-      rgba(255, 255, 255, 0.18) 0%,
-      rgba(255, 255, 255, 0.05) 44%,
+      240px circle at var(--lg-x, 50%) var(--lg-y, 8%),
+      rgba(255, 255, 255, 0.22) 0%,
+      rgba(255, 255, 255, 0.06) 44%,
       transparent 76%
     ),
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.15) 0%,
-      rgba(255, 255, 255, 0.02) 34%,
-      transparent 66%,
-      rgba(255, 255, 255, 0.07) 100%
+      rgba(255, 255, 255, 0.17) 0%,
+      rgba(255, 255, 255, 0.02) 32%,
+      transparent 68%,
+      rgba(255, 255, 255, 0.09) 100%
     );
 }
 
@@ -103,12 +103,12 @@
 .bvp-hv2-root:not([data-theme="light"]) .bvp-lg-surface::after {
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.72) 0%,
-    rgba(255, 255, 255, 0.42) 22%,
-    rgba(255, 255, 255, 0.13) 47%,
-    rgba(255, 255, 255, 0.14) 55%,
-    rgba(255, 255, 255, 0.44) 80%,
-    rgba(255, 255, 255, 0.64) 100%
+    rgba(255, 255, 255, 0.82) 0%,
+    rgba(255, 255, 255, 0.46) 20%,
+    rgba(255, 255, 255, 0.12) 46%,
+    rgba(255, 255, 255, 0.14) 56%,
+    rgba(255, 255, 255, 0.48) 82%,
+    rgba(255, 255, 255, 0.72) 100%
   );
 }
 
@@ -117,66 +117,132 @@
   z-index: 1;
 }
 
-/* ── 2. Top Floating Pure White / Neutral Crystal Liquid Glass Navbar ── */
+/* Subtle top ambient studio sky light in Light Mode so the translucent glass capsule refracts gentle tonal depth even at scrollY=0 */
+#copilot-app .copilot-portal-shell:not([data-dark-header="true"])::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 112px;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(ellipse 62% 105% at 50% -12%, rgba(16, 152, 132, 0.085), transparent 76%),
+    linear-gradient(180deg, rgba(226, 243, 238, 0.42) 0%, transparent 100%);
+}
+
+/* iOS 26 UIScrollEdgeEffect automatic top veil when content scrolls underneath the floating Liquid Glass navbar */
+#copilot-app #copilot-header::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 -18px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.28s var(--bv-ease-fluid);
+  background: linear-gradient(
+    180deg,
+    rgba(242, 249, 247, 0.62) 0%,
+    rgba(242, 249, 247, 0.18) 58%,
+    transparent 100%
+  );
+}
+#copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header::before {
+  background: linear-gradient(
+    180deg,
+    rgba(3, 12, 11, 0.66) 0%,
+    rgba(3, 12, 11, 0.22) 58%,
+    transparent 100%
+  );
+}
+html[data-nav-scrolled="true"] #copilot-app #copilot-header::before {
+  opacity: 1;
+}
+
+/* ── 2. Top Floating Translucent iOS 26 Liquid Glass Navbar (GlassEffectContainer) ── */
 #copilot-app #copilot-header #copilot-nav-container {
+  position: relative;
+  z-index: 1;
   border-radius: 999px;
   padding: 0 9px 0 22px !important;
   border: 0;
-  /* Pure colorless optical glass (matching bilalgursen tokens.light frostCenter #f9fafc -> frostEdge #e2e4e9):
-     zero green/blue pigment, subtle neutral silver-crystal edge density so the pure #ffffff 135° specular rim
-     and pure #ffffff active droplet pop cleanly even over a white page */
+  /* High-translucency colorless crystal core (0.24~0.36 alpha instead of opaque 0.62 white paint,
+     adhering strictly to liquid-glass-design: never block background light & refraction behind glass) */
   background: linear-gradient(
     180deg,
-    rgba(232, 234, 239, 0.42) 0%,
-    rgba(250, 251, 253, 0.58) 24%,
-    rgba(252, 252, 254, 0.62) 52%,
-    rgba(248, 249, 252, 0.56) 78%,
-    rgba(228, 230, 236, 0.42) 100%
+    rgba(255, 255, 255, 0.40) 0%,
+    rgba(248, 250, 253, 0.26) 36%,
+    rgba(245, 247, 251, 0.24) 64%,
+    rgba(255, 255, 255, 0.36) 100%
   );
-  backdrop-filter: blur(12px) saturate(145%) brightness(1.05);
-  -webkit-backdrop-filter: blur(12px) saturate(145%) brightness(1.05);
-  /* Pure white inner specular meniscus + subtle neutral inner depth band + fine neutral flank hairline + soft Apple floating shadow */
+  backdrop-filter: blur(14px) saturate(165%) brightness(1.04);
+  -webkit-backdrop-filter: blur(14px) saturate(165%) brightness(1.04);
+  /* 3D convex optical meniscus thickness: top specular crest + bottom internal caustic + inner depth wall + fine contour */
   box-shadow:
-    inset 0 1.8px 2.5px -0.5px #ffffff,
-    inset 0 -2px 3.5px -0.5px rgba(255, 255, 255, 0.92),
-    inset 0 6px 12px -6px rgba(0, 0, 0, 0.075),
-    inset 3px 0 8px -4px rgba(0, 0, 0, 0.05),
-    inset -3px 0 8px -4px rgba(0, 0, 0, 0.05),
-    0 0 0 0.5px rgba(0, 0, 0, 0.095),
-    0 8px 24px rgba(0, 0, 0, 0.08),
-    0 20px 44px -12px rgba(0, 0, 0, 0.065);
+    inset 0 2px 2.5px -0.4px #ffffff,
+    inset 0 -2.2px 4px -0.6px rgba(255, 255, 255, 0.94),
+    inset 0 8px 16px -10px rgba(15, 23, 42, 0.105),
+    inset 0 -7px 14px -10px rgba(15, 23, 42, 0.055),
+    inset 4px 0 10px -6px rgba(15, 23, 42, 0.06),
+    inset -4px 0 10px -6px rgba(15, 23, 42, 0.06),
+    0 0 0 0.5px rgba(15, 23, 42, 0.105),
+    0 10px 28px -6px rgba(12, 34, 30, 0.095),
+    0 2px 6px rgba(12, 34, 30, 0.045);
 }
 
-/* Dark Mode Navbar: Pure neutral smoked crystal (#26282c at 34%~48% alpha, ZERO green/cyan tint or neon outer glow!) */
+html[data-nav-scrolled="true"] #copilot-app #copilot-header #copilot-nav-container {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.50) 0%,
+    rgba(248, 250, 253, 0.34) 48%,
+    rgba(255, 255, 255, 0.46) 100%
+  );
+  box-shadow:
+    inset 0 2px 2.5px -0.4px #ffffff,
+    inset 0 -2.2px 4px -0.6px rgba(255, 255, 255, 0.96),
+    inset 0 8px 16px -10px rgba(15, 23, 42, 0.12),
+    0 0 0 0.5px rgba(15, 23, 42, 0.12),
+    0 14px 34px -6px rgba(12, 34, 30, 0.13),
+    0 3px 8px rgba(12, 34, 30, 0.06);
+}
+
+/* Dark Mode Navbar: High-translucency neutral smoked crystal (ZERO green/cyan tint or neon outer glow) */
 #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header #copilot-nav-container {
   border: 0;
   background: linear-gradient(
     180deg,
-    rgba(48, 50, 56, 0.32) 0%,
-    rgba(34, 36, 40, 0.46) 24%,
-    rgba(30, 32, 36, 0.50) 52%,
-    rgba(34, 36, 40, 0.46) 78%,
-    rgba(48, 50, 56, 0.30) 100%
+    rgba(46, 49, 56, 0.28) 0%,
+    rgba(26, 28, 32, 0.36) 46%,
+    rgba(38, 41, 48, 0.26) 100%
   );
-  backdrop-filter: blur(12px) saturate(145%) brightness(1.04);
-  -webkit-backdrop-filter: blur(12px) saturate(145%) brightness(1.04);
+  backdrop-filter: blur(14px) saturate(165%) brightness(1.06);
+  -webkit-backdrop-filter: blur(14px) saturate(165%) brightness(1.06);
   box-shadow:
-    inset 0 1.5px 2.5px -0.5px rgba(255, 255, 255, 0.42),
-    inset 0 -2px 4px -1px rgba(255, 255, 255, 0.16),
-    inset 0 6px 14px -5px rgba(0, 0, 0, 0.34),
-    0 0 0 0.75px rgba(0, 0, 0, 0.36),
-    0 12px 32px rgba(0, 0, 0, 0.40),
-    0 4px 12px rgba(0, 0, 0, 0.22);
+    inset 0 1.6px 2.5px -0.4px rgba(255, 255, 255, 0.50),
+    inset 0 -2px 4px -0.8px rgba(255, 255, 255, 0.20),
+    inset 0 8px 18px -8px rgba(0, 0, 0, 0.42),
+    0 0 0 0.75px rgba(0, 0, 0, 0.44),
+    0 14px 36px -4px rgba(0, 0, 0, 0.46),
+    0 4px 12px rgba(0, 0, 0, 0.24);
+}
+
+html[data-nav-scrolled="true"] #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header #copilot-nav-container {
+  background: linear-gradient(
+    180deg,
+    rgba(46, 49, 56, 0.38) 0%,
+    rgba(24, 26, 30, 0.48) 48%,
+    rgba(38, 41, 48, 0.36) 100%
+  );
 }
 
 /* Chromium Circular-Meniscus Optical Refraction */
 html[data-lg-refract="true"] #copilot-app #copilot-header #copilot-nav-container {
-  backdrop-filter: url(#bvp-lg-nav-refract) saturate(145%) brightness(1.06);
-  -webkit-backdrop-filter: url(#bvp-lg-nav-refract) saturate(145%) brightness(1.06);
+  backdrop-filter: url(#bvp-lg-nav-refract) saturate(165%) brightness(1.05);
+  -webkit-backdrop-filter: url(#bvp-lg-nav-refract) saturate(165%) brightness(1.05);
 }
 html[data-lg-refract="true"] #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header #copilot-nav-container {
-  backdrop-filter: url(#bvp-lg-nav-refract) saturate(145%) brightness(1.04);
-  -webkit-backdrop-filter: url(#bvp-lg-nav-refract) saturate(145%) brightness(1.04);
+  backdrop-filter: url(#bvp-lg-nav-refract) saturate(165%) brightness(1.06);
+  -webkit-backdrop-filter: url(#bvp-lg-nav-refract) saturate(165%) brightness(1.06);
 }
 
 @media (max-width: 980px) {
@@ -297,29 +363,29 @@ html[data-lg-refract="true"] #copilot-app .copilot-portal-shell[data-dark-header
 }
 
 #copilot-app #copilot-header .nav-right > .yiju-downloads {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.70) 100%);
-  border: 0.5px solid rgba(0, 0, 0, 0.09);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0.42) 52%, rgba(255, 255, 255, 0.58) 100%);
+  border: 0.5px solid rgba(15, 23, 42, 0.095);
   color: #15171c;
   box-shadow:
-    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.98),
-    inset 0 -1px 2px rgba(0, 0, 0, 0.03),
-    0 2.5px 8px rgba(0, 0, 0, 0.06);
+    inset 0 1.8px 1.8px #ffffff,
+    inset 0 -1.5px 2.5px rgba(255, 255, 255, 0.86),
+    0 3px 10px -2px rgba(15, 23, 42, 0.08);
 }
 #copilot-app #copilot-header .nav-right > .yiju-downloads:hover {
-  background: #ffffff;
-  border-color: rgba(0, 0, 0, 0.15);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.64) 100%);
+  border-color: rgba(15, 23, 42, 0.14);
   color: #0d0f12;
   box-shadow:
-    inset 0 1.5px 1.5px #ffffff,
-    0 4px 12px rgba(0, 0, 0, 0.09);
+    inset 0 2px 2px #ffffff,
+    0 5px 14px -2px rgba(15, 23, 42, 0.11);
 }
 #copilot-app #copilot-header .nav-right > .yiju-downloads[aria-current="page"] {
-  background: #ffffff;
-  border-color: rgba(0, 0, 0, 0.14);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(255, 255, 255, 0.68) 100%);
+  border-color: rgba(15, 23, 42, 0.13);
   color: #0d0f12;
   box-shadow:
-    inset 0 1.5px 1.5px #ffffff,
-    0 3px 10px rgba(0, 0, 0, 0.10);
+    inset 0 2px 2px #ffffff,
+    0 4px 12px -2px rgba(15, 23, 42, 0.11);
 }
 
 #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-right > .yiju-downloads {
@@ -341,68 +407,86 @@ html[data-lg-refract="true"] #copilot-app .copilot-portal-shell[data-dark-header
     0 6px 16px rgba(0, 0, 0, 0.32);
 }
 
-/* ── 3. Homepage Search Dock, Floating Notice Droplets & 3D Toolbar (100% Colorless Clear Glass) ── */
+/* ── 3. Homepage Search Dock, Floating Notice Droplets & 3D Toolbar (iOS 26 High-Translucency Liquid Glass) ── */
 .bvp-hv2-dock {
   border: 0;
   background: linear-gradient(
     180deg,
-    rgba(48, 50, 56, 0.30) 0%,
-    rgba(32, 34, 38, 0.42) 52%,
-    rgba(44, 46, 52, 0.32) 100%
+    rgba(46, 49, 56, 0.24) 0%,
+    rgba(24, 26, 30, 0.34) 52%,
+    rgba(40, 43, 50, 0.26) 100%
   );
-  backdrop-filter: blur(10px) saturate(145%) brightness(1.05);
-  -webkit-backdrop-filter: blur(10px) saturate(145%) brightness(1.05);
+  backdrop-filter: blur(12px) saturate(165%) brightness(1.06);
+  -webkit-backdrop-filter: blur(12px) saturate(165%) brightness(1.06);
   box-shadow:
-    inset 0 1.5px 2.5px -0.5px rgba(255, 255, 255, 0.40),
-    inset 0 -2px 4px -1px rgba(255, 255, 255, 0.14),
-    inset 0 5px 12px -4px rgba(0, 0, 0, 0.30),
-    0 0 0 0.75px rgba(0, 0, 0, 0.34),
-    0 18px 44px -8px rgba(0, 0, 0, 0.48);
+    inset 0 1.6px 2.5px -0.4px rgba(255, 255, 255, 0.48),
+    inset 0 -2px 4px -0.8px rgba(255, 255, 255, 0.18),
+    inset 0 6px 14px -5px rgba(0, 0, 0, 0.36),
+    0 0 0 0.75px rgba(0, 0, 0, 0.38),
+    0 18px 44px -8px rgba(0, 0, 0, 0.50);
 }
 
 .bvp-hv2-root[data-theme="light"] .bvp-hv2-dock {
   border: 0;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.44) 0%,
-    rgba(255, 255, 255, 0.62) 52%,
-    rgba(255, 255, 255, 0.42) 100%
+    rgba(255, 255, 255, 0.38) 0%,
+    rgba(246, 249, 252, 0.24) 50%,
+    rgba(255, 255, 255, 0.36) 100%
   );
-  backdrop-filter: blur(10px) saturate(145%) brightness(1.04);
-  -webkit-backdrop-filter: blur(10px) saturate(145%) brightness(1.04);
+  backdrop-filter: blur(12px) saturate(165%) brightness(1.05);
+  -webkit-backdrop-filter: blur(12px) saturate(165%) brightness(1.05);
   box-shadow:
-    inset 0 1.6px 2.5px -0.5px rgba(255, 255, 255, 0.98),
-    inset 0 -2px 4px -1px rgba(255, 255, 255, 0.80),
-    inset 0 5px 12px -5px rgba(0, 0, 0, 0.06),
-    0 0 0 0.5px rgba(0, 0, 0, 0.085),
-    0 14px 36px -6px rgba(0, 0, 0, 0.09);
+    inset 0 2px 2.5px -0.4px #ffffff,
+    inset 0 -2.2px 4px -0.6px rgba(255, 255, 255, 0.92),
+    inset 0 7px 14px -8px rgba(15, 23, 42, 0.095),
+    0 0 0 0.5px rgba(15, 23, 42, 0.095),
+    0 14px 36px -6px rgba(12, 36, 32, 0.105),
+    0 2px 6px rgba(12, 36, 32, 0.045);
 }
 
 html[data-lg-refract="true"] .bvp-hv2-dock {
-  backdrop-filter: url(#bvp-lg-dock-refract) saturate(145%) brightness(1.05);
-  -webkit-backdrop-filter: url(#bvp-lg-dock-refract) saturate(145%) brightness(1.05);
+  backdrop-filter: url(#bvp-lg-dock-refract) saturate(165%) brightness(1.06);
+  -webkit-backdrop-filter: url(#bvp-lg-dock-refract) saturate(165%) brightness(1.06);
 }
 html[data-lg-refract="true"] .bvp-hv2-root[data-theme="light"] .bvp-hv2-dock {
-  backdrop-filter: url(#bvp-lg-dock-refract) saturate(145%) brightness(1.04);
-  -webkit-backdrop-filter: url(#bvp-lg-dock-refract) saturate(145%) brightness(1.04);
+  backdrop-filter: url(#bvp-lg-dock-refract) saturate(165%) brightness(1.05);
+  -webkit-backdrop-filter: url(#bvp-lg-dock-refract) saturate(165%) brightness(1.05);
 }
 
 .bvp-hv2-root[data-theme="light"] .bvp-hv2-search {
-  background: rgba(255, 255, 255, 0.56);
-  border: 0.5px solid rgba(0, 0, 0, 0.07);
+  background: rgba(255, 255, 255, 0.38);
+  border: 0.5px solid rgba(15, 23, 42, 0.075);
   box-shadow:
-    inset 0 1px 2px rgba(0, 0, 0, 0.04),
-    0 1px 0 rgba(255, 255, 255, 0.85);
+    inset 0 1px 2.5px rgba(15, 23, 42, 0.05),
+    0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+/* .buttonStyle(.glassProminent) subtle top specular rim on primary dock CTA */
+.bvp-hv2-btn-buy {
+  box-shadow:
+    inset 0 1.6px 2px rgba(255, 255, 255, 0.46),
+    inset 0 -1.5px 3px rgba(0, 0, 0, 0.16),
+    0 6px 16px -2px rgba(15, 118, 110, 0.28);
+}
+.bvp-hv2-root[data-theme="light"] .bvp-hv2-btn-buy {
+  box-shadow:
+    inset 0 1.6px 2px rgba(255, 255, 255, 0.44),
+    inset 0 -1.5px 3px rgba(0, 0, 0, 0.18),
+    0 6px 16px -2px rgba(15, 118, 110, 0.26);
 }
 
 .bvp-hv2-root[data-theme="light"] .bvp-hv2-btn-video {
-  background: rgba(255, 255, 255, 0.72);
-  border: 0.5px solid rgba(0, 0, 0, 0.09);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0.42) 52%, rgba(255, 255, 255, 0.58) 100%);
+  border: 0.5px solid rgba(15, 23, 42, 0.095);
   color: #181a1f;
-  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.95);
+  box-shadow:
+    inset 0 1.6px 1.8px #ffffff,
+    inset 0 -1.5px 2.5px rgba(255, 255, 255, 0.85),
+    0 3px 9px -2px rgba(15, 23, 42, 0.07);
 }
 .bvp-hv2-root[data-theme="light"] .bvp-hv2-btn-video:hover {
-  background: #ffffff;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.64) 100%);
 }
 
 /* Left Globe Notice Capsules: Pure Colorless Clear Liquid Droplets (refracting the globe naturally) */
@@ -411,25 +495,25 @@ html[data-lg-refract="true"] .bvp-hv2-root[data-theme="light"] .bvp-hv2-dock {
   border: 0;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.14) 0%,
-    rgba(255, 255, 255, 0.07) 52%,
-    rgba(255, 255, 255, 0.11) 100%
+    rgba(255, 255, 255, 0.15) 0%,
+    rgba(255, 255, 255, 0.06) 52%,
+    rgba(255, 255, 255, 0.12) 100%
   );
   color: #f5f5f7;
-  backdrop-filter: blur(6px) saturate(145%) brightness(1.06);
-  -webkit-backdrop-filter: blur(6px) saturate(145%) brightness(1.06);
+  backdrop-filter: blur(6px) saturate(165%) brightness(1.07);
+  -webkit-backdrop-filter: blur(6px) saturate(165%) brightness(1.07);
   box-shadow:
-    inset 0 1.4px 2px -0.5px rgba(255, 255, 255, 0.46),
-    inset 0 -1.5px 3px -1px rgba(255, 255, 255, 0.16),
-    inset 0 4px 10px -4px rgba(0, 0, 0, 0.26),
-    0 0 0 0.5px rgba(0, 0, 0, 0.30),
-    0 10px 24px -4px rgba(0, 0, 0, 0.34);
+    inset 0 1.6px 2px -0.4px rgba(255, 255, 255, 0.56),
+    inset 0 -1.5px 3px -0.8px rgba(255, 255, 255, 0.20),
+    inset 0 4px 10px -4px rgba(0, 0, 0, 0.28),
+    0 0 0 0.5px rgba(255, 255, 255, 0.22),
+    0 10px 24px -4px rgba(0, 0, 0, 0.36);
 }
 .bvp-hv2-pill:hover {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.22) 0%,
-    rgba(255, 255, 255, 0.12) 52%,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.11) 52%,
     rgba(255, 255, 255, 0.18) 100%
   );
 }
@@ -438,22 +522,29 @@ html[data-lg-refract="true"] .bvp-hv2-root[data-theme="light"] .bvp-hv2-dock {
   border: 0;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.62) 0%,
-    rgba(255, 255, 255, 0.44) 52%,
-    rgba(255, 255, 255, 0.56) 100%
+    rgba(255, 255, 255, 0.52) 0%,
+    rgba(255, 255, 255, 0.28) 52%,
+    rgba(255, 255, 255, 0.44) 100%
   );
-  color: #181a1f;
-  backdrop-filter: blur(6px) saturate(145%) brightness(1.04);
-  -webkit-backdrop-filter: blur(6px) saturate(145%) brightness(1.04);
+  color: #15191d;
+  backdrop-filter: blur(6px) saturate(165%) brightness(1.05);
+  -webkit-backdrop-filter: blur(6px) saturate(165%) brightness(1.05);
   box-shadow:
-    inset 0 1.6px 2px -0.5px rgba(255, 255, 255, 0.98),
-    inset 0 -1.5px 3px -1px rgba(255, 255, 255, 0.78),
-    inset 0 4px 8px -4px rgba(0, 0, 0, 0.055),
-    0 0 0 0.5px rgba(0, 0, 0, 0.085),
-    0 8px 22px -6px rgba(0, 0, 0, 0.09);
+    inset 0 1.8px 2px -0.3px #ffffff,
+    inset 0 -1.6px 3px -0.6px rgba(255, 255, 255, 0.88),
+    inset 0 5px 10px -6px rgba(15, 23, 42, 0.08),
+    0 0 0 0.5px rgba(15, 23, 42, 0.09),
+    0 10px 24px -6px rgba(12, 42, 37, 0.11);
 }
 .bvp-hv2-root[data-theme="light"] .bvp-hv2-pill:hover {
-  background: rgba(255, 255, 255, 0.80);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.74) 0%,
+    rgba(255, 255, 255, 0.48) 52%,
+    rgba(255, 255, 255, 0.64) 100%
+  );
+  border-color: transparent;
+  color: #0e1413;
 }
 
 html[data-lg-refract="true"] :is(.bvp-hv2-pill, .bvp-hv2-stage .bvx-tools, #copilot-app .bvp-pv2-tabs) {
@@ -495,6 +586,8 @@ html[data-lg-refract="true"] :is(.bvp-hv2-root[data-theme="light"] .bvp-hv2-pill
   position: absolute;
   left: 0;
   top: 0;
+  margin: 0 !important;
+  display: block;
   z-index: 0;
   opacity: 0;
   pointer-events: none;
@@ -532,49 +625,78 @@ html[data-lg-refract="true"] :is(.bvp-hv2-root[data-theme="light"] .bvp-hv2-pill
   mask-composite: exclude;
 }
 
-/* Traveling / Pressed State (ported from bilalgursen/liquid-glass GlassLens):
-   While moving between tabs, the frosted white pill clears into a transparent refracting water-droplet lens! */
+/* Traveling / Scrubbing State (iOS 26 glassEffectID morphing water-droplet lens):
+   While sliding or scrubbing across tabs, the convex glass pill clears into a magnifying water lens! */
 #copilot-app .bvp-lg-pill-thumb[data-traveling="true"] {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.34) 0%,
-    rgba(255, 255, 255, 0.12) 52%,
-    rgba(255, 255, 255, 0.24) 100%
-  ) !important;
-  backdrop-filter: blur(2px) saturate(155%) brightness(1.06);
-  -webkit-backdrop-filter: blur(2px) saturate(155%) brightness(1.06);
+  background:
+    radial-gradient(
+      95% 85% at var(--pill-shine-x, 50%) 14%,
+      rgba(255, 255, 255, 0.54) 0%,
+      rgba(255, 255, 255, 0.14) 54%,
+      rgba(255, 255, 255, 0.24) 100%
+    ) !important;
+  backdrop-filter: blur(1.5px) saturate(175%) brightness(1.07);
+  -webkit-backdrop-filter: blur(1.5px) saturate(175%) brightness(1.07);
   box-shadow:
-    inset 0 2px 3px rgba(255, 255, 255, 0.95),
-    inset 0 -2px 4px rgba(255, 255, 255, 0.55),
-    inset 0 4px 10px -4px rgba(0, 0, 0, 0.12),
-    0 0 0 0.5px rgba(0, 0, 0, 0.12),
-    0 8px 20px -3px rgba(0, 0, 0, 0.18) !important;
+    inset 0 2.2px 3px #ffffff,
+    inset 0 -2.2px 4px rgba(255, 255, 255, 0.68),
+    inset 0 5px 12px -5px rgba(15, 23, 42, 0.14),
+    0 0 0 0.5px rgba(15, 23, 42, 0.13),
+    0 10px 24px -4px rgba(15, 23, 42, 0.20) !important;
+}
+
+#copilot-app .copilot-portal-shell[data-dark-header="true"] .bvp-lg-pill-thumb[data-traveling="true"] {
+  background:
+    radial-gradient(
+      95% 85% at var(--pill-shine-x, 50%) 14%,
+      rgba(255, 255, 255, 0.30) 0%,
+      rgba(255, 255, 255, 0.08) 54%,
+      rgba(255, 255, 255, 0.16) 100%
+    ) !important;
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.72),
+    inset 0 -2px 4px rgba(255, 255, 255, 0.28),
+    0 0 0 0.5px rgba(255, 255, 255, 0.24),
+    0 10px 26px -4px rgba(0, 0, 0, 0.45) !important;
 }
 
 html[data-lg-refract="true"] #copilot-app .bvp-lg-pill-thumb[data-traveling="true"] {
-  backdrop-filter: url(#bvp-lg-lens-refract) saturate(155%) brightness(1.06);
-  -webkit-backdrop-filter: url(#bvp-lg-lens-refract) saturate(155%) brightness(1.06);
+  backdrop-filter: url(#bvp-lg-lens-refract) saturate(175%) brightness(1.07);
+  -webkit-backdrop-filter: url(#bvp-lg-lens-refract) saturate(175%) brightness(1.07);
 }
 
-/* 1) Navbar Resting Active Droplet: Pure Luminous White (Light) / Neutral Clear White (Dark) */
+/* 1) Navbar Resting Active Droplet: 3D Convex Translucent Liquid Glass Droplet (never flat opaque white sticker) */
 #copilot-app #copilot-header .nav-links > .bvp-lg-pill-thumb {
   border-radius: 999px;
-  background: linear-gradient(180deg, #ffffff 0%, rgba(255, 255, 255, 0.92) 100%);
+  background: radial-gradient(
+    115% 95% at var(--pill-shine-x, 50%) 12%,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(255, 255, 255, 0.62) 54%,
+    rgba(248, 250, 253, 0.76) 100%
+  );
+  backdrop-filter: blur(4px) saturate(155%) brightness(1.04);
+  -webkit-backdrop-filter: blur(4px) saturate(155%) brightness(1.04);
   box-shadow:
-    inset 0 1.5px 2px #ffffff,
-    inset 0 -1px 2px rgba(0, 0, 0, 0.03),
-    0 0 0 0.5px rgba(0, 0, 0, 0.075),
-    0 3px 10px rgba(0, 0, 0, 0.095),
-    0 1px 2px rgba(0, 0, 0, 0.05);
+    inset 0 2px 2.2px #ffffff,
+    inset 0 -1.8px 3px rgba(255, 255, 255, 0.88),
+    inset 0 -6px 10px -6px rgba(15, 23, 42, 0.08),
+    0 0 0 0.5px rgba(15, 23, 42, 0.09),
+    0 4px 12px -2px rgba(15, 23, 42, 0.115),
+    0 1.5px 3px rgba(15, 23, 42, 0.055);
 }
 
 #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-links > .bvp-lg-pill-thumb {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.12) 100%);
+  background: radial-gradient(
+    115% 95% at var(--pill-shine-x, 50%) 12%,
+    rgba(255, 255, 255, 0.26) 0%,
+    rgba(255, 255, 255, 0.11) 56%,
+    rgba(255, 255, 255, 0.17) 100%
+  );
   box-shadow:
-    inset 0 1.4px 2px rgba(255, 255, 255, 0.42),
-    inset 0 -1.5px 3px rgba(0, 0, 0, 0.16),
-    0 0 0 0.5px rgba(0, 0, 0, 0.28),
-    0 4px 12px rgba(0, 0, 0, 0.30);
+    inset 0 1.6px 2.2px rgba(255, 255, 255, 0.54),
+    inset 0 -1.6px 3px rgba(255, 255, 255, 0.16),
+    0 0 0 0.5px rgba(0, 0, 0, 0.32),
+    0 5px 14px -2px rgba(0, 0, 0, 0.36);
 }
 #copilot-app .copilot-portal-shell[data-dark-header="true"] #copilot-header .nav-links > .bvp-lg-pill-thumb::after {
   background: linear-gradient(
@@ -889,26 +1011,37 @@ html[data-lg-refract="true"] #copilot-app .bvp-lg-pill-thumb[data-traveling="tru
     }
   }
 
-  /* ── Tactile Physical Spring Swell & Press (bilalgursen GlassButton swell/press feel) ── */
+  /* ── Tactile Spring Exclusively on Top Navbar; Zero-Bounce Fluid Glide on Center Page ── */
   #copilot-app .copilot-portal-shell {
     transition:
-      background-color 0.36s var(--bv-ease-fluid),
-      color 0.28s var(--bv-ease-fluid);
+      background-color 0.28s var(--bv-ease-fluid),
+      color 0.24s var(--bv-ease-fluid);
   }
 
   #copilot-app #copilot-header #copilot-nav-container {
     transition:
-      background 0.32s var(--bv-ease-fluid),
-      box-shadow 0.32s var(--bv-ease-fluid);
+      background 0.30s var(--bv-ease-fluid),
+      box-shadow 0.30s var(--bv-ease-fluid);
   }
 
   #copilot-app :is(
     #copilot-header .nav-links > li > a,
     #copilot-header .bvp-nh-theme-switch--nav button,
     #copilot-header .nav-right > .yiju-downloads,
-    #copilot-header .user-dropdown-toggle,
+    #copilot-header .user-dropdown-toggle
+  ) {
+    transition:
+      color 0.20s var(--bv-ease-fluid),
+      background 0.24s var(--bv-ease-fluid),
+      background-color 0.24s var(--bv-ease-fluid),
+      border-color 0.24s var(--bv-ease-fluid),
+      box-shadow 0.26s var(--bv-ease-fluid),
+      translate 0.36s var(--bv-spring-bounce, var(--bv-ease-spring)),
+      scale 0.36s var(--bv-spring-bounce, var(--bv-ease-spring));
+  }
+
+  #copilot-app :is(
     .bvp-hv2-dock-ctas button,
-    .bvp-hv2-pill,
     .bvp-pv2-tabs button,
     .bvp-pv2-act-nav button,
     .bvp-pv2-hero-cta > button,
@@ -929,19 +1062,15 @@ html[data-lg-refract="true"] #copilot-app .bvp-lg-pill-thumb[data-traveling="tru
     .bvp-wb2-page .bvp-wbl-submit
   ) {
     transition:
-      color 0.20s var(--bv-ease-fluid),
-      background 0.24s var(--bv-ease-fluid),
-      background-color 0.24s var(--bv-ease-fluid),
-      border-color 0.24s var(--bv-ease-fluid),
-      box-shadow 0.26s var(--bv-ease-fluid),
-      translate 0.36s var(--bv-spring-bounce, var(--bv-ease-spring)),
-      scale 0.36s var(--bv-spring-bounce, var(--bv-ease-spring));
+      color 0.18s var(--bv-ease-fluid),
+      background 0.20s var(--bv-ease-fluid),
+      background-color 0.20s var(--bv-ease-fluid),
+      border-color 0.20s var(--bv-ease-fluid),
+      box-shadow 0.22s var(--bv-ease-fluid),
+      scale 0.20s var(--bv-ease-fluid);
   }
 
-  #copilot-app :is(
-    #copilot-header .nav-right > .yiju-downloads,
-    .bvp-hv2-pill
-  ):hover {
+  #copilot-app #copilot-header .nav-right > .yiju-downloads:hover {
     scale: 1.032;
   }
 
@@ -950,7 +1079,6 @@ html[data-lg-refract="true"] #copilot-app .bvp-lg-pill-thumb[data-traveling="tru
     #copilot-header .bvp-nh-theme-switch--nav button,
     #copilot-header .nav-right > .yiju-downloads,
     .bvp-hv2-dock-ctas button,
-    .bvp-hv2-pill,
     .bvp-pv2-tabs button,
     .bvp-pv2-act-nav button,
     .bvp-pv2-hero-cta > button,
@@ -970,11 +1098,7 @@ html[data-lg-refract="true"] #copilot-app .bvp-lg-pill-thumb[data-traveling="tru
     .bvp-sp-primary,
     .bvp-wb2-page .bvp-wbl-submit
   ):active:not(:disabled) {
-    scale: 0.964;
-  }
-
-  .bvp-hv2-pill:hover {
-    translate: -4px -1.5px;
+    scale: 0.975;
   }
 
   /* User dropdown menu pure colorless Liquid Glass popover */
@@ -1086,59 +1210,39 @@ html[data-lg-refract="true"] #copilot-app .bvp-lg-pill-thumb[data-traveling="tru
   #copilot-app .bvp-pv2-pod,
   .bvp-sp-grid article {
     transition:
-      translate 0.42s var(--bv-spring-bounce, var(--bv-ease-spring)),
-      box-shadow 0.38s var(--bv-ease-fluid),
-      border-color 0.30s var(--bv-ease-fluid),
-      background 0.36s var(--bv-ease-fluid);
+      translate 0.30s var(--bv-ease-fluid),
+      box-shadow 0.30s var(--bv-ease-fluid),
+      border-color 0.24s var(--bv-ease-fluid),
+      background 0.28s var(--bv-ease-fluid);
   }
   #copilot-app .bvp-pv2-pod:hover,
   .bvp-sp-grid article:hover {
-    translate: 0 -4px;
+    translate: 0 -3px;
   }
 
   #copilot-app .bvp-pv2-act.will-reveal .bvp-pv2-container {
     opacity: 0;
-    translate: 0 26px;
+    translate: 0 10px;
     transition:
-      opacity 0.66s var(--bv-spring-crit, var(--bv-ease-spring)),
-      translate 0.72s var(--bv-spring-crit, var(--bv-ease-spring));
+      opacity 0.32s var(--bv-ease-fluid),
+      translate 0.36s var(--bv-ease-fluid);
   }
   #copilot-app .bvp-pv2-act.is-inview .bvp-pv2-container {
     opacity: 1;
     translate: 0 0;
   }
 
-  /* ── Sidebar Collapse/Expand, Drawer & Accordion Spring ── */
+  /* ── Sidebar Collapse/Expand, Drawer & Accordion Smooth Critically-Damped Glide (Zero Bounce) ── */
   .bvp-nh-body,
   .bvp-nd-body,
   .bvp-de-layout {
     transition:
-      grid-template-columns 0.46s var(--bv-spring-crit, var(--bv-ease-fluid)),
-      gap 0.46s var(--bv-spring-crit, var(--bv-ease-fluid));
-  }
-
-  .bvp-nh-promo,
-  .bvp-nh-rail,
-  .bvp-nd-aside,
-  .bvp-nd-rail,
-  .bvp-de-promo,
-  .bvp-de-rail {
-    animation: bvpSidebarSwapIn 0.36s var(--bv-spring-crit, var(--bv-ease-spring)) both;
-  }
-
-  @keyframes bvpSidebarSwapIn {
-    from {
-      opacity: 0;
-      translate: -8px 0;
-    }
-    to {
-      opacity: 1;
-      translate: 0 0;
-    }
+      grid-template-columns 0.34s var(--bv-ease-fluid),
+      gap 0.34s var(--bv-ease-fluid);
   }
 
   .bvp-de-file-drawer {
-    animation: bvpDrawerExpand 0.34s var(--bv-spring-bounce, var(--bv-ease-spring)) both;
+    animation: bvpDrawerExpand 0.24s var(--bv-ease-fluid) both;
     transform-origin: top center;
   }
 

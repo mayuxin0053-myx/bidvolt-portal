@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import lockup from '../assets/yiju-lockup.svg';
 import lightLockup from '../assets/yiju-lockup-light.svg';
-import { useFluidSlidingPill } from '../lib/fluidPhysics';
+import { NAV_ELASTIC_PILL_SPRING, useFluidSlidingPill } from '../lib/fluidPhysics';
 import type { PortalRoute } from '../types/api';
 
 type Theme = 'light' | 'dark';
@@ -29,6 +29,8 @@ export function ThemeSwitch({
   const { containerRef, thumbRef } = useFluidSlidingPill<HTMLDivElement>(
     'button[aria-pressed="true"]',
     theme,
+    isNav ? NAV_ELASTIC_PILL_SPRING : undefined,
+    isNav ? { itemSelector: 'button', magneticPull: 0.12, liquidDroplet: true } : undefined,
   );
   return (
     <div
