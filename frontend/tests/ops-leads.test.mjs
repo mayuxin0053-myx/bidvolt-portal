@@ -163,16 +163,49 @@ test('下载只传终态和实际成功分包，清单文本、内部字段、�
   assert.ok(await sendDownload(full));
 });
 
+test('下载保留国网多电压、日期、业务分隔斜杠与分包名称', () => {
+  for (const text of [
+    '220kV/110kV/35kV变压器采购', '10kV/0.4kV/配电箱', '第1包 /第2包',
+    '国网2026/12/25采购', '含商务/技术/报价三部分',
+  ]) {
+    const summary = downloadSummary({
+      ...task, notice_title: text, project_code: text, archives: [],
+      lots: [{ lot_code: 'A', lot_name: text, packages: [text] }],
+    }, helper, code);
+    assert.equal(summary.project_name, text);
+    assert.equal(summary.project_code, text);
+    assert.equal(summary.section_name, text);
+    assert.deepEqual(summary.downloaded_packages, [text]);
+  }
+});
+
+test('项目、分标与联合下载的原始包名拦截本机路径', () => {
+  for (const path of [
+    'C:\\Users\\alice\\a.zip', 'D:/downloads/bid', '/Users/alice/Downloads/a.zip',
+    '/home/pc001/data', 'file:///C:/a', '\\\\server\\share', '保存至/tmp/file',
+    '路径：/Program Files/app', '日志 /Volumes/disk/a', ' /custom/directory/file',
+  ]) {
+    const lots = [{ ...task.lots[0], lot_name: path }, task.lots[1]];
+    const archives = [{ ...task.archives[0], package_name: path }, ...task.archives.slice(1)];
+    for (const fields of [{ notice_title: path }, { lots }, { archives }]) {
+      assert.equal(downloadSummary({ ...task, ...fields }, helper, code), null, path);
+    }
+  }
+});
+
 for (const loggedIn of [false, true]) {
   test('下载登记不追补历史任务，身份变化、并发刷新与失败重试不重复写入，匹配官网登录态 ' + loggedIn, async t => {
     let records, changeTasks, changeHelper;
     const calls = [];
+    const creator = { ...helper, enterprise_name: ' 示例企业  ' };
     const prior = { ...task, task_id: 'history' };
     const waiting = { ...task, status: 'pending' };
     let finish;
     t.mock.method(globalThis, 'fetch', async (url, init) => {
       if (url === '/api/portal/session') return Response.json({
-        authenticated: true, enterprise: { name: loggedIn ? '示例企业' : '其他企业', status: 'active', credit_code: code },
+        authenticated: true, enterprise: {
+          name: loggedIn ? '示例企业 ' : '其他企业', status: 'active', credit_code: ' ' + code.toLowerCase() + ' ',
+        },
       });
       calls.push([url, init.headers['Idempotency-Key'], JSON.parse(init.body)]);
       if (calls.length === 1) await new Promise(resolve => { finish = resolve; });
@@ -180,18 +213,18 @@ for (const loggedIn of [false, true]) {
     });
     function Probe() {
       const [tasks, setTasks] = React.useState([waiting, prior]);
-      const [current, setCurrent] = React.useState(helper);
+      const [current, setCurrent] = React.useState(creator);
       changeTasks = setTasks;
       changeHelper = setCurrent;
       records = useDownloadRecords(true, current, tasks);
       return null;
     }
     const window = await dom(t, React.createElement(Probe));
-    await act(async () => records.track(waiting, helper));
-    await act(async () => changeHelper({ ...helper, user_name: '另一操作人' }));
+    await act(async () => records.track(waiting, creator));
+    await act(async () => changeHelper({ ...creator, user_name: '另一操作人' }));
     await act(async () => changeTasks([task, prior]));
     assert.equal(calls.length, 0);
-    await act(async () => changeHelper(helper));
+    await act(async () => changeHelper(creator));
     if (!loggedIn) {
       assert.ok(records.needsCode);
       assert.equal(records.confirm('9132*****T01B'), false);
@@ -210,6 +243,8 @@ for (const loggedIn of [false, true]) {
     assert.equal(calls.length, 2);
     assert.deepEqual(calls[0], calls[1]);
     assert.equal(calls[0][1], 'dl-test-001');
+    assert.equal(calls[0][2].enterprise_name, '示例企业');
+    assert.equal(calls[0][2].credit_code, code);
     assert.equal(records.hasError, false);
     assert.equal(window.localStorage.length, 0);
     assert.equal(window.sessionStorage.length, 0);

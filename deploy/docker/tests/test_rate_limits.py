@@ -32,7 +32,7 @@ SHARED = {
 def compose_services(example, overrides):
     env = {
         k: v for k, v in os.environ.items()
-        if not k.startswith(("COMPOSE_", "PORTAL_", "WORKBENCH_"))
+        if not k.startswith(("COMPOSE_", "PORTAL_", "WORKBENCH_", "OPS_"))
     }
     config = subprocess.check_output(
         [
@@ -114,6 +114,34 @@ class RateLimitTests(unittest.TestCase):
             self.assertIn("limit_req zone=portal_write", block)
             self.assertIn("client_max_body_size 64k;", block)
             self.assertIn("proxy_no_cache 1;", block)
+
+    def test_ops_ca_mount_paths(self):
+        cloud = (ROOT / "env/.env.cloud.example").read_text(encoding="utf-8")
+        self.assertIn("OPS_RESOLVE_CA_DIR=/srv/bidvolt-portal/ops-ca", cloud.splitlines())
+        for profile, overrides, expected in (
+            ("cloud", {}, "/srv/bidvolt-portal/ops-ca"),
+            ("3090", {}, "/volumes/ops-ca"),
+            ("cloud", {"OPS_RESOLVE_CA_DIR": ""}, "/volumes/ops-ca"),
+            ("3090", {"OPS_RESOLVE_CA_DIR": "./volumes/custom ca"}, "/volumes/custom ca"),
+        ):
+            with self.subTest(profile=profile, expected=expected):
+                services = compose_services(profile, overrides)
+                mount = next(v for v in services["portal-backend"]["volumes"] if v["target"] == "/run/ops-ca")
+                self.assertTrue(mount["read_only"])
+                self.assertTrue(mount["source"].replace("\\", "/").endswith(expected), mount["source"])
+
+    def test_ops_ca_directory_preparation_and_permissions(self):
+        ps = (ROOT / "scripts/deploy.ps1").read_text(encoding="utf-8")
+        self.assertRegex(ps, r'foreach \(\$volKey in @\([^)]*"OPS_RESOLVE_CA_DIR"')
+        self.assertIn('"OPS_RESOLVE_CA_DIR" { "./volumes/ops-ca" }', ps)
+        self.assertIn("New-Item -ItemType Directory -Path $resolvedDir", ps)
+        sh = (ROOT / "scripts/deploy.sh").read_text(encoding="utf-8")
+        self.assertIn("read_env_val OPS_RESOLVE_CA_DIR", sh)
+        self.assertIn('resolve_dir "${CA_DIR:-./volumes/ops-ca}"', sh)
+        self.assertRegex(sh, r'(?m)^mkdir -p .*"\$\{CA_DIR\}"')
+        guide = (ROOT / "README_DEPLOY.md").read_text(encoding="utf-8")
+        for item in ("ops.pem", "仅含公钥证书", "不含私钥", "UID `10001`", "0755", "0644"):
+            self.assertIn(item, guide)
 
     def test_cloud_defaults(self):
         self.check_profile("cloud", {})

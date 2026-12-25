@@ -83,6 +83,8 @@ OPS_RESOLVE_CA_DIR=./volumes/ops-ca
 OPS_RESOLVE_CA_BUNDLE=/run/ops-ca/ops.pem
 ```
 
+部署脚本会在启动容器前预建 `OPS_RESOLVE_CA_DIR`。未设置或留空时使用 `./volumes/ops-ca`，云端模板使用 `/srv/bidvolt-portal/ops-ca`。`ops.pem` 仅含公钥证书，不含私钥。Linux 宿主机应确保容器非 root 用户 `portal`（UID `10001`）可进入证书目录并读取文件，例如目录 `0755`、文件 `0644`。
+
 目录仅挂载给 `portal-backend` 且只读。留空 `OPS_RESOLVE_CA_BUNDLE` 时使用容器系统信任库，指定无效文件或验证失败会拒绝连接。容器内的 `127.0.0.1` 指向容器自身。超时由 `OPS_RESOLVE_TIMEOUT` 设置，默认 5 秒。服务端禁止跳转，不转发浏览器请求头。两条写入在网络中断或 5xx 时以相同幂等键重试一次。
 
 两个官网入口均只接受 POST，受写入限流保护。购买咨询 `/api/portal/purchase-inquiries` 只显示运营平台回执，失败可原样重试。下载 `/api/portal/download-records` 仅登记当前页新建任务的终态。助手只提供脱敏代码时，仅使用匹配的已登录官网企业代码，或在下载页自愿补填。不向用户展示历史客户台账，不提供删除入口。旧的本机测试存储服务不属于此部署，不要将其通过代理发布。

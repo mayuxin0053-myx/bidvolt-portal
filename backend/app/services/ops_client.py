@@ -27,7 +27,11 @@ class _RejectRedirects(urllib.request.HTTPRedirectHandler):
 
 def _setting(name, *aliases):
     for key in (name, *aliases):
-        value = str(current_app.config.get(key, os.environ.get(key)) or '').strip()
+        configured = current_app.config.get(key)
+        if isinstance(configured, str):
+            # 显式空字符串可关闭服务或清除 CA 覆盖，不能再从别名或启动配置取回。
+            return configured.strip()
+        value = str(configured if configured is not None else os.environ.get(key, '')).strip()
         if value:
             return value
     return str(PORTAL_CONFIG.get(name.lower()) or '').strip()

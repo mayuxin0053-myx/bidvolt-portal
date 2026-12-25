@@ -1,5 +1,6 @@
 """在回环 HTTPS 服务上验证内部契约。所有证书、凭据和回执均为测试数据。"""
 
+import io
 import ipaddress
 import json
 import ssl
@@ -168,7 +169,9 @@ def test_purchase_first_replay_and_models(ops, caplog):
     app, client, calls, answers = ops
     app.config['OPS_RECORDS_API_BASE'] = app.config.pop('OPS_RESOLVE_BASE_URL') + '/internal/v1/'
     models = [('pro', 'local_model', '旗舰版', '本地模型版'), ('旗舰版', 'api', '旗舰版', '官方接口版'),
-              ('mini', None, '标准版', None), ('both', None, '暂不确定（请顾问推荐）', None)]
+              ('mini', None, '标准版', None), ('标准版', None, '标准版', None),
+              ('both', None, '暂不确定（请顾问推荐）', None), ('暂不确定', None, '暂不确定（请顾问推荐）', None),
+              ('暂不确定（请顾问推荐）', None, '暂不确定（请顾问推荐）', None)]
     for index, (model, plan, expected_model, expected_plan) in enumerate(models):
         body = dict(INQUIRY, request_id=f'inq-100{index}', intended_model=model, flagship_deploy_plan=plan)
         for status in (201, 200):
@@ -199,6 +202,83 @@ def test_download_first_replay_and_results(ops, caplog):
             forwarded = assert_call(calls[-1], 'leads/ukey-downloads', 'event_id')
             assert_beijing(forwarded.pop('downloaded_at'))
             assert forwarded == dict(body, failure_reason=None if result == 'all_success' else '测试失败')
+
+
+def test_business_slashes_and_pasted_notes(ops):
+    _, client, calls, answers = ops
+    texts = ('220kV/110kV/35kV变压器采购', '10kV/0.4kV/配电箱', '第1包 /第2包',
+             '国网2026/12/25采购', '含商务/技术/报价三部分')
+    for index, text in enumerate(texts):
+        answers.extend([(201, {}), (201, {'receipt_no': RECEIPT})])
+        event = dict(EVENT, event_id=f'dl-slash-{index}', project_name=text, section_name=text,
+                     downloaded_packages=[text], download_result='partial_success', failure_reason=text)
+        assert client.post(DOWNLOAD, json=event).status_code == 201
+        forwarded = assert_call(calls[-1], 'leads/ukey-downloads', 'event_id')
+        assert {key: forwarded[key] for key in event} == event
+        inquiry = dict(INQUIRY, request_id=f'inq-slash-{index}', scene_note=f'  10\t人 \r\n\t{text}  ')
+        assert client.post(PURCHASE, json=inquiry).status_code == 201
+        assert calls[-1][2]['scene_note'] == f'10 人 {text}'
+
+
+def test_reject_local_paths_before_forwarding(ops):
+    _, client, calls, _ = ops
+    paths = (r'C:\Users\alice\a.zip', 'D:/downloads/bid', '/Users/alice/Downloads/a.zip',
+             '/home/pc001/data', 'file:///C:/a', r'\\server\share', '保存至/tmp/file',
+             '路径：/Program Files/app', '日志 /Volumes/disk/a', ' /custom/directory/file')
+    for path in paths:
+        assert client.post(PURCHASE, json=dict(INQUIRY, scene_note=path)).status_code == 400
+        for fields in ({'project_name': path}, {'downloaded_packages': [path]},
+                       {'download_result': 'failed', 'failure_reason': path}):
+            assert client.post(DOWNLOAD, json={**EVENT, **fields}).status_code == 400
+    event = dict(EVENT, download_result='failed', failure_reason='读取失败：/custom/storage/a.zip')
+    assert client.post(DOWNLOAD, json=event).status_code == 400
+    assert calls == []
+
+
+def test_chunked_body_limit_and_short_reads(ops):
+    _, client, calls, answers = ops
+
+    class ShortReads(io.BytesIO):
+        def read(self, size=-1):
+            assert 0 < size <= 65537 - self.tell()
+            return super().read(min(size, 1024))
+
+    def post_chunked(path, raw):
+        # WSGI 交付解码后的分块数据，无 Content-Length，且一次 read 可能仅返回部分字节。
+        return client.post(path, content_type='application/json', headers={'Transfer-Encoding': 'chunked'},
+                           environ_overrides={'wsgi.input_terminated': True, 'wsgi.input': ShortReads(raw),
+                                              'CONTENT_LENGTH': ''})
+
+    for path, payload in ((PURCHASE, INQUIRY), (DOWNLOAD, EVENT)):
+        encoded = json.dumps(payload, ensure_ascii=False).encode('utf-8')
+        boundary = encoded.ljust(65536, b' ')
+        answers.append((201, {'receipt_no': RECEIPT}))
+        assert post_chunked(path, boundary).status_code == 201
+        assert client.post(path, data=b'', content_type='application/json').status_code == 400
+        for raw in (b'', b'{', boundary + b' ', boundary * 2):
+            assert post_chunked(path, raw).status_code == 400
+    assert len(calls) == 2
+
+
+def test_explicit_empty_settings_override_startup_defaults(public_client, monkeypatch):
+    from app.services.ops_client import PORTAL_CONFIG, _setting
+
+    app, client, _ = public_client
+    monkeypatch.setitem(PORTAL_CONFIG, 'ops_resolve_token', 'mock-startup-token')
+    monkeypatch.setitem(PORTAL_CONFIG, 'ops_resolve_ca_bundle', '/mock/ca.pem')
+    monkeypatch.setenv('OPS_RESOLVE_TOKEN', '')
+    monkeypatch.setenv('OPS_INTERNAL_TOKEN', 'mock-alias-token')
+    monkeypatch.setenv('OPS_RESOLVE_CA_BUNDLE', '/mock/env.pem')
+    app.config.update(OPS_RESOLVE_BASE_URL='https://test.invalid')
+    with app.app_context():
+        assert _setting('OPS_RESOLVE_TOKEN', 'OPS_INTERNAL_TOKEN') == 'mock-alias-token'
+        app.config.update(OPS_RESOLVE_TOKEN='', OPS_RESOLVE_CA_BUNDLE='  ')
+        assert _setting('OPS_RESOLVE_TOKEN', 'OPS_INTERNAL_TOKEN') == ''
+        assert _setting('OPS_RESOLVE_CA_BUNDLE') == ''
+    with patch('urllib.request.build_opener') as opener:
+        assert client.get('/api/portal/config').json['download_recording_enabled'] is False
+        assert client.post(PURCHASE, json=INQUIRY).status_code == 503
+        opener.assert_not_called()
 
 
 def test_transient_and_persistent_failure(ops, caplog):

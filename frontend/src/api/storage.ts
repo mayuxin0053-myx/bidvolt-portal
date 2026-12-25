@@ -2,7 +2,8 @@
 import type { BidbotBridgeStatus, LocalDownloadTask } from '../types/api';
 
 const alphabet = '0123456789ABCDEFGHJKLMNPQRTUWXY';
-const pathLike = /[\x00-\x1f]|\\|[a-z]:\/|file:|(?:^|[\s:：,，(（])\/(?!\s)|\/[^/\s]+\//i;
+// 与后端 portal_leads.py 一致，保留业务文本中的电压等级、日期与分包分隔符。
+const pathLike = /[\x00-\x1f]|\\|[a-z]:\/|file:|^\s*\/|\/\/|\/(?:Users|home|tmp|var|etc|opt|srv|mnt|root|data|run|Volumes|proc|sys|Windows|Program Files|usr|media|private)\//i;
 const failed = new Set(['failed', 'error', 'interrupted', 'disconnected', 'not_downloadable', '连接中断', '下载失败']);
 const completed = new Set(['completed', 'completed_no_unzip', 'all_success', 'partial_success']);
 
@@ -74,14 +75,16 @@ export function downloadSummary(task: LocalDownloadTask, helper: BidbotBridgeSta
 
   // 外层 ZIP 可覆盖多个分包。只有全部成功时才可用已选包补全，部分成功只认就绪原包。
   const packages = new Set<string>();
-  lots.forEach((lot, i) => {
+  for (const [i, lot] of lots.entries()) {
     const selected = lot.packages?.length ? lot.packages : lots.length === 1 ? [task.package_name] : [];
     const actual = result === 'all_success' && !received[i].size ? selected : received[i];
     const prefix = lots.length > 1 ? [lot.lot_code, lot.lot_name].filter(Boolean).join(' ') + ' · ' : '';
     for (const name of actual) {
+      // 联合下载会在包名前添加分标信息，先检查原始包名的路径起点。
+      if (name && (typeof name !== 'string' || pathLike.test(name))) return null;
       if (name) packages.add(prefix + name);
     }
-  });
+  }
   const event_id = 'dl-' + task.task_id;
   const summary = {
     event_id,

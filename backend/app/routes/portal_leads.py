@@ -4,7 +4,7 @@ import logging
 import re
 import urllib.error
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 
 from app.services.ops_client import OpsUnavailable, post_ops
 from app.utils.time_helpers import cn_now
@@ -12,12 +12,21 @@ from app.utils.time_helpers import cn_now
 bp = Blueprint('portal_leads', __name__, url_prefix='/api/portal')
 logger = logging.getLogger(__name__)
 
-_MODELS = {'mini': '标准版', 'pro': '旗舰版', 'both': '暂不确定（请顾问推荐）'}
+_UNDECIDED = '暂不确定（请顾问推荐）'
+_MODELS = {'mini': '标准版', 'pro': '旗舰版', 'both': _UNDECIDED, '暂不确定': _UNDECIDED}
 _PLANS = {'api': '官方接口版', 'local_model': '本地模型版'}
 _USCC = '0123456789ABCDEFGHJKLMNPQRTUWXY'
 _ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{3,79}')
 _RECEIPT = re.compile(r'ZX-[0-9]{8}-[0-9]{4}')
-_PATH = re.compile(r'\\|[a-zA-Z]:/|file:|(?:^|[\s:：,，(（])/(?!\s)|/[^/\s]+/')
+_MAX_BODY_BYTES = 64 * 1024
+# 与前端 storage.ts 一致。电压等级、日期和分包列举均可用斜杠分隔。
+_PATH = re.compile(
+    r'\\|[a-z]:/|file:|^/|//|'
+    r'/(?:Users|home|tmp|var|etc|opt|srv|mnt|root|data|run|Volumes|proc|sys|Windows|Program Files|usr|media|private)/',
+    re.IGNORECASE,
+)
+# 错误消息可能在提示语后拼接非标准挂载点。
+_REASON_PATH = re.compile(r'[\s:：,，(（]/[^/\s]+/')
 _INQUIRY = {
     'request_id', 'intended_model', 'flagship_deploy_plan', 'enterprise_name',
     'contact_name', 'contact_phone', 'scene_note',
@@ -46,9 +55,18 @@ def _text(value, limit, *, required=True):
 
 
 def _body(allowed, key):
-    if not request.content_length or request.content_length > 65536 or not request.is_json:
+    if not request.is_json or (request.content_length is not None and request.content_length > _MAX_BODY_BYTES):
         raise ValueError
-    data = request.get_json(silent=True)
+    # WSGI 已解码 chunked。兼容短读，最多多读 1 字节判定越界，不能把超长 JSON 截断后接受。
+    raw = bytearray()
+    while len(raw) <= _MAX_BODY_BYTES:
+        chunk = request.stream.read(_MAX_BODY_BYTES + 1 - len(raw))
+        if not chunk:
+            break
+        raw.extend(chunk)
+    if not raw or len(raw) > _MAX_BODY_BYTES:
+        raise ValueError
+    data = current_app.json.loads(bytes(raw))
     if not isinstance(data, dict) or data.keys() - allowed:
         raise ValueError
     identifier = data.get(key)
@@ -90,7 +108,7 @@ def _inquiry():
         'enterprise_name': _text(data.get('enterprise_name'), 120),
         'contact_name': _text(data.get('contact_name'), 50),
         'contact_phone': phone,
-        'scene_note': _text(' '.join(note.splitlines()), 500, required=False),
+        'scene_note': _text(' '.join(note.split()), 500, required=False),
         'submitted_at': cn_now().isoformat(timespec='seconds'),
     }
 
@@ -124,6 +142,8 @@ def _download():
     reason = None
     if result != 'all_success':
         reason = _text(data.get('failure_reason'), 200)
+        if _REASON_PATH.search(reason):
+            raise ValueError
     return {
         'event_id': data['event_id'],
         'enterprise_name': _text(data.get('enterprise_name'), 200),

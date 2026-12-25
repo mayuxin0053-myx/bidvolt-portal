@@ -136,13 +136,17 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # 确保外挂卷目录存在
-foreach ($volKey in @("PORTAL_DATA_DIR", "PORTAL_DOWNLOADS_DIR", "PORTAL_CLIENT_PACKAGES_DIR", "PORTAL_LOGS_DIR")) {
+if ($null -ne $env:OPS_RESOLVE_CA_DIR) {
+    $EnvMap["OPS_RESOLVE_CA_DIR"] = $env:OPS_RESOLVE_CA_DIR
+}
+foreach ($volKey in @("PORTAL_DATA_DIR", "PORTAL_DOWNLOADS_DIR", "PORTAL_CLIENT_PACKAGES_DIR", "PORTAL_LOGS_DIR", "OPS_RESOLVE_CA_DIR")) {
     $rawDir = if ($EnvMap[$volKey]) { $EnvMap[$volKey] } else {
         switch ($volKey) {
             "PORTAL_DATA_DIR" { "./volumes/db" }
             "PORTAL_DOWNLOADS_DIR" { "./volumes/downloads" }
             "PORTAL_CLIENT_PACKAGES_DIR" { "./volumes/client_packages" }
             "PORTAL_LOGS_DIR" { "./volumes/logs" }
+            "OPS_RESOLVE_CA_DIR" { "./volumes/ops-ca" }
         }
     }
     $resolvedDir = Resolve-VolumePath -RawPath $rawDir

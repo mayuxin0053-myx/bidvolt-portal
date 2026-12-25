@@ -67,11 +67,11 @@ export function useDownloadRecords(enabled: boolean, helper: BidbotBridgeStatus,
     // 仅在已登录官网、企业全称一致且代码与助手掩码匹配时自动使用。工作台登录态单独管理。
     void fetchPortalSession().then(session => {
       const enterprise = session.authenticated && session.enterprise;
-      if (enterprise && enterprise.status === 'active' && enterprise.name === helper.enterprise_name &&
-          matchesCreditCode(enterprise.credit_code, helper.credit_code_masked)) {
-        return enterprise.credit_code;
-      }
-      return '';
+      if (!enterprise || enterprise.status !== 'active') return '';
+      const name = enterprise.name.trim();
+      if (!name || name !== helper.enterprise_name.trim()) return '';
+      const normalized = enterprise.credit_code.trim().toUpperCase();
+      return matchesCreditCode(normalized, helper.credit_code_masked) ? normalized : '';
     }).catch(() => '').then(value => {
       if (active) setIdentity({ owner, code: value });
     });
