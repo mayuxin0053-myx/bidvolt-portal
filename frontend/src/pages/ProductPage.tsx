@@ -29,7 +29,7 @@ const STAGES: Array<{
   {
     key: 'step1',
     tab: '01 免费查标拆包',
-    detail: '在国网标讯大厅选定公告，弈举投标助手一键拉取招标文件并自动逐层解压。',
+    detail: '在标讯智能展厅选定公告，弈举投标助手一键拉取招标文件并自动逐层解压。',
     caption: '已下载招标文件（弈举投标助手与招标文件预览）',
     src: '/assets/step1.webp',
     zone: 'public',
@@ -701,7 +701,7 @@ export const ProductPage: React.FC<ProductPageProps> = ({
                 <div className="bvp-pv2-laptop-scene" aria-hidden="true">
                   <PublicLaptopGraphic />
                   <div className="bvp-pv2-float-cards">
-                    <div className="bvp-pv2-float-card is-hall"><DocMiniIcon /><span>国网标讯大厅</span></div>
+                    <div className="bvp-pv2-float-card is-hall"><DocMiniIcon /><span>标讯智能展厅</span></div>
                     <div className="bvp-pv2-float-down" aria-hidden="true">
                       <svg viewBox="0 0 12 15" width="11" height="13" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                         <path d="M6 1.5v11m-3.2-3.2L6 13l3.2-3.7" />
@@ -712,7 +712,7 @@ export const ProductPage: React.FC<ProductPageProps> = ({
                 </div>
               </div>
               <div className="bvp-pv2-vault-meta">
-                <h3>办公电脑 · 标讯大厅与投标助手</h3>
+                <h3>办公电脑 · 标讯智能展厅与投标助手</h3>
                 <ul className="bvp-pv2-vault-pills">
                   <li>免费查国网公告</li>
                   <li>分包资质速览</li>

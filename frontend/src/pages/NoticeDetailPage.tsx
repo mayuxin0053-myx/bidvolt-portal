@@ -510,7 +510,7 @@ export const NoticeDetailPage: React.FC<NoticeDetailPageProps> = ({
           <div>{loading ? '正在加载公告详情…' : errorMsg || '未找到该招标公告'}</div>
           {!loading && (
             <button type="button" className="bvp-nd-btn bvp-nd-empty-back" onClick={() => onNavigate('notices')}>
-              <ProtoIcon name="arrowLeft" size={14} />返回国网标讯大厅
+              <ProtoIcon name="arrowLeft" size={14} />返回标讯智能展厅
             </button>
           )}
         </div>

@@ -782,7 +782,7 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
                     <div className="bvp-wb2-password-note">当前账号首次登录需先在工作台修改初始密码</div>
                   )}
                 </div>
-                <p>当前已与企业内网工作台建立实时会话。在标讯大厅或已下载列表点击「去投标」，将留在官网由助手后台静默传包。</p>
+                <p>当前已与企业内网工作台建立实时会话。在标讯智能展厅或已下载列表点击「去投标」，将留在官网由助手后台静默传包。</p>
                 <a
                   className="bvp-wbl-submit bvp-wb2-primary-action"
                   href={directHomeUrl || '#workbench'}

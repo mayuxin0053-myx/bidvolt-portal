@@ -257,7 +257,7 @@ export const NoticesPage: React.FC<NoticesPageProps> = ({
   const activeConditions = [keyword.trim(), noticeType, purchaseType, statusText].filter(Boolean);
 
   return (
-    <div className="bvp-nh-page" data-theme={theme} aria-label="国网标讯大厅">
+    <div className="bvp-nh-page" data-theme={theme} aria-label="标讯智能展厅">
       <div className="bvp-nh-body">
         <StationPromo onOpenBuy={onOpenBuy} onOpenVideo={onOpenVideo} onNavigate={onNavigate} />
         <div className="bvp-nh-results">

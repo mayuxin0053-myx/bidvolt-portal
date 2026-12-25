@@ -1,4 +1,4 @@
-const titles = ['商务投标分册', '技术规范响应', '★零废标核验', '成套投标文件'];
+const titles = ['商务投标文件', '技术投标文件', '初评废标校验', '详评预打分'];
 
 function SheetContents({ index }: { index: number }) {
   return (
